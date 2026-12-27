@@ -1,0 +1,473 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowUpFromLine, ArrowUpRight, Check, FlaskConical, Plus, Search, X } from 'lucide-react';
+import { type State, type Market, type Catalog, euro, marketNames, timestamp } from './model';
+import { MarketSelect } from './Price';
+import { forecast, valueContract, candidates, size, fits, type TradeIndex, type Picked } from './trade';
+import { example, samplePrice, samples } from './tradeDemo';
+import './trade.css';
+
+type Props = {
+  state: State;
+  primary: Market;
+  books: Record<Market, State['prices']>;
+  now: number;
+  demo: boolean;
+  busy: boolean;
+  act: (run: () => Promise<void>) => Promise<void>;
+};
+const errorText = (e: unknown) =>
+  e instanceof Error
+    ? e.message.replace(/^Error invoking remote method '[^']+': Error: /, '')
+    : 'Check your inventory before continuing.';
+const colors = ['#8193a1', '#3387bb', '#425be2', '#8945d9', '#c53191', '#dc4841'];
+function Skin({ row }: { row: Picked }) {
+  return (
+    <span className="tu-skin" style={{ borderColor: colors[row.src.tier] }}>
+      <b>{row.item.name}</b>
+      <small>
+        {row.trade.wear.toFixed(7)} · {row.location} · {row.src.collection.replace(/^The | Collection$/g, '')}
+        {row.trade.extras ? ' · Customized' : ''}
+      </small>
+    </span>
+  );
+}
+export function TradeUps({ state, primary, books, now, demo, busy, act }: Props) {
+  const [index, setIndex] = useState<TradeIndex | undefined>(demo ? example : undefined);
+  const [attempt, setAttempt] = useState(0);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState('');
+  const [market, setMarket] = useState(primary);
+  const [ids, setIds] = useState<string[]>(demo ? samples.slice(0, 10).map((x) => x.item.id) : []);
+  const [query, setQuery] = useState('');
+  const [source, setSource] = useState('');
+  const [grade, setGrade] = useState('');
+  const [order, setOrder] = useState('Price');
+  const [limit, setLimit] = useState(60);
+  const [quotes, setQuotes] = useState<{ key: string; data: Catalog }>();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [review, setReview] = useState('');
+  const [consent, setConsent] = useState(false);
+  const account = state.account?.id;
+  useEffect(() => {
+    if (demo) return;
+    let active = true;
+    setError('');
+    window
+      .vault!.tradeCatalog()
+      .then((data) => {
+        if (active) setIndex(data);
+      })
+      .catch((e) => {
+        if (active) setError(errorText(e));
+      });
+    return () => {
+      active = false;
+    };
+  }, [demo, attempt]);
+  useEffect(() => {
+    if (!index || demo || now - index.at < 86400000) return;
+    dialog.current?.close();
+    setIndex(undefined);
+    setAttempt((n) => n + 1);
+  }, [now, index, demo]);
+  const all = useMemo(
+    () => (demo ? samples : index ? candidates(state, index) : []),
+    [demo, index, state.items, state.units]
+  );
+  const byId = useMemo(() => new Map(all.map((x) => [x.item.id, x])), [all]);
+  const picks = ids.flatMap((id) => byId.get(id) ?? []);
+  const changed = ids.length !== picks.length;
+  const first = picks[0];
+  const required = first ? size(first) : grade === 'Covert' ? 5 : 10;
+  const stored = picks.filter((x) => x.unit);
+  const outcomes = index && !changed ? forecast(picks, index) : [];
+  const names = JSON.stringify(outcomes.map((x) => x.name));
+  const feed = market === 'steam' ? state.estimates : state.markets?.[market];
+  const quoteKey = market + ':' + feed?.at + ':' + names;
+  useEffect(() => {
+    if (demo || names === '[]') return;
+    let active = true;
+    window
+      .vault!.tradePrices(market, JSON.parse(names))
+      .then((data) => {
+        if (active) setQuotes(data ? { data, key: quoteKey } : undefined);
+      })
+      .catch(() => {
+        if (active) setQuotes(undefined);
+      });
+    return () => {
+      active = false;
+    };
+  }, [market, quoteKey, demo, names]);
+  function price(name: string) {
+    if (demo) return Math.round(samplePrice(name) * { steam: 100, csfloat: 83, buff163: 77 }[market]) / 100;
+    return (
+      books[market][name]?.value ??
+      (quotes?.key === quoteKey && quotes.data.expires > now ? quotes.data.prices[name] : undefined)
+    );
+  }
+  const inputPrice = (x: Picked) => (x.item.marketName ? price(x.item.marketName) : undefined);
+  const priced = outcomes.map((x) => ({ ...x, price: price(x.name) }));
+  const { cost, expected, gain } = valueContract(picks.map(inputPrice), priced);
+  const ready = !!outcomes.length;
+  const canAct = !demo && !!account && state.status === 'connected' && !busy;
+  const stamp = JSON.stringify([
+    picks.map((x) => [x.item.id, x.unit, x.item.name, x.trade, inputPrice(x)]),
+    priced,
+  ]);
+  const validReview = stamp === review && ready && canAct && !stored.length;
+  const filtered = all
+    .filter(
+      (x) =>
+        (!source || (x.unit ?? 'loose') === source) &&
+        (!grade || x.src.rarity === grade) &&
+        (!first || fits(first, x)) &&
+        [x.item.name, x.location, x.src.collection, x.item.id]
+          .join(' ')
+          .toLowerCase()
+          .includes(query.trim().toLowerCase())
+    )
+    .sort((a, b) =>
+      order === 'Float'
+        ? a.trade.wear - b.trade.wear
+        : order === 'Name'
+        ? a.item.name.localeCompare(b.item.name)
+        : (inputPrice(a) ?? Infinity) - (inputPrice(b) ?? Infinity)
+    );
+  function toggle(id: string) {
+    setIds(ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]);
+    setResult('');
+  }
+  function withdraw(row: Picked) {
+    if (!canAct || !row.unit) return;
+    void act(async () => {
+      setResult('');
+      try {
+        await window.vault!.move(row.unit!, row.item.id, 'out');
+        setResult(
+          'Withdrawal acknowledged. Verify the item in Inventory. If its ID changed, select it again.'
+        );
+      } catch (e) {
+        setResult(errorText(e));
+      }
+    });
+  }
+  function submit() {
+    if (!validReview || !consent) return;
+    dialog.current?.close();
+    void act(async () => {
+      setResult('Waiting for confirmation and CS2…');
+      try {
+        const response = await window.vault!.craft(account!, ids);
+        if (response.cancelled) {
+          setResult('Cancelled. No contract sent.');
+          return;
+        }
+        setIds([]);
+        setResult(
+          'CS2 confirmed your trade-up. Received ' + (response.name ?? 'item') + ' #' + response.id + '.'
+        );
+      } catch (e) {
+        setResult(errorText(e));
+      }
+    });
+  }
+  if (!index)
+    return (
+      <div className="panel tu-loading">
+        {error || 'Loading collection and wear data…'}{' '}
+        {error && (
+          <button className="soft" onClick={() => setAttempt(attempt + 1)}>
+            Retry
+          </button>
+        )}
+      </div>
+    );
+  return (
+    <div className="tu">
+      <section className="tu-summary">
+        <div className="tu-heading">
+          <FlaskConical size={22} />
+          <div>
+            <h2>
+              {first ? (first.trade.st ? 'StatTrak™ ' : '') + first.src.rarity + ' contract' : 'New contract'}
+            </h2>
+            <small>
+              {first?.src.tier === 5
+                ? first.trade.st
+                  ? 'StatTrak™ knife'
+                  : 'Knife or gloves'
+                : '10 matching skins · 5 for Covert'}
+            </small>
+          </div>
+        </div>
+        <div>
+          <small>Input cost</small>
+          <strong>{euro(cost)}</strong>
+        </div>
+        <div>
+          <small>Expected value</small>
+          <strong>{euro(expected)}</strong>
+        </div>
+        <div>
+          <small>Expected profit</small>
+          <strong className={gain == null ? '' : gain < 0 ? 'tu-down' : 'tu-up'}>
+            {gain != null && gain > 0 ? '+' : ''}
+            {euro(gain)}
+          </strong>
+        </div>
+        <MarketSelect label="Trade-up market" market={market} change={setMarket} />
+      </section>
+      {demo && (
+        <div className="tu-note">
+          Interactive example · Sample prices and a limited outcome pool. No real items can be moved or
+          consumed.
+        </div>
+      )}
+      {result && (
+        <div className="tu-note" role="status">
+          {result}
+        </div>
+      )}
+      <div className="tu-grid">
+        <section className="panel tu-picker">
+          <div className="tu-head">
+            <h2>
+              Eligible skins <small>{filtered.length}</small>
+            </h2>
+            <select aria-label="Sort eligible skins" value={order} onChange={(e) => setOrder(e.target.value)}>
+              {['Price', 'Float', 'Name'].map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          </div>
+          <label className="tu-search">
+            <Search size={16} />
+            <input
+              aria-label="Find skins"
+              placeholder="Search skin, collection or ID"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+          <div className="tu-filters">
+            <select aria-label="Item location" value={source} onChange={(e) => setSource(e.target.value)}>
+              <option value="">All locations</option>
+              <option value="loose">Inventory</option>
+              {[...new Map(all.filter((x) => x.unit).map((x) => [x.unit, x.location]))].map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Rarity"
+              disabled={!!first}
+              value={first?.src.rarity ?? grade}
+              onChange={(e) => setGrade(e.target.value)}
+            >
+              <option value="">All rarities</option>
+              {[...new Set(all.map((x) => x.src.rarity))].map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          </div>
+          <div className="tu-list">
+            {filtered.slice(0, limit).map((x) => {
+              const picked = ids.includes(x.item.id);
+              return (
+                <button
+                  key={x.item.id}
+                  type="button"
+                  className="tu-row"
+                  aria-pressed={picked}
+                  title={x.src.collection + ' · #' + x.item.id}
+                  onClick={() => toggle(x.item.id)}
+                  disabled={busy || (!picked && ids.length >= required)}
+                >
+                  {x.item.image && <img alt="" loading="lazy" src={x.item.image} />}
+                  <Skin row={x} />
+                  <b>{euro(inputPrice(x))}</b>
+                  {picked ? <Check size={17} /> : <Plus size={17} />}
+                </button>
+              );
+            })}
+            {!filtered.length && (
+              <p>
+                No matching skins. Try another location or rarity. Only loaded collections with an eligible
+                upgrade are listed.
+              </p>
+            )}
+            {filtered.length > limit && (
+              <button className="soft" onClick={() => setLimit(limit + 60)}>
+                Show more
+              </button>
+            )}
+          </div>
+        </section>
+        <div className="tu-right">
+          <section className="panel">
+            <div className="tu-head">
+              <h2>
+                Selected{' '}
+                <small>
+                  {picks.length} / {required}
+                </small>
+              </h2>
+              <button
+                className="link"
+                disabled={!ids.length || busy}
+                onClick={() => {
+                  setIds([]);
+                  setGrade('');
+                  setResult('');
+                }}
+              >
+                Clear all
+              </button>
+            </div>
+            <div className="tu-progress">
+              {Array.from({ length: required }, (_, i) => (
+                <i key={i} className={i < picks.length ? 'filled' : ''} />
+              ))}
+            </div>
+            {!picks.length && (
+              <p>
+                Select a skin to set the rarity and StatTrak type. Combine collections to change the odds.
+              </p>
+            )}
+            {changed && (
+              <p role="alert">
+                Selection changed.{' '}
+                <button className="link" onClick={() => setIds(picks.map((x) => x.item.id))}>
+                  Remove missing items
+                </button>
+              </p>
+            )}
+            <div className="tu-selected">
+              {picks.map((x) => (
+                <div className="tu-row" key={x.item.id} title={x.src.collection + ' · #' + x.item.id}>
+                  <Skin row={x} />
+                  {x.unit && (
+                    <button className="soft" disabled={!canAct} onClick={() => withdraw(x)}>
+                      <ArrowUpFromLine size={14} />
+                      Withdraw
+                    </button>
+                  )}
+                  <button
+                    disabled={busy}
+                    aria-label={'Remove ' + x.item.id}
+                    onClick={() => toggle(x.item.id)}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              ))}
+            </div>
+            {stored.length > 0 && (
+              <p>Withdraw each stored skin to Inventory before confirming. Withdrawals are separate moves.</p>
+            )}
+            <button
+              className="primary tu-review"
+              disabled={!ready || !!stored.length || !canAct}
+              onClick={() => {
+                setConsent(false);
+                setReview(stamp);
+                dialog.current?.showModal();
+              }}
+            >
+              Review trade-up <ArrowUpRight size={17} />
+            </button>
+          </section>
+          <section className="panel">
+            <div className="tu-head">
+              <h2>
+                Possible outcomes <small>{priced.length}</small>
+              </h2>
+              {ready && <small>{priced.filter((x) => x.price != null).length} priced</small>}
+            </div>
+            {!ready ? (
+              <p>Complete the selection to see estimated odds, output floats and profit before fees.</p>
+            ) : (
+              <>
+                {gain != null && cost != null && (
+                  <p>
+                    Estimated chance of profit{' '}
+                    <b>
+                      {(
+                        100 * priced.reduce((total, x) => total + (x.price! > cost ? x.chance : 0), 0)
+                      ).toFixed(2)}
+                      %
+                    </b>{' '}
+                    before fees
+                  </p>
+                )}
+                <div className="tu-results">
+                  {priced.map((x) => (
+                    <div key={x.name} className="tu-row">
+                      <strong>{(x.chance * 100).toFixed(2)}%</strong>
+                      <span>
+                        <b>{x.name}</b>
+                        <small>{x.float == null ? 'Vanilla' : 'Float ≈ ' + x.float.toFixed(7)}</small>
+                      </span>
+                      <b>
+                        {euro(x.price)}
+                        <small>{cost != null && x.price != null ? euro(x.price - cost) : '—'}</small>
+                      </b>
+                    </div>
+                  ))}
+                </div>
+                {(cost == null || expected == null) && (
+                  <p>Missing quotes. Profit requires every input and outcome price.</p>
+                )}
+              </>
+            )}
+            <p>
+              Estimates before fees. Each input has equal weight, split across its collection’s eligible
+              finishes. Phases share a listing. Rare odds, float boundaries and prices may differ in CS2.
+            </p>
+            {!demo && (
+              <small>
+                Catalog {timestamp(index.at)} · {marketNames[market]}{' '}
+                {feed && feed.expires > now ? timestamp(feed.at) : '· limited prices'}
+              </small>
+            )}
+          </section>
+        </div>
+      </div>
+      <dialog ref={dialog} className="tu-dialog" aria-label="Review trade-up">
+        <div className="tu-head">
+          <h2>Review trade-up</h2>
+          <button onClick={() => dialog.current?.close()} aria-label="Close review">
+            <X />
+          </button>
+        </div>
+        <p>
+          {state.account?.name} · {marketNames[market]} · Input cost {euro(cost)} · Expected profit{' '}
+          {euro(gain)}
+        </p>
+        <div className="tu-confirm-list">
+          {picks.map((x) => (
+            <div className="tu-row" key={x.item.id}>
+              <Skin row={x} />
+              <small>#{x.item.id}</small>
+              <b>{euro(inputPrice(x))}</b>
+            </div>
+          ))}
+        </div>
+        <p>
+          One random result. Prices and outcomes are estimates. Stickers, customizations and Souvenir status
+          will be lost.
+        </p>
+        <label>
+          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> I
+          understand that all {required} items will be permanently consumed.
+        </label>
+        {!validReview && <p>Selection, prices or connection changed. Close and review again.</p>}
+        <button className="primary tu-review" disabled={!consent || !validReview} onClick={submit}>
+          Continue to final confirmation
+        </button>
+      </dialog>
+    </div>
+  );
+}

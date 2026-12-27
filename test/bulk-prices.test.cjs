@@ -67,6 +67,8 @@ test('two fixed requests serve changing inventories, with a reusable public-only
     )
   );
   assert.deepEqual({ ...result.prices }, { Case: 1.2, Sticker: 0.03 });
+  assert.deepEqual(service.quotes(['Other','Missing']).prices,{Other:0.93});
+  assert.equal(calls.length,2);
   assert.equal(result.expires, result.at + 36 * HOUR);
   const stored = JSON.parse(fs.readFileSync(cache, 'utf8'));
   assert.deepEqual(stored.cents, { Case: 120, Sticker: 3, Other: 93 });

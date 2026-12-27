@@ -14,6 +14,7 @@ import {
   CircleHelp,
   Database,
   Eye,
+  FlaskConical,
   Layers3,
   LayoutGrid,
   LoaderCircle,
@@ -45,18 +46,27 @@ import {
 } from './model';
 import { Trend } from './Chart';
 import { Price, PriceContext, MarketSelect, saveMarket, savedMarket } from './Price';
+import { TradeUps } from './TradeUps';
 import { Markets } from './Markets';
 import { Breakdown, InventoryList, UnitTable, type Transfer, Art } from './Portfolio';
 import '@fontsource-variable/dm-sans';
 import './app.css';
 
-type Page = 'Overview' | 'Storage units' | 'Inventory' | 'Price history' | 'Markets' | 'Settings';
+type Page =
+  | 'Overview'
+  | 'Storage units'
+  | 'Inventory'
+  | 'Price history'
+  | 'Markets'
+  | 'Trade Ups'
+  | 'Settings';
 const pages = [
   ['Overview', LayoutGrid],
   ['Storage units', Boxes],
   ['Inventory', Box],
   ['Price history', ChartNoAxesCombined],
   ['Markets', Store],
+  ['Trade Ups', FlaskConical],
 ] as const;
 const api = window.vault;
 const startupName = api?.platform === 'win32' ? 'Start with Windows' : 'Start at login';
@@ -259,6 +269,7 @@ function App() {
     return () => clearInterval(t);
   }, [isDemo]);
   function go(p: Page, r?: Row) {
+    if (busy && page === 'Trade Ups') return;
     if (p !== 'Price history') setHistoryMarket(undefined);
     setPage(p);
     setUnit(r?.id || '');
@@ -404,8 +415,9 @@ function App() {
               {page === 'Inventory' && count(s.items.length) + ' items outside storage'}
               {page === 'Price history' && 'Recorded storage values in EUR'}
               {page === 'Markets' && 'Compare market prices in EUR before fees'}
+              {page === 'Trade Ups' && 'Build and review a CS2 trade-up contract'}
               {page === 'Settings' && 'Account, startup and local data'}
-              {page !== 'Settings' && page !== 'Markets' && (
+              {page !== 'Settings' && page !== 'Markets' && page !== 'Trade Ups' && (
                 <span className="market-badge">{marketNames[market]}</span>
               )}
             </div>
@@ -439,7 +451,10 @@ function App() {
             )}
           </div>
         </header>
-        {!steamView && page !== 'Settings' ? (
+        {page === 'Trade Ups' ? (
+          !isDemo &&
+          !connected && <div className="banner">{live.message || 'Reconnect to CS2 before trading up.'}</div>
+        ) : !steamView && page !== 'Settings' ? (
           <div className="market-caption">
             {live.message && <span>{live.message} </span>}
             <b>{marketNames[market]}</b> ·{' '}
@@ -570,6 +585,18 @@ function App() {
               transfer={move}
             />
           </>
+        )}
+        {page === 'Trade Ups' && (
+          <TradeUps
+            key={s.account?.id || 'demo'}
+            state={s}
+            primary={primary}
+            books={books}
+            now={now}
+            demo={isDemo}
+            busy={busy}
+            act={act}
+          />
         )}
         {page === 'Markets' && (
           <Markets key={s.account?.id || 'demo'} state={s} prices={usablePrices} now={now} demo={isDemo} />

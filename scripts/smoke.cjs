@@ -73,6 +73,26 @@ app.on('browser-window-created', (_, win) => {
     await check('Unit performance');
     win.setContentSize(1440, 1270);
     await capture('history');
+    await click('nav button:nth-child(6)');
+    await check('Classified contract');
+    await check('50.00%');
+    await check('€195.00');
+    assert(await js("document.querySelector('.tu-review').disabled"));
+    win.setContentSize(1440,1010);
+    await capture('trade-ups');
+    await click('.tu-head button.link');
+    await check('New contract');
+    await js("document.querySelectorAll('.tu-list button.tu-row')[10].click()");
+    await sleep(180);
+    for(let i=2;i<=5;i++) await click('.tu-list button:nth-child('+i+')');
+    await check('Covert contract');
+    await check('★ Bayonet');
+    await js("const tm=document.querySelector('.tu-summary select');tm.value='csfloat';tm.dispatchEvent(new Event('change',{bubbles:true}));true");
+    await sleep(150);
+    await check('€269.75');
+    win.setContentSize(1024,700);
+    await capture('trade-compact');
+    win.setContentSize(1440,1270);
     await click('nav.lower button');
     assert.equal(await js('window.vault.platform'), process.platform);
     await check(process.platform === 'win32' ? 'Start with Windows' : 'Start at login');
@@ -265,9 +285,32 @@ app.on('browser-window-created', (_, win) => {
     web.send('vault:changed', { ...live, status: 'paused' });
     await sleep(250);
     await check('History paused');
+    // Exercise the real review UI with local fixtures and a cancelled final confirmation.
+    const {ipcMain}=require('electron');
+    const fixture={name:'Sample',min:0,max:1,tier:5,rarity:'Covert',st:false,collection:'Sample',pool:'test'};
+    const tradeItems=Array.from({length:5},(_,i)=>({id:String(300+i),name:'Sample',marketName:'Sample',
+      trade:{key:'test',wear:i*0.1,quality:4,rarity:6,st:false,extras:false}}));
+    const confirmations=[];
+    for(const channel of ['tradeCatalog','tradePrices','craft'])ipcMain.removeHandler('vault:'+channel);
+    ipcMain.handle('vault:tradeCatalog',()=>({inputs:{test:fixture},pools:{test:[{...fixture,name:'★ Example',vanilla:true}]},at:Date.now()}));
+    ipcMain.handle('vault:tradePrices',()=>({prices:{'★ Example':44},at:Date.now(),expires:Date.now()+60000}));
+    ipcMain.handle('vault:craft',(_event,owner,ids)=>{confirmations.push([owner,ids]);return {cancelled:true};});
+    web.send('vault:changed',{...live,items:tradeItems,prices:{Sample:{at:Date.now(),value:6}}});
+    await sleep(220);
+    await click('nav button:nth-child(6)');
+    for(let i=1;i<=5;i++) await click('.tu-list button:nth-child('+i+')');
+    await check('€44.00');
+    await click('.tu-review');
+    assert(await js("document.querySelector('dialog[open] .tu-review').disabled"));
+    await click('dialog[open] input');
+    assert.equal(confirmations.length,0);
+    await capture('trade-review');
+    await click('dialog[open] .tu-review');
+    await check('Cancelled. No contract sent.');
+    assert.deepEqual(confirmations,[[account.id,tradeItems.map(x=>x.id)]]);
     data.close();
     console.log(
-      'PASS offline bridge, overview, ranges, unit view, transfer guard, search, inventory, history, settings, updates, Steam dialog, compact layout, price progress and cooldown'
+      'PASS offline bridge, overview, ranges, unit view, transfer guard, search, inventory, history, settings, updates, Steam dialog, compact layout, price progress, cooldown, trade-ups and manual review'
     );
     app.quit();
   });

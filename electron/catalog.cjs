@@ -97,7 +97,29 @@ function describeItem(item, data) {
         : '';
     const tier = item.paint_index && wear(item.paint_wear);
     const name = star + prefix + skin.name.slice(star.length) + (tier ? ' (' + tier + ')' : '');
-    return result(skin, 'Skins', name, !item.paint_index || !!tier);
+    const out = result(skin, 'Skins', name, !item.paint_index || !!tier);
+    const st = item.quality === 9;
+    if (
+      !star &&
+      tier &&
+      [4, 9, 12].includes(item.quality) &&
+      item.rarity >= 1 &&
+      item.rarity <= 6 &&
+      !(item.flags & 8) &&
+      !(item.quantity > 1) &&
+      st === (prefix === 'StatTrak™ ') &&
+      (!st || !item.kill_eater_score_type)
+    ) {
+      out.trade = {
+        key: def + '/' + item.paint_index,
+        wear: item.paint_wear,
+        quality: item.quality,
+        rarity: item.rarity,
+        st,
+        extras: !!(item.custom_name || item.stickers?.length || item.keychains?.length),
+      };
+    }
+    return out;
   }
   const sticker = item.stickers?.[0]?.sticker_id;
   if (def === 1209 && data.stickers?.[sticker]) return result(data.stickers[sticker], 'Stickers');

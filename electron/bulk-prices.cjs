@@ -153,6 +153,15 @@ function createBulkPrices({ dir, fetch, emit, market = 'steam' }) {
     controller?.abort();
     controller = pending = undefined;
   }
-  return { update, pause };
+  function quotes(names) {
+    if (!usable(snapshot)) return;
+    const prices = {};
+    for (const name of names) {
+      const value = snapshot.cents[name];
+      if (validCents(value)) prices[name] = value / 100;
+    }
+    return { prices, at: snapshot.at, expires: snapshot.expires };
+  }
+  return { update, pause, quotes };
 }
 module.exports = { createBulkPrices, fetchSnapshot };

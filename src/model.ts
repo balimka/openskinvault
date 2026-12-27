@@ -1,4 +1,12 @@
-export type Item = { id: string; name: string; marketName?: string; image?: string; category?: string };
+import type { TradeIndex, TradeItem } from './trade';
+export type Item = {
+  id: string;
+  name: string;
+  marketName?: string;
+  image?: string;
+  category?: string;
+  trade?: TradeItem;
+};
 export type Unit = { id: string; name: string; count: number; loaded: boolean; items: Item[] };
 export const marketNames = { steam: 'Steam', csfloat: 'CSFloat', buff163: 'BUFF163' } as const;
 export type Market = keyof typeof marketNames;
@@ -83,6 +91,9 @@ export interface Vault {
   logout(): Promise<void>;
   refresh(): Promise<void>;
   prioritize(names: string[]): Promise<void>;
+  tradeCatalog(): Promise<TradeIndex>;
+  tradePrices(market: Market, names: string[]): Promise<Catalog | undefined>;
+  craft(account: string, ids: string[]): Promise<{ cancelled?: boolean; id?: string; name?: string }>;
   move(unit: string, item: string, direction: Direction): Promise<void>;
   setStartup(enabled: boolean): Promise<void>;
 }

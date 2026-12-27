@@ -105,7 +105,7 @@ function createRuntime({
         emit(snapshot) {
           if (closed || !state.account || state.status !== 'connected') return;
           state.markets = { ...state.markets, [market]: snapshot ?? null };
-          if (history.recordMarket?.(market,snapshot)) dirty = true;
+          if (history.recordMarket?.(market, snapshot)) dirty = true;
           notify();
         },
       });
@@ -193,6 +193,7 @@ function createRuntime({
     state.remembered = session.exists();
     if (!closed) notify();
   }
+  const tradeCatalog = require('./trades.cjs').tradeReader(fetch, dir);
   const steam = createSteam({ dir, fetch, load: session.load, save, emit: event });
   async function refresh(manual = true) {
     if (closed || checking || moving || state.status !== 'connected') return;
@@ -227,6 +228,34 @@ function createRuntime({
   }
   return {
     read,
+    tradeCatalog,
+    tradePrices(market, names) {
+      if (
+        !Array.isArray(names) ||
+        names.length > 2048 ||
+        !names.every((x) => typeof x === 'string' && x.length < 512)
+      )
+        throw Error('Invalid trade-up price request.');
+      return { steam: bulk, csfloat: comparisons[0], buff163: comparisons[1] }[market]?.quotes(names);
+    },
+    async craft(account, ids, confirm) {
+      if (closed || moving || checking || state.status !== 'connected' || state.account?.id !== account)
+        throw Error('Wait for a live inventory.');
+      moving = true;
+      let submitted = false;
+      try {
+        const index = await tradeCatalog();
+        return await steam.craft(account, ids, index, confirm, () => {
+          history.pause();
+          submitted = true;
+        });
+      } catch (error) {
+        if (submitted && !closed && state.status === 'connected') await steam.refresh().catch(() => {});
+        throw error;
+      } finally {
+        moving = false;
+      }
+    },
     isMoving: () => moving,
     prioritize: (names) => history.prioritize(names),
     refresh,
@@ -262,7 +291,7 @@ function createRuntime({
   };
 }
 
-function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
+function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu }) {
   const smoke = !app.isPackaged && process.argv.includes('--smoke');
   const windows = process.platform === 'win32';
   const mac = process.platform === 'darwin';
@@ -454,6 +483,31 @@ function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
       api('logout', () => runtime.logout());
       api('refresh', () => runtime.refresh());
       api('prioritize', (names) => runtime.prioritize(names));
+      api('tradeCatalog', () => runtime.tradeCatalog());
+      api('tradePrices', (market, names) => runtime.tradePrices(market, names));
+      api('craft', (account, ids) => {
+        if (smoke || quitting || updates.read().status === 'installing')
+          throw Error('Trade-ups unavailable.');
+        return runtime.craft(account, ids, async (lines) => {
+          if (quitting || win.isDestroyed() || !win.isVisible()) return false;
+          const answer = await dialog.showMessageBox(win, {
+            type: 'warning',
+            title: 'Confirm CS2 trade-up',
+            buttons: ['Cancel', 'Consume ' + lines.length + ' items'],
+            defaultId: 0,
+            cancelId: 0,
+            noLink: true,
+            message: 'Permanently consume these ' + lines.length + ' items for one random item?',
+            detail:
+              'Steam account ' +
+              account +
+              '\n\n' +
+              lines.join('\n') +
+              '\n\nThis cannot be undone. Stickers, customizations and Souvenir status will be lost. You may lose value. No result or price is guaranteed.',
+          });
+          return answer.response === 1 && !quitting && !win.isDestroyed() && win.isVisible();
+        });
+      });
       api('move', (unit, item, direction) => {
         if (updates.read().status === 'installing') throw Error('Restarting to install an update.');
         return runtime.move(unit, item, direction);

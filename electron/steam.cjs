@@ -4,6 +4,7 @@ const SteamUser = require('steam-user');
 const GlobalOffensive = require('globaloffensive');
 const { catalogReader, describeItem } = require('./catalog.cjs');
 
+const { validateContract, submitContract } = require('./trades.cjs');
 const notices = GlobalOffensive.ItemCustomizationNotification;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const defaultQR = () => new LoginSession(EAuthTokenPlatformType.SteamClient);
@@ -91,7 +92,8 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
       requested = false;
       clearInventory();
     }
-    active = { user, stop, refresh, move };
+    let unresolved = false;
+    active = { user, stop, refresh, move, craft };
 
     function scheduleJoin(delay) {
       clearTimeout(timer);
@@ -236,6 +238,46 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
       }
     }
 
+    async function craft(account, ids, index, confirm, onSubmit) {
+      const before = snapshot,
+        current = controller;
+      function review() {
+        if (unresolved)
+          throw Error('Check your inventory in CS2 and reconnect before starting another contract.');
+        if (
+          !current ||
+          current !== controller ||
+          !live() ||
+          moving ||
+          scan ||
+          !gc.haveGCSession ||
+          before !== snapshot
+        )
+          throw Error('Inventory changed. Refresh and review your selection.');
+        return validateContract(before, gc.inventory, index, account, ids);
+      }
+      const contract = review();
+      if ((await confirm(contract.lines)) !== true) return { cancelled: true };
+      if (JSON.stringify(review()) !== JSON.stringify(contract)) throw Error('Items changed. Review again.');
+      onSubmit();
+      moving = true;
+      snapshot = undefined;
+      unresolved = true;
+      let gained;
+      try {
+        gained = await submitContract(gc, ids, contract.recipe, current.signal);
+        unresolved = false;
+      } catch (error) {
+        if (error.rejected) unresolved = false;
+        throw error;
+      } finally {
+        moving = false;
+        if (controller) queue(500);
+      }
+      if (!current.signal.aborted) await refresh().catch(() => queue(5000));
+      return { id: gained, name: snapshot?.items.find((i) => i.id === gained)?.name };
+    }
+
     async function move(unitId, itemId, direction) {
       if (!controller || !live() || moving || scan || !gc.haveGCSession)
         throw Error('Wait for a live inventory.');
@@ -321,6 +363,10 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
     },
     async refresh() {
       await active?.refresh();
+    },
+    async craft(...args) {
+      if (!active) throw Error('Sign in before trading up.');
+      return active.craft(...args);
     },
     async move(...args) {
       if (!active) throw Error('Sign in before moving items.');

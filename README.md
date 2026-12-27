@@ -73,6 +73,20 @@ If a transfer times out, refresh and check both inventories before trying again.
 | [**Inventory**](docs/inventory.png) | [**Price history**](docs/history.png) |
 | [![Loose items and available storage slots](docs/inventory.png)](docs/inventory.png) | [![Seven-day chart and individual unit changes](docs/history.png)](docs/history.png) |
 
+## Trade Ups
+
+[![Trade-up calculator with demo prices](docs/trade-ups.png)](docs/trade-ups.png)
+
+Open **Trade Ups** in demo mode to experiment with sample prices and a limited set of outcomes. Clear the example to try a five-item Covert contract.
+
+1. With Steam connected, select eligible skins from Inventory or loaded storage units. The first skin sets the rarity and StatTrak type. Standard contracts take ten skins, Covert contracts take five. Collections without a mapped upgrade are excluded.
+2. Select Steam, CSFloat or BUFF163 to estimate cost, outcome prices and profit in EUR before fees. The simulator normalizes each input float within its wear range, averages those values and scales the result to each output range. Each input gets an equal share, split across the next tier of its collection. Rare finishes use the same approximation and phases share a market listing. Actual odds, wear and sale prices may differ. Missing quotes suppress expected profit.
+3. **Withdraw** moves one stored skin into Inventory immediately. Verify it and select it again if its ID changed. **Review trade-up** lists the exact IDs and floats. Read the warning, check the box and continue to a separate system dialog. Cancel is the default.
+
+**The final Consume action is irreversible.** CS2 exchanges the selected skins for one random item. Customizations and Souvenir status can be lost. Cancelling a contract does not undo earlier withdrawals. If the result is unknown, check your inventory in CS2 and reconnect. OpenVault never retries a contract automatically.
+
+The tab caches public [CSGO-API](https://github.com/ByMykel/CSGO-API) collection metadata for 24 hours. Outcome prices use existing local market data. Execution is experimental and tested with a simulated coordinator.
+
 ## How to read the numbers
 
 - **Settings → Primary market** sets the default for item prices, storage totals and charts on this device. Choose Steam, CSFloat or BUFF163. Hover over or focus a price to compare offers. The values are before fees and may differ from cash proceeds.
