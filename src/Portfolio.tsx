@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   ArrowRight,
   ArrowUpDown,
@@ -31,6 +31,7 @@ import {
 } from './model';
 import { Spark, Change } from './Chart';
 import { Price } from './Price';
+import { useInventoryTools, type ManagerProps } from './InventoryTools';
 import { Crate } from './Crate';
 
 const colors = ['#b4ff00', '#002340', '#40c9b0', '#9299fa', '#ffbf62'];
@@ -147,6 +148,7 @@ export function UnitTable({
   now,
   open,
   all,
+  exportButton,
   compare = false,
 }: {
   rows: Row[];
@@ -155,6 +157,7 @@ export function UnitTable({
   open: (r: Row) => void;
   all?: () => void;
   compare?: boolean;
+  exportButton?: ReactNode;
 }) {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<'value' | 'count' | 'name' | 'change'>('value');
@@ -195,6 +198,7 @@ export function UnitTable({
           {compare ? 'Unit performance' : 'Storage units'}
           <small>{rows.length}</small>
         </h2>
+        {exportButton}
         {all ? (
           <button className="link" onClick={all}>
             View all <ArrowRight size={16} />
@@ -274,6 +278,7 @@ export function InventoryList({
   sync,
   unit,
   transfer,
+  tools,
   extras,
 }: {
   items: Item[];
@@ -281,6 +286,7 @@ export function InventoryList({
   market: Market;
   sync?: PriceSync;
   unit?: Row;
+  tools: ManagerProps;
   transfer: (v: Transfer) => void;
   extras?: ReactNode;
 }) {
@@ -288,15 +294,14 @@ export function InventoryList({
   const [page, setPage] = useState(0);
   const waiting = new Set(sync?.waiting);
   const unavailable = new Set(sync?.unavailable);
-  const groups = useMemo(() => group(items), [items]);
+  const inv = useInventoryTools(items, unit, market, query, () => setPage(0), tools);
+  const groups = useMemo(() => group(inv.filtered), [inv.filtered]);
   const results = useMemo(
     () =>
-      groups
-        .filter((g) => match(key(g[0]), query) || g.some((i) => match(i.id, query)))
-        .sort(
-          (a, b) => (prices[key(b[0])]?.value || 0) * b.length - (prices[key(a[0])]?.value || 0) * a.length
-        ),
-    [groups, query, prices]
+      groups.sort(
+        (a, b) => (prices[key(b[0])]?.value || 0) * b.length - (prices[key(a[0])]?.value || 0) * a.length
+      ),
+    [groups, prices]
   );
   const pages = Math.max(1, Math.ceil(results.length / 25));
   const current = Math.min(pages - 1, page);
@@ -320,7 +325,7 @@ export function InventoryList({
     };
   }, [names]);
   return (
-    <section className="panel list">
+    <section className="panel list inv-list">
       <div className="section-title">
         <h2>
           {unit ? 'Stored items' : 'Loose items'}
@@ -336,8 +341,12 @@ export function InventoryList({
           }}
         />
       </div>
+      {inv.toolbar}
       <div className="item-grid columns">
-        <span>Item</span>
+        <div className="inv-first">
+          {inv.checkbox(inv.filtered, 'Select all matching items')}
+          <span>Item</span>
+        </div>
         <span>Quantity</span>
         <span>Unit price</span>
         <span>Market value</span>
@@ -365,36 +374,52 @@ export function InventoryList({
           : '';
         const stamp = q && (q.unavailable || Date.now() - q.at >= DAY ? 'Last known' : 'Updated');
         return (
-          <div className="item-grid item-row" key={key(item)}>
-            <span className="unit-title">
-              <Art item={item} index={index} />
-              <span>
-                {key(item)}
-                <em>
-                  {market !== 'steam'
-                    ? marketNames[market] + (q ? '' : ' · No listing')
-                    : q?.estimated
-                    ? 'CSGO Trader · 24h sales'
-                    : action ||
-                      stamp ||
-                      (item.marketName ? 'Awaiting Steam price' : 'No market listing matched')}
-                  {q && ' · ' + (action && !q.estimated ? 'Last ' : '') + timestamp(q.at)}
-                </em>
+          <Fragment key={key(item)}>
+            <div className="item-grid item-row">
+              <div className="inv-first">
+                {inv.checkbox(g, 'Select all ' + key(item))}
+                {inv.rowToggle(g)}
+                <span className="unit-title">
+                  <Art item={item} index={index} />
+                  <span>
+                    {key(item)}
+                    {item.float != null && (
+                      <em className="inv-float">
+                        {g.length === 1
+                          ? 'Float ' +
+                            item.float.toFixed(7) +
+                            (item.stickers?.length ? ' · ' + item.stickers.length + ' stickers' : '')
+                          : g.length + ' copies · Expand for floats & stickers'}
+                      </em>
+                    )}
+                    <em>
+                      {market !== 'steam'
+                        ? marketNames[market] + (q ? '' : ' · No listing')
+                        : q?.estimated
+                        ? 'CSGO Trader · 24h sales'
+                        : action ||
+                          stamp ||
+                          (item.marketName ? 'Awaiting Steam price' : 'No market listing matched')}
+                      {q && ' · ' + (action && !q.estimated ? 'Last ' : '') + timestamp(q.at)}
+                    </em>
+                  </span>
+                </span>
+              </div>
+              <span>{count(g.length)}</span>
+              <span className={'price-cell' + (active ? ' fetching' : '')} aria-busy={loading}>
+                {paused ? <PauseCircle size={15} /> : loading && <LoaderCircle size={15} className="spin" />}
+                {(!loading || q) && <Price items={[item]}>{valuation(q?.value, q?.estimated)}</Price>}
               </span>
-            </span>
-            <span>{count(g.length)}</span>
-            <span className={'price-cell' + (active ? ' fetching' : '')} aria-busy={loading}>
-              {paused ? <PauseCircle size={15} /> : loading && <LoaderCircle size={15} className="spin" />}
-              {(!loading || q) && <Price items={[item]}>{valuation(q?.value, q?.estimated)}</Price>}
-            </span>
-            <strong>
-              <Price items={g}>{valuation(q && q.value * g.length, q?.estimated)}</Price>
-            </strong>
-            <button className="soft" onClick={() => transfer({ item, unit })}>
-              {unit ? <ArrowUpFromLine size={15} /> : <ArrowDownToLine size={15} />}
-              {unit ? 'Move out' : 'Move in'}
-            </button>
-          </div>
+              <strong>
+                <Price items={g}>{valuation(q && q.value * g.length, q?.estimated)}</Price>
+              </strong>
+              <button className="soft" disabled={tools.busy} onClick={() => transfer({ item, unit })}>
+                {unit ? <ArrowUpFromLine size={15} /> : <ArrowDownToLine size={15} />}
+                {unit ? 'Move out' : 'Move in'}
+              </button>
+            </div>
+            {inv.details(g, (x) => transfer({ item: x, unit }))}
+          </Fragment>
         );
       })}
       {!results.length && (

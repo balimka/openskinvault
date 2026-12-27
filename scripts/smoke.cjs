@@ -29,11 +29,23 @@ app.once('browser-window-created', (_, win) => {
     if (event.level === 'error') fail(Error(event.message));
   });
   const js = (source) => web.executeJavaScript(source);
+  async function frame(contents) {
+    // Windows can briefly invalidate the backing surface while resizing a hidden window.
+    for (let i = 0; ; i++) {
+      try {
+        return await contents.capturePage();
+      } catch (e) {
+        if (!String(e).includes('UnknownVizError') || i >= 4) throw e;
+        contents.invalidate();
+        await sleep(350);
+      }
+    }
+  }
   const capture = async (name) => {
-    await web.capturePage();
+    await frame(web);
     await sleep(650);
     assert(await js('document.documentElement.scrollWidth <= innerWidth'), 'horizontal overflow at ' + name);
-    fs.writeFileSync(path.join(folder, name + '.png'), (await web.capturePage()).toPNG());
+    fs.writeFileSync(path.join(folder, name + '.png'), (await frame(web)).toPNG());
   };
   const click = async (sel) => {
     await js('document.querySelector(' + JSON.stringify(sel) + ').click()');
@@ -56,7 +68,11 @@ app.once('browser-window-created', (_, win) => {
     await check('Stored items');
     win.setContentSize(1440, 940);
     await capture('unit');
-    await click('.item-row button');
+    await click('.inv-tools button:first-of-type');
+    await check('Rename storage unit');
+    await check('Preview only');
+    await click('dialog[open] .icon-btn');
+    await click('.item-row button.soft');
     await check('Transfers are disabled');
     await click('dialog .icon-btn');
     await click('nav button:nth-child(2)');
@@ -69,6 +85,31 @@ app.once('browser-window-created', (_, win) => {
     await click('nav button:nth-child(3)');
     await check('Loose items');
     await capture('inventory');
+    await click('.item-row .inv-expand');
+    await check('Seed 134');
+    await check('Paris 2023 Holo');
+    await click('.inv-asset button.soft');
+    await check('Equip skin');
+    assert(await js("document.querySelector('.inv-dialog .primary').disabled"));
+    await click('.inv-dialog .icon-btn');
+    await click('.inv-asset input');
+    await check('1 selected');
+    await click('.inv-selection .soft');
+    await check('Move selected items');
+    await click('.inv-dialog .icon-btn');
+    await capture('asset-tools');
+    await click('.inv-selection .link');
+    await js("const f=document.querySelector('.inv-tools select:nth-child(2)'); f.value='Base Grade'; f.dispatchEvent(new Event('change',{bubbles:true}));true");
+    await sleep(220);
+    await check('79 matching');
+    await click('.item-row .inv-expand');
+    await click('.inv-asset button.soft');
+    await check('Open container');
+    await check('No keys will be purchased');
+    await click('.inv-dialog .icon-btn');
+    win.setContentSize(1024,700);
+    await capture('inventory-compact');
+    win.setContentSize(1440,940);
     await click('nav button:nth-child(4)');
     await check('Unit performance');
     win.setContentSize(1440, 1270);
@@ -287,6 +328,45 @@ app.once('browser-window-created', (_, win) => {
     await check('History paused');
     // Exercise the real review UI with local fixtures and a cancelled final confirmation.
     const { ipcMain } = require('electron');
+    ipcMain.removeHandler('vault:manage');
+    ipcMain.removeHandler('vault:stopBatch');
+    let stop;
+    ipcMain.handle('vault:manage', (_event, owner, request) => {
+      assert.equal(owner, account.id);
+      assert.equal(request.type, 'batch');
+      web.send('vault:batch', 0, request.ids.length);
+      return new Promise((resolve) => {
+        stop = () => resolve({ done: 0, message: 'Stopped test batch.' });
+      });
+    });
+    ipcMain.handle('vault:stopBatch', () => stop());
+    web.send('vault:changed', {
+      ...live,
+      items: [
+        { ...items[0], rarity: 'Alpha', collection: 'A' },
+        { ...items[1], rarity: 'Beta', collection: 'B' },
+      ],
+    });
+    await sleep(220);
+    await click('nav button:nth-child(3)');
+    await choose('Filter by collection', 'A');
+    await check('1 matching');
+    web.send('vault:changed', { ...live, items: [{ ...items[1], rarity: 'Beta', collection: 'B' }] });
+    await sleep(250);
+    await check('1 matching');
+    assert.equal(await js("document.querySelector('.inv-tools select').value"), '');
+    await click('.item-row .inv-check');
+    await click('.inv-selection .soft');
+    await choose('Batch destination', '100');
+    await click('.inv-dialog .primary');
+    await check('Stop after this item');
+    await js("document.querySelector('.inv-dialog').close()");
+    // Chromium dispatches dialog close on a rendering frame. This test window is hidden.
+    await frame(web);
+    for(let i=0;i<20 && !await js("document.querySelector('.inv-dialog')?.open");i++)await sleep(100);
+    assert(await js("document.querySelector('.inv-dialog')?.open"));
+    await click('.inv-dialog .soft');
+    await check('Stopped test batch.');
     const fixture = {
       name: 'Sample',
       min: 0,
@@ -395,15 +475,35 @@ app.once('browser-window-created', (_, win) => {
       await inspect("document.getElementById('consume').click()");
       await sleep(120);
       assert(!child.isDestroyed());
-      fs.writeFileSync(path.join(folder, 'confirm-' + n + '.png'), (await contents.capturePage()).toPNG());
+      fs.writeFileSync(path.join(folder, 'confirm-' + n + '.png'), (await frame(contents)).toPNG());
       if (n === 10) contents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
       else child.close();
       assert.equal(await answer, false);
       assert.equal(ipcMain.listenerCount('trade:answer'), 0);
     }
+    const openResult = confirmTrade(
+      win,
+      'Demo account',
+      [
+        { id: '81230000001', name: 'Kilowatt Case', role: 'Container' },
+        { id: '81230000002', name: 'Kilowatt Case Key', role: 'Key' },
+      ],
+      'open'
+    );
+    const popup = win.getChildWindows()[0];
+    await new Promise((resolve) => popup.webContents.once('did-finish-load', resolve));
+    await sleep(500);
+    assert(
+      await popup.webContents.executeJavaScript(
+        "document.body.innerText.includes('Open permanently') && document.querySelectorAll('tbody tr').length===2"
+      )
+    );
+    fs.writeFileSync(path.join(folder, 'confirm-container.png'), (await frame(popup.webContents)).toPNG());
+    popup.close();
+    assert.equal(await openResult, false);
     data.close();
     console.log(
-      'PASS offline bridge, overview, ranges, unit view, transfer guard, search, inventory, history, settings, updates, Steam dialog, compact layout, price progress, cooldown, trade-ups and manual review'
+      'PASS offline bridge, overview, ranges, unit view, transfer guard, search, inventory, history, settings, updates, Steam dialog, compact layout, price progress, cooldown, trade-ups, inventory management, batch cancellation and manual review'
     );
     app.quit();
   });

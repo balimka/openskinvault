@@ -84,7 +84,30 @@ export function sample(now: number): State {
   let next = 1;
   const make = (name: string, amount: number, price: number): Item[] => {
     prices[name] = { value: price, at: now - 120000 };
-    return Array.from({ length: amount }, () => ({ id: String(next++), name, marketName: name }));
+    return Array.from({ length: amount }, (_, i) => {
+      const row: Item = { id: String(next++), name, marketName: name };
+      if (name.includes(' | ') && !name.startsWith('Sticker')) {
+        row.category = 'Skins';
+        row.float = 0.174882 + i * 0.00368;
+        row.seed = 134 + i;
+        row.collection = name.startsWith('M4') ? 'The Spectrum Collection' : 'The Phoenix Collection';
+        row.rarity = name.startsWith('AWP') ? 'Covert' : 'Classified';
+        row.loadout = {
+          type: 'Rifle',
+          teams: name.startsWith('AK') ? [2] : name.startsWith('M4') ? [3] : [2, 3],
+          slots: [14, 15, 16, 17, 18],
+        };
+        if (i % 2 === 0)
+          row.stickers = [
+            { name: 'Sticker | Paris 2023 Holo', slot: 0, wear: 0.14 },
+            { name: 'Sticker | Paris 2023 Gold', slot: 1 },
+          ];
+      } else if (name.endsWith('Case')) {
+        row.rarity = 'Base Grade';
+        row.container = { type: 'Case', keyDef: 1, keyName: name + ' Key' };
+      }
+      return row;
+    });
   };
   const units = baskets.map(([name, rise, stock], i) => {
     const id = String(i + 1);

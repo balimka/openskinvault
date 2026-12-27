@@ -5,6 +5,7 @@ const GlobalOffensive = require('globaloffensive');
 const { catalogReader, describeItem } = require('./catalog.cjs');
 
 const { validateContract, submitContract } = require('./trades.cjs');
+const { validId, validateAction, performAction } = require('./inventory-actions.cjs');
 const notices = GlobalOffensive.ItemCustomizationNotification;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const defaultQR = () => new LoginSession(EAuthTokenPlatformType.SteamClient);
@@ -95,7 +96,7 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
     let unresolved = false,
       confirming = false,
       deferredScan = false;
-    active = { user, stop, refresh, move, craft };
+    active = { user, stop, refresh, move, craft, manage };
 
     function scheduleJoin(delay) {
       clearTimeout(timer);
@@ -293,6 +294,105 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
       return { id: gained, name: snapshot?.items.find((i) => i.id === gained)?.name };
     }
 
+    async function manage(account, request, confirm, batch, progress, onStart) {
+      const current = controller,
+        before = snapshot;
+      function guard() {
+        if (
+          !current ||
+          controller !== current ||
+          !live() ||
+          !gc.haveGCSession ||
+          moving ||
+          confirming ||
+          scan ||
+          !snapshot ||
+          snapshot !== before ||
+          before.account.id !== account
+        )
+          throw Error('Refresh your inventory and try again.');
+      }
+      guard();
+      const many = request?.type === 'batch';
+      let action, unit, deposit;
+      if (many) {
+        const { ids, direction } = request;
+        unit = before.units.find((x) => x.id === request.unit);
+        deposit = direction === 'in';
+        if (
+          !unit?.loaded ||
+          (!deposit && direction !== 'out') ||
+          !Array.isArray(ids) ||
+          !ids.length ||
+          ids.length > 1000 ||
+          new Set(ids).size !== ids.length ||
+          !ids.every(validId)
+        )
+          throw Error('Invalid batch.');
+        const source = new Set((deposit ? before.items : unit.items).map((x) => x.id));
+        if (!ids.every((id) => source.has(id))) throw Error('Some selected items are no longer available.');
+        if (deposit && unit.count + ids.length > 1000) throw Error('Not enough space in this storage unit.');
+        if (!deposit && before.items.length + before.units.length + ids.length > 1000)
+          throw Error('Not enough free inventory slots.');
+      } else {
+        action = validateAction(before, gc.inventory, request);
+        if (action.type === 'open') {
+          confirming = true;
+          try {
+            if ((await confirm(action.lines)) !== true) return { message: 'Cancelled. No container opened.' };
+          } finally {
+            confirming = false;
+            if (deferredScan && live() && controller) queue(500);
+            deferredScan = false;
+          }
+          guard();
+          if (JSON.stringify(validateAction(snapshot, gc.inventory, request)) !== JSON.stringify(action))
+            throw Error('Selection changed.');
+        }
+      }
+      onStart();
+      moving = true;
+      snapshot = undefined;
+      let result;
+      try {
+        if (many) {
+          let done = 0;
+          const total = request.ids.length;
+          progress(0, total);
+          for (const id of request.ids) {
+            if (batch.aborted) break;
+            if (current.signal.aborted || !live() || !gc.haveGCSession)
+              throw Error('Disconnected after ' + done + ' confirmed moves. Check your inventory.');
+            const raw = gc.inventory.find((x) => String(x.id) === id);
+            if (!raw || (deposit ? raw.casket_id != null : String(raw.casket_id) !== unit.id))
+              throw Error('Item location changed after ' + done + ' confirmed moves.');
+            try {
+              await transfer(gc, unit.id, id, deposit, current.signal);
+            } catch (e) {
+              throw Error(done + ' of ' + total + ' moves confirmed. ' + e.message);
+            }
+            progress(++done, total);
+            await wait(400);
+          }
+          result = {
+            done,
+            message: done + ' of ' + total + ' moves confirmed.' + (done < total ? ' Stopped.' : ''),
+          };
+        } else result = await performAction(gc, user, action, current.signal);
+      } finally {
+        moving = false;
+        if (controller) queue(500);
+      }
+      if (!current.signal.aborted) await refresh().catch(() => queue(5000));
+      if (result.gained) {
+        const item = snapshot?.items.find((i) => i.id === result.gained);
+        return {
+          message: 'Container opened. Received ' + (item?.name || 'item') + ' #' + result.gained + '.',
+        };
+      }
+      return result;
+    }
+
     async function move(unitId, itemId, direction) {
       if (!controller || !live() || confirming || moving || scan || !gc.haveGCSession)
         throw Error('Wait for a live inventory.');
@@ -378,6 +478,10 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
     },
     async refresh() {
       await active?.refresh();
+    },
+    async manage(...args) {
+      if (!active) throw Error('Sign in before managing items.');
+      return active.manage(...args);
     },
     async craft(...args) {
       if (!active) throw Error('Sign in before trading up.');

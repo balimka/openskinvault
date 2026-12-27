@@ -6,6 +6,15 @@ export type Item = {
   image?: string;
   category?: string;
   trade?: TradeItem;
+  float?: number;
+  seed?: number;
+  rarity?: string;
+  collection?: string;
+  stickers?: { name: string; slot: number; wear?: number }[];
+  keyDef?: number;
+  container?: { type: string; keyDef: number; keyName?: string };
+  loadout?: { type: string; teams: number[]; slots: number[] };
+  equipped?: { team: number; slot: number }[];
 };
 export type Unit = { id: string; name: string; count: number; loaded: boolean; items: Item[] };
 export const marketNames = { steam: 'Steam', csfloat: 'CSFloat', buff163: 'BUFF163' } as const;
@@ -77,7 +86,16 @@ export type AppUpdate = {
   notes?: string;
   message?: string;
 };
+export type InventoryAction =
+  | { type: 'rename'; id: string; name: string }
+  | { type: 'equip'; id: string; team: number; slot: number }
+  | { type: 'open'; id: string; key?: string }
+  | { type: 'batch'; unit: string; ids: string[]; direction: Direction };
 export interface Vault {
+  manage(account: string, action: InventoryAction): Promise<{ message: string; done?: number }>;
+  onBatch(callback: (done: number, total: number) => void): () => void;
+  stopBatch(): Promise<void>;
+  saveCsv(content: string): Promise<boolean>;
   platform: 'win32' | 'darwin' | 'linux';
   onPrices(callback: (sync?: PriceSync, patch?: PricePatch) => void): () => void;
   getUpdate(): Promise<AppUpdate>;

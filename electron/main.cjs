@@ -80,7 +80,8 @@ function createRuntime({
   };
   let closed = false;
   let checking = false;
-  let moving = false;
+  let moving = false,
+    batch;
   let media = {};
   let dirty = true;
   let refreshTimer;
@@ -268,6 +269,28 @@ function createRuntime({
         moving = false;
       }
     },
+    async manage(account, request, confirm, progress) {
+      if (closed || moving || checking || state.status !== 'connected' || state.account?.id !== account)
+        throw Error('Wait for a live inventory.');
+      moving = true;
+      let started = false;
+      batch = new AbortController();
+      try {
+        return await steam.manage(account, request, confirm, batch.signal, progress, () => {
+          history.pause();
+          started = true;
+        });
+      } catch (error) {
+        if (started && !closed && state.status === 'connected') await steam.refresh().catch(() => {});
+        throw error;
+      } finally {
+        batch = undefined;
+        moving = false;
+      }
+    },
+    stopBatch() {
+      batch?.abort();
+    },
     isMoving: () => moving,
     prioritize: (names) => history.prioritize(names),
     refresh,
@@ -303,7 +326,7 @@ function createRuntime({
   };
 }
 
-function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
+function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu }) {
   const smoke = !app.isPackaged && process.argv.includes('--smoke');
   const windows = process.platform === 'win32';
   const mac = process.platform === 'darwin';
@@ -495,6 +518,46 @@ function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
       api('logout', () => runtime.logout());
       api('refresh', () => runtime.refresh());
       api('prioritize', (names) => runtime.prioritize(names));
+      api('saveCsv', async (content) => {
+        if (
+          typeof content !== 'string' ||
+          content.length > 40000000 ||
+          !content.startsWith('\uFEFF"Asset ID"')
+        )
+          throw Error('Invalid CSV.');
+        const { canceled, filePath } = await dialog.showSaveDialog(win, {
+          title: 'Export inventory',
+          defaultPath: 'OpenVault-' + new Date().toISOString().slice(0, 10) + '.csv',
+          filters: [{ name: 'CSV', extensions: ['csv'] }],
+        });
+        if (canceled || !filePath) return false;
+        if (path.extname(filePath).toLowerCase() !== '.csv') throw Error('Choose a .csv filename.');
+        await fs.promises.writeFile(filePath, content, 'utf8');
+        return true;
+      });
+      api('stopBatch', () => runtime.stopBatch());
+      api('manage', (account, request) => {
+        if (smoke || quitting || updates.read().status === 'installing')
+          throw Error('Inventory unavailable.');
+        return runtime.manage(
+          account,
+          request,
+          async (lines) => {
+            if (quitting || win.isDestroyed() || !win.isVisible()) return false;
+            const ok = await confirmTrade(win, account, lines, 'open');
+            return (
+              ok &&
+              !quitting &&
+              !win.isDestroyed() &&
+              win.isVisible() &&
+              updates.read().status !== 'installing'
+            );
+          },
+          (done, total) => {
+            if (!quitting && !win.isDestroyed()) contents.send('vault:batch', done, total);
+          }
+        );
+      });
       api('tradeCatalog', () => runtime.tradeCatalog());
       api('tradePrices', (market, names) => runtime.tradePrices(market, names));
       api('craft', (account, ids, catalogAt) => {

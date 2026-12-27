@@ -3,6 +3,9 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 
 // Public metadata only. The account ID and inventory never leave the Steam client.
+const { sets, boxes } = require('./item-index.json');
+const collections = new Map(Object.entries(sets).flatMap(([name, ids]) => ids.map((id) => [id, name])));
+const { loadout } = require('./inventory-actions.cjs');
 const source = 'https://raw.githubusercontent.com/ByMykel/CSGO-API/main/public/api/en/inventory.json';
 const lifetime = 6 * 60 * 60 * 1000;
 
@@ -78,6 +81,13 @@ function describeItem(item, data) {
   const def = item.def_index;
   function result(row, category, name = row.name, known = true) {
     const out = { id, category, name };
+    if (row.rarity?.name) out.rarity = row.rarity.name;
+    if (category === 'Cases' && boxes[def]?.[0] === name) {
+      const [, type, keyDef] = boxes[def];
+      if (!keyDef || data.keys?.[keyDef]?.name)
+        out.container = { type, keyDef, keyName: data.keys?.[keyDef]?.name };
+    }
+    if (category === 'Keys') out.keyDef = def;
     if (row.marketable === true && known) out.marketName = name;
     if (typeof row.image === 'string' && /^https:\/\/[\w.-]+\.steamstatic\.com\//.test(row.image))
       out.image = row.image;
@@ -98,6 +108,22 @@ function describeItem(item, data) {
     const tier = item.paint_index && wear(item.paint_wear);
     const name = star + prefix + skin.name.slice(star.length) + (tier ? ' (' + tier + ')' : '');
     const out = result(skin, 'Skins', name, !item.paint_index || !!tier);
+    const set = collections.get(def + '/' + item.paint_index);
+    if (set) out.collection = set;
+    if (tier) out.float = item.paint_wear;
+    if (Number.isInteger(item.paint_seed)) out.seed = item.paint_seed;
+    if (item.stickers?.length)
+      out.stickers = item.stickers
+        .filter((x) => x.sticker_id > 0)
+        .map((x) => ({
+          name: data.stickers?.[x.sticker_id]?.name || 'Sticker #' + x.sticker_id,
+          slot: x.slot ?? 0,
+          ...(Number.isFinite(x.wear) ? { wear: x.wear } : {}),
+        }));
+    const gear = loadout(def);
+    if (gear) out.loadout = gear;
+    if (item.equipped_state?.length)
+      out.equipped = item.equipped_state.map((x) => ({ team: x.new_class, slot: x.new_slot }));
     const st = item.quality === 9;
     if (
       !star &&

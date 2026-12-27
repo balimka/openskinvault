@@ -65,6 +65,21 @@ Choose **Remember me on this PC** before requesting a code if you want to reconn
 
 If a transfer times out, refresh and check both inventories before trying again. OpenVault never retries a move automatically.
 
+## Inventory tools
+
+[![Selecting a specific skin by float and stickers](docs/asset-tools.png)](docs/asset-tools.png)
+
+- **Rename** inside a storage unit changes its CS2 name. Check the unit ID before confirming.
+- Expand a row in **Inventory** or a storage unit to see each asset ID, float, pattern seed and stickers when known. Search by sticker, item name or ID, or filter by collection and rarity.
+- Select individual copies, a group or all matching items across pages. Check **Move in** or **Move out** and review the list and destination. The batch waits for CS2 after each item. **Stop after this item** leaves completed moves in place. To transfer between units, withdraw to Inventory first.
+- **Export CSV** saves one row per item for the current selection or filter. **Storage units → Export all CSV** includes all fully loaded units. Files include location, item details, market, EUR quote and timestamp. Import asset IDs as text and trim leading tabs for exact matching.
+- Expand an eligible skin in **Inventory** and choose **Equip**, team and loadout slot. The previous item in that slot will be replaced.
+- Expand a supported container in **Inventory** and select **Open**. Pick a matching owned key if required. Check the IDs in the [separate confirmation window](docs/confirm-container.png). **Opening is irreversible.** OpenVault does not purchase keys or request rentals. Terminals, special packages without a verified mapping and unknown containers are excluded.
+
+These actions are experimental. Tests simulate the CS2 coordinator. If an operation is unconfirmed, check your inventory in CS2 before continuing. Demo mode allows CSV export and disables Steam mutations.
+
+Collection and container mappings use public [ByMykel/CSGO-API](https://github.com/ByMykel/CSGO-API) metadata. Run `node scripts/item-index.cjs` to refresh them before building. Inventory actions follow the [CS2 message IDs](https://github.com/SteamDatabase/Protobufs/blob/master/csgo/econ_gcmessages.proto) and [protobuf fields](https://github.com/SteamDatabase/Protobufs/blob/master/csgo/base_gcmessages.proto).
+
 ## Screenshots
 
 | [Storage units](docs/storage.png) | [Inside a unit](docs/unit.png) |

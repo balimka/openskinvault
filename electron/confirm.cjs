@@ -6,7 +6,7 @@ const url = pathToFileURL(page).href;
 
 // This window receives the validated Steam items directly from main. The workspace
 // renderer has no API to approve a contract or answer on behalf of this window.
-function confirmTrade(parent, account, lines) {
+function confirmTrade(parent, account, lines, mode = 'craft') {
   const { BrowserWindow, ipcMain, app } = require('electron');
   const bounds = parent.getContentBounds();
   const child = new BrowserWindow({
@@ -21,9 +21,9 @@ function confirmTrade(parent, account, lines) {
     skipTaskbar: true,
     autoHideMenuBar: true,
     backgroundColor: '#ffffff',
-    title: 'Confirm trade-up',
+    title: mode === 'open' ? 'Open container' : 'Confirm trade-up',
     width: Math.min(744, bounds.width),
-    height: Math.min(260 + lines.length * 44, bounds.height - 12),
+    height: Math.min(mode === 'open' ? 325 + lines.length * 35 : 260 + lines.length * 44, bounds.height - 12),
     webPreferences: {
       sandbox: true,
       contextIsolation: true,
@@ -89,7 +89,7 @@ function confirmTrade(parent, account, lines) {
       .then(() => {
         if (ended) return;
         if (web.getURL() !== url) return failed();
-        web.send('trade:details', { account, lines });
+        web.send('trade:details', { account, lines, mode });
         if (parent.isVisible()) child.show();
       })
       .catch(failed);

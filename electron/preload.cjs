@@ -30,6 +30,14 @@ contextBridge.exposeInMainWorld('vault', {
   logout: () => ipcRenderer.invoke('vault:logout'),
   refresh: () => ipcRenderer.invoke('vault:refresh'),
   prioritize: (names) => ipcRenderer.invoke('vault:prioritize', names),
+  manage: (account, action) => ipcRenderer.invoke('vault:manage', account, action),
+  stopBatch: () => ipcRenderer.invoke('vault:stopBatch'),
+  onBatch(callback) {
+    const handler = (_event, done, total) => callback(done, total);
+    ipcRenderer.on('vault:batch', handler);
+    return () => ipcRenderer.off('vault:batch', handler);
+  },
+  saveCsv: (content) => ipcRenderer.invoke('vault:saveCsv', content),
   tradeCatalog: () => ipcRenderer.invoke('vault:tradeCatalog'),
   tradePrices: (market, names) => ipcRenderer.invoke('vault:tradePrices', market, names),
   craft: (account, ids, catalogAt) => ipcRenderer.invoke('vault:craft', account, ids, catalogAt),

@@ -13,6 +13,7 @@ import {
   CircleAlert,
   CircleHelp,
   Database,
+  Download,
   Eye,
   FlaskConical,
   Layers3,
@@ -28,6 +29,8 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
+import { saveInventory } from './InventoryTools';
+import { storageCsv } from './csv';
 import { sample } from './demo';
 import { UpdateSetting, useUpdates } from './Updates';
 import {
@@ -269,7 +272,7 @@ function App() {
     return () => clearInterval(t);
   }, [isDemo]);
   function go(p: Page, r?: Row) {
-    if (busy && page === 'Trade Ups') return;
+    if (busy && ['Trade Ups', 'Inventory', 'Storage units'].includes(page)) return;
     if (p !== 'Price history') setHistoryMarket(undefined);
     setPage(p);
     setUnit(r?.id || '');
@@ -538,7 +541,27 @@ function App() {
                 icon={<Activity />}
               />
             </div>
-            <UnitTable rows={rows} now={now} days={days} open={open} />
+            <UnitTable
+              rows={rows}
+              now={now}
+              days={days}
+              open={open}
+              exportButton={
+                <button
+                  className="soft"
+                  disabled={busy || !s.units.length || s.units.some((u) => !u.loaded)}
+                  onClick={() =>
+                    void act(async () => {
+                      if (await saveInventory(storageCsv(s.units, market, books[market])))
+                        setNotice('Exported ' + count(quantity) + ' items from all storage units.');
+                    })
+                  }
+                >
+                  <Download size={15} />
+                  Export all CSV
+                </button>
+              }
+            />
           </>
         )}
         {page === 'Storage units' && unit && (
@@ -548,12 +571,13 @@ function App() {
               <Breakdown rows={[unit]} />
             </div>
             <InventoryList
-              key={unit.id}
+              key={(s.account?.id || 'demo') + unit.id}
               items={unit.items}
               prices={displayPrices}
               market={market}
               sync={itemSync}
               transfer={move}
+              tools={{ state: s, act, busy, quotes: books[market] }}
               unit={unit}
             />
           </>
@@ -578,11 +602,13 @@ function App() {
               />
             </div>
             <InventoryList
+              key={s.account?.id || 'demo'}
               items={s.items}
               prices={displayPrices}
               market={market}
               sync={itemSync}
               transfer={move}
+              tools={{ state: s, act, busy, quotes: books[market] }}
             />
           </>
         )}
