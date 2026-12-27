@@ -58,7 +58,17 @@ function windowsStartup(app, supported) {
   return { supported, enabled, set };
 }
 
-function createRuntime({ dir, fetch, session, startup, notify, notifyPrices, createSteam, createHistory }) {
+function createRuntime({
+  dir,
+  fetch,
+  session,
+  startup,
+  notify,
+  notifyPrices,
+  createSteam,
+  createHistory,
+  createBulkPrices,
+}) {
   const state = {
     status: 'offline',
     units: [],
@@ -73,6 +83,15 @@ function createRuntime({ dir, fetch, session, startup, notify, notifyPrices, cre
   let media = {};
   let dirty = true;
   let refreshTimer;
+  const bulk = createBulkPrices?.({
+    dir,
+    fetch,
+    emit(estimates) {
+      if (closed || !state.account || state.status !== 'connected') return;
+      state.estimates = estimates;
+      notify();
+    },
+  });
   const history = createHistory({
     dir,
     fetch,
@@ -99,6 +118,7 @@ function createRuntime({ dir, fetch, session, startup, notify, notifyPrices, cre
   function updateTimer() {
     clearInterval(refreshTimer);
     if (state.status !== 'connected') {
+      bulk?.pause();
       history.pause();
       return;
     }
@@ -119,6 +139,7 @@ function createRuntime({ dir, fetch, session, startup, notify, notifyPrices, cre
       if (state.status !== 'connecting') delete state.qr;
       if (state.status === 'offline' || state.status === 'error') {
         delete state.account;
+        delete state.estimates;
         state.units = [];
         state.items = [];
         dirty = true;
@@ -128,9 +149,11 @@ function createRuntime({ dir, fetch, session, startup, notify, notifyPrices, cre
       state.qr = message.url;
     } else if (message.type === 'inventory' && state.status === 'connected') {
       const { account, items, units } = message;
+      if (state.account?.id !== account.id) delete state.estimates;
       Object.assign(state, { account, items, units });
       dirty = true;
       history.update({ account, items, units });
+      void bulk?.update({ items, units });
     }
     notify();
   }
@@ -198,6 +221,7 @@ function createRuntime({ dir, fetch, session, startup, notify, notifyPrices, cre
     close() {
       closed = true;
       clearInterval(refreshTimer);
+      bulk?.pause();
       try {
         steam.close();
       } finally {
@@ -423,6 +447,7 @@ function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
               : windowsStartup(app, windows && !!tray && app.isPackaged),
             createSteam: require('./steam.cjs').createSteam,
             createHistory: require('./history.cjs').createHistory,
+            createBulkPrices: require('./bulk-prices.cjs').createBulkPrices,
           });
         } catch {
           fallback = { ...fallback, status: 'error', message: 'Could not open local desktop services.' };

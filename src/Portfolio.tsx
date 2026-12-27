@@ -18,7 +18,7 @@ import {
   count,
   DAY,
   delta,
-  euro,
+  valuation,
   group,
   key,
   timestamp,
@@ -157,7 +157,11 @@ export function UnitTable({
   const [sort, setSort] = useState<'value' | 'count' | 'name' | 'change'>('value');
   const [asc, setAsc] = useState(false);
   const data = rows
-    .map((r, index) => ({ ...r, index, change: delta(r.series, days, r.value, now) }))
+    .map((r, index) => ({
+      ...r,
+      index,
+      change: r.estimated ? undefined : delta(r.series, days, r.value, now),
+    }))
     .filter((r) => match(r.name + ' ' + r.id, query) || r.items.some((item) => match(item.name, query)));
   const metric = (row: (typeof data)[number]) =>
     sort === 'change' ? row.change?.percent : sort === 'name' ? 0 : row[sort];
@@ -228,7 +232,7 @@ export function UnitTable({
               ) : (
                 <LoaderCircle size={15} className="spin" aria-label="Checking item prices" />
               ))}
-            {euro(r.value)}
+            {valuation(r.value, r.estimated)}
           </strong>
           <span>
             <Change change={r.change} />
@@ -343,7 +347,9 @@ export function InventoryList({
           : loading
           ? 'Price queued'
           : missing
-          ? 'No price available'
+          ? q?.estimated
+            ? 'No Steam listing'
+            : 'No price available'
           : '';
         const stamp = q && (q.unavailable || Date.now() - q.at >= 900000 ? 'Last known' : 'Updated');
         return (
@@ -353,19 +359,21 @@ export function InventoryList({
               <span>
                 {key(item)}
                 <em>
-                  {action ||
-                    stamp ||
-                    (item.marketName ? 'Awaiting Steam price' : 'No market listing matched')}
-                  {q && ' · ' + (action ? 'Last ' : '') + timestamp(q.at)}
+                  {q?.estimated
+                    ? 'CSGO Trader · 24h sales'
+                    : action ||
+                      stamp ||
+                      (item.marketName ? 'Awaiting Steam price' : 'No market listing matched')}
+                  {q && ' · ' + (action && !q.estimated ? 'Last ' : '') + timestamp(q.at)}
                 </em>
               </span>
             </span>
             <span>{count(g.length)}</span>
             <span className={'price-cell' + (active ? ' fetching' : '')} aria-busy={loading} title={action}>
               {paused ? <PauseCircle size={15} /> : loading && <LoaderCircle size={15} className="spin" />}
-              {(!loading || q) && euro(q?.value)}
+              {(!loading || q) && valuation(q?.value, q?.estimated)}
             </span>
-            <strong>{euro(q && q.value * g.length)}</strong>
+            <strong>{valuation(q && q.value * g.length, q?.estimated)}</strong>
             <button className="soft" onClick={() => transfer({ item, unit })}>
               {unit ? <ArrowUpFromLine size={15} /> : <ArrowDownToLine size={15} />}
               {unit ? 'Move out' : 'Move in'}

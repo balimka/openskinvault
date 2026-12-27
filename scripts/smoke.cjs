@@ -132,6 +132,37 @@ app.on('browser-window-created', (_, win) => {
     ]));
     const priceSync = { waiting: names.slice(3), done: 3, unavailable: [], remainingMs: 4000 };
     const pricing = { ...live, items, prices, priceSync, units: [{ ...units[0], count: 1, items: [items[3]] }] };
+    const mixed = {
+      ...pricing,
+      units: [{ ...units[0], count: 2, items: items.slice(3) }],
+      estimates: {
+        at: Date.now() - 100000, expires: Date.now() + 3600000,
+        prices: { [names[3]]: 99, [names[4]]: 2.44 },
+      },
+    };
+    web.send('vault:changed', mixed);
+    await sleep(220);
+    const hero = () => js("document.querySelector('.hero-value').innerText.trim()");
+    assert.equal(await hero(), '≈ €3.00');
+    assert.equal(await js("document.querySelector('.unit-row .price-cell').innerText.trim()"), '≈ €3.00');
+    await check('CSGO Trader');
+    await click('.unit-row');
+    await check('≈ €2.44');
+    await check('€0.56');
+    win.setContentSize(1320, 900);
+    await capture('bulk-prices');
+    const confirmedAt = Date.now();
+    web.send('vault:prices', undefined, {
+      account: account.id, name: names[4], quote: { value: 2.45, at: confirmedAt }, at: confirmedAt, balances: [],
+    });
+    await sleep(220);
+    assert.equal(await hero(), '€3.01');
+    assert.equal(await js("document.body.innerText.includes('≈')"), false);
+    web.send('vault:changed', { ...mixed, estimates: { ...mixed.estimates, expires: Date.now() - 1 } });
+    await sleep(220);
+    assert.equal(await hero(), '—');
+    await click('nav button:first-child');
+    win.setContentSize(1024, 700);
     web.send('vault:changed', pricing);
     await sleep(220);
     assert(await js("!!document.querySelector('.unit-row .price-cell .spin')"));

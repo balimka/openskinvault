@@ -9,6 +9,7 @@ data/
 *.db
 steam-login.bin*
 catalog-en.json*
+bulk-steam-eur-*.json*
 *.tmp
 *.tsbuildinfo
 .DS_Store

@@ -76,12 +76,15 @@ If a transfer times out, refresh and check both inventories before trying again.
 ## How to read the numbers
 
 - **Storage value** includes the contents of storage units. The **Inventory** view lists loose items separately.
-- **Prices** use the lowest listing on the Steam Community Market in EUR, before fees. Each item shows when its quote was collected. The first scan can take several minutes.
+- **≈** marks an estimate. OpenVault uses [CSGO Trader](https://csgotrader.app/faq/) sales data for the past 24 hours, converted from USD to EUR. A single estimated item marks the entire unit and its combined total as estimated.
+- **Confirmed prices** use the lowest listing on the Steam Community Market in EUR, before fees. Steam checks run in the background and replace estimates item by item. History and changes over 24 hours, 7 days and 30 days use only confirmed prices.
 - **A dash** means the app lacks enough data. A missing quote or an incomplete unit can prevent a total from being recorded. Empty units can have a real zero value.
 - **Changes** include both price movements and changes in item quantities. History starts with your first complete valuation. A 7-day comparison needs a recorded value from about a week ago.
 
 <details>
 <summary>Refresh intervals and Steam rate limits</summary>
+
+OpenVault checks the public [sales catalog](https://prices.csgotrader.app/latest/steam.json) and [exchange rates](https://prices.csgotrader.app/latest/exchange_rates.json) once an hour while connected. The timestamp next to an estimate is the catalog modification time. If either file is more than 36 hours old, estimates expire. Steam checks continue independently, even if the catalog is unavailable.
 
 OpenVault starts with four seconds between Steam requests and gradually shortens the gap to 3.1 seconds after successful responses. A service error or rate limit pauses requests and restores the slower pace. The sidebar estimates the remaining time at the current pace. A manual refresh during a scan keeps the progress already made.
 
@@ -107,7 +110,7 @@ The SQLite database stores quotes and account-specific value history. Optional r
 | Linux | `~/.config/OpenVault CS2` or `$XDG_CONFIG_HOME/OpenVault CS2` |
 | macOS | `~/Library/Application Support/OpenVault CS2` |
 
-The app contacts Steam for sign-in, inventory and public market prices. It fetches item metadata from [ByMykel/CSGO-API](https://github.com/ByMykel/CSGO-API) and artwork from Steam's content servers. No OpenVault cloud account is required.
+The app contacts Steam for sign-in, inventory and public market prices. It fetches item metadata from [ByMykel/CSGO-API](https://github.com/ByMykel/CSGO-API) and artwork from Steam's content servers. It downloads the same public files from CSGO Trader for everyone. Matching happens locally without sending your Steam account or inventory to CSGO Trader. No OpenVault cloud account is required.
 
 ## Build from source
 

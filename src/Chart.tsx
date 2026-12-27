@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, Eye, EyeOff, Minus } from 'lucide-react';
-import { DAY, delta, euro, ranges, timestamp, type Quote } from './model';
+import { DAY, delta, euro, ranges, timestamp, valuation, type Quote } from './model';
 
 function coordinates(
   points: Quote[],
@@ -65,6 +65,7 @@ export function Trend({
   days,
   select,
   value,
+  estimated,
   title,
   now,
 }: {
@@ -72,6 +73,7 @@ export function Trend({
   days: number;
   select: (d: number) => void;
   value?: number;
+  estimated?: boolean;
   title: string;
   now: number;
 }) {
@@ -101,7 +103,7 @@ export function Trend({
       'en-GB',
       days === 1 ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short' }
     );
-  const baseline = delta(points, days, value, now);
+  const baseline = estimated ? undefined : delta(points, days, value, now);
   return (
     <section className="trend panel">
       <div className="trend-top">
@@ -116,9 +118,9 @@ export function Trend({
               {mask ? <EyeOff size={16} /> : <Eye size={16} />}
             </button>
           </div>
-          <div className="hero-value">{mask ? '••••••' : euro(value)}</div>
+          <div className="hero-value">{mask ? '••••••' : valuation(value, estimated)}</div>
           <div className="gain">
-            {!mask && <Change large change={baseline} />}
+            {!mask && (estimated ? <span>Awaiting Steam prices</span> : <Change large change={baseline} />)}
             <span>{days === 1 ? 'Past 24 hours' : 'Past ' + days + ' days'}</span>
           </div>
         </div>

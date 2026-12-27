@@ -32,11 +32,10 @@ import {
   applyPrices,
   count,
   empty,
-  euro,
   key,
   summarize,
   timestamp,
-  value,
+  valuation,
   type PriceSync,
   type State,
   type Row,
@@ -151,12 +150,29 @@ function App() {
   const isDemo = !live.account;
   const s = isDemo ? preview : live;
   const now = isDemo ? demoAt : time;
-  const { rows, total, quantity } = useMemo(() => summarize(s, now), [s, now]);
+  const {
+    rows,
+    total,
+    quantity,
+    displayPrices,
+    estimateCount,
+    totalEstimated,
+    inventoryValue,
+    inventoryEstimated,
+  } = useMemo(() => summarize(s, now), [s, now]);
+  const estimateNote =
+    estimateCount && s.estimates
+      ? '≈ CSGO Trader · 24h sales · ' +
+        timestamp(s.estimates.at) +
+        ' · ' +
+        count(estimateCount) +
+        (estimateCount === 1 ? ' estimate. ' : ' estimates. ')
+      : '';
   const unit = rows.find((u) => u.id === unitID);
   const selected = rows.find((r) => r.id === series);
   const qtimes = Object.values(s.prices).map((q) => q.at);
   const latest = Math.max(0, ...qtimes);
-  const stale = qtimes.some((at) => now - at >= 900000);
+  const stale = qtimes.some((at) => now - at >= (s.valuationAge ?? 900000));
   const oldest = Math.min(...qtimes);
   const quoteWarning = stale ? 'Last known prices · Oldest quote ' + timestamp(oldest) + '.' : '';
   const connected = live.status === 'connected';
@@ -268,6 +284,7 @@ function App() {
       points={r ? r.series : s.history.total || []}
       title={r ? r.name + ' value' : 'Total storage value'}
       value={r ? r.value : total}
+      estimated={r ? r.estimated : totalEstimated}
       now={now}
       days={days}
       select={setDays}
@@ -391,7 +408,7 @@ function App() {
           <div className="banner pricing-banner">
             <LoaderCircle className="spin" size={18} />
             <span>
-              Checking Steam Market prices.{' '}
+              {estimateNote}Checking Steam Market prices.{' '}
               {priceSync.current ? (
                 <>
                   Fetching <strong>{priceSync.current}</strong>…
@@ -402,10 +419,14 @@ function App() {
             </span>
           </div>
         ) : (
-          (live.message || (live.retryAt && live.retryAt > now) || (!isDemo && (unseen || stale))) && (
+          (live.message ||
+            estimateNote ||
+            (live.retryAt && live.retryAt > now) ||
+            (!isDemo && (unseen || stale))) && (
             <div className="banner">
               <CircleAlert size={18} />
               <span>
+                {estimateNote}
                 {live.message ||
                   (live.retryAt && live.retryAt > now
                     ? 'Steam Market is cooling down. Next attempt ' + timestamp(live.retryAt) + '.'
@@ -432,7 +453,7 @@ function App() {
         {page === 'Storage units' && !unit && (
           <>
             <div className="stats">
-              <Metric label="Storage value" text={euro(total)} icon={<Layers3 />} />
+              <Metric label="Storage value" text={valuation(total, totalEstimated)} icon={<Layers3 />} />
               <Metric label="Free slots" text={count(rows.length * 1000 - quantity)} icon={<PackageOpen />} />
               <Metric
                 label="Capacity used"
@@ -452,7 +473,7 @@ function App() {
             <InventoryList
               key={unit.id}
               items={unit.items}
-              prices={s.prices}
+              prices={displayPrices}
               sync={priceSync}
               transfer={move}
               unit={unit}
@@ -462,7 +483,11 @@ function App() {
         {page === 'Inventory' && (
           <>
             <div className="stats">
-              <Metric label="Inventory value" text={euro(value(s.items, s.prices))} icon={<Box />} />
+              <Metric
+                label="Inventory value"
+                text={valuation(inventoryValue, inventoryEstimated)}
+                icon={<Box />}
+              />
               <Metric label="Unique items" text={count(new Set(s.items.map(key)).size)} icon={<Boxes />} />
               <Metric
                 label="Available storage slots"
@@ -470,7 +495,7 @@ function App() {
                 icon={<PackageOpen />}
               />
             </div>
-            <InventoryList items={s.items} prices={s.prices} sync={priceSync} transfer={move} />
+            <InventoryList items={s.items} prices={displayPrices} sync={priceSync} transfer={move} />
           </>
         )}
         {page === 'Price history' && (
@@ -557,7 +582,7 @@ function App() {
             <Setting
               icon={<Database />}
               name="Price history"
-              description="Steam Market prices in EUR and storage valuations are stored on this device. Sample data is never recorded."
+              description="History uses confirmed Steam Market prices in EUR. Estimates (≈) use CSGO Trader’s 24h sales converted from USD and are excluded from history."
             >
               <span className="ok">Local only</span>
             </Setting>

@@ -11,12 +11,13 @@ const unit = { id: '90', loaded: true, count: 1, items: [{ id: '1' }] };
 const snapshot = { type: 'inventory', account: { id: 'demo' }, units: [unit], items: [{ id: '2' }] };
 const minute = 60000;
 
-function setup(t) {
+function setup(t, createBulkPrices) {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const calls = [];
   let emit,
     saved = false;
   const runtime = createRuntime({
+    createBulkPrices,
     session: {
       exists: () => saved,
       save: (value) => {
@@ -54,6 +55,37 @@ function setup(t) {
   const status = (value) => emit({ type: 'status', status: value });
   return { runtime, calls, emit, status };
 }
+
+test('bulk estimates stay separate from confirmed Steam quotes and stop with the session', (t) => {
+  const estimates = { at: Date.now(), prices: { Crate: 99 }, expires: Date.now() + minute };
+  let push;
+  const events = [];
+  const { runtime, status, emit } = setup(t, (options) => {
+    push = options.emit;
+    return {
+      update(inventory) {
+        assert.deepEqual(Object.keys(inventory).sort(), ['items', 'units']);
+        events.push('update');
+        push(estimates);
+      },
+      pause: () => events.push('pause'),
+    };
+  });
+  status('connected');
+  emit(snapshot);
+  assert.deepEqual(runtime.read().estimates, estimates);
+  assert.equal(runtime.read().prices.Crate.value, 5);
+  assert.deepEqual(runtime.read().history, {});
+  status('paused');
+  emit(snapshot);
+  status('connected');
+  emit(snapshot);
+  status('offline');
+  push(estimates);
+  assert.equal(runtime.read().estimates, undefined);
+  runtime.close();
+  assert.deepEqual(events, ['update', 'pause', 'update', 'pause', 'pause']);
+});
 
 test('suspends scans and ignores late snapshots, then accepts fresh inventory', async (t) => {
   const { runtime, emit, status, calls } = setup(t);
