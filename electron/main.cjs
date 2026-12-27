@@ -58,7 +58,7 @@ function windowsStartup(app, supported) {
   return { supported, enabled, set };
 }
 
-function createRuntime({ dir, fetch, session, startup, notify, createSteam, createHistory }) {
+function createRuntime({ dir, fetch, session, startup, notify, notifyPrices, createSteam, createHistory }) {
   const state = {
     status: 'offline',
     units: [],
@@ -76,6 +76,10 @@ function createRuntime({ dir, fetch, session, startup, notify, createSteam, crea
   const history = createHistory({
     dir,
     fetch,
+    onProgress: () => {
+      // Starting a request doesn't change the SQLite history or inventory.
+      if (!closed) notifyPrices?.(history.progress(state.account?.id));
+    },
     emit: () => {
       dirty = true;
       if (!closed) notify();
@@ -87,7 +91,7 @@ function createRuntime({ dir, fetch, session, startup, notify, createSteam, crea
       media = state.account ? history.get(state.account.id) : { prices: {}, history: {} };
       dirty = false;
     }
-    return { ...state, ...media };
+    return { ...state, ...media, priceSync: history.progress?.(state.account?.id) };
   }
   function updateTimer() {
     clearInterval(refreshTimer);
@@ -382,6 +386,9 @@ function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
             dir,
             fetch: (url, options) => net.fetch(url, options),
             notify,
+            notifyPrices: (sync) => {
+              if (!quitting && !win.isDestroyed()) contents.send('vault:prices', sync);
+            },
             session: localSession(dir, safeStorage),
             startup: windowsStartup(app, windows && !!tray && app.isPackaged),
             createSteam: require('./steam.cjs').createSteam,

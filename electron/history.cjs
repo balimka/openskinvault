@@ -44,7 +44,7 @@ function prepareInventory(snapshot) {
   return { account: snapshot.account.id, units, names, storageNames, valuationAge };
 }
 
-function createHistory({ dir, fetch, emit = () => {} }) {
+function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
   const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
   mkdirSync(dir, { recursive: true });
   const db = new DatabaseSync(join(dir, 'openvault.sqlite'));
@@ -85,6 +85,9 @@ function createHistory({ dir, fetch, emit = () => {} }) {
   const forced = new Set();
   const last = new Map();
   const queue = new Set();
+  const checked = new Set();
+  let batchUntil = 0;
+  let current;
   let storageRequests = 0;
   let active,
     timer,
@@ -155,13 +158,62 @@ function createHistory({ dir, fetch, emit = () => {} }) {
     setLimits(limits.next, Math.max(now + backoff, retryAt || 0), Math.min(10, limits.errors + 1));
   }
 
+  function dueAt(name) {
+    const cached = quotes.get(name);
+    const expires = !cached || forced.has(name) ? 0 : cached.at + TTL;
+    return Math.max(expires, defer.get(name) || 0);
+  }
+
+  // Cached quotes usually expire a few seconds apart in the same order they were fetched.
+  // Group adjacent expirations for display only. Steam requests still wait for dueAt().
+  function beginBatch(now) {
+    batchUntil = now;
+    const expirations = [];
+    for (const name of queue) {
+      const at = dueAt(name);
+      if (at > now && !defer.has(name)) expirations.push(at);
+    }
+    for (const at of expirations.sort((a, b) => a - b)) {
+      if (at > batchUntil + REQUEST_GAP + 1000) break;
+      batchUntil = at;
+    }
+  }
+
+  function waitingFor(name, now) {
+    if (name === current) return true;
+    if (checked.has(name)) return false;
+    const deadline = defer.has(name) ? now : Math.max(now, batchUntil);
+    return dueAt(name) <= deadline;
+  }
+
+  function progress(account) {
+    if (!active || active.account !== account) return;
+    const now = Date.now();
+    const waiting = [];
+    const unavailable = [];
+    for (const name of queue) {
+      if (waitingFor(name, now)) waiting.push(name);
+      else if (defer.has(name)) unavailable.push(name);
+    }
+    if (!waiting.length && !unavailable.length) return;
+    return {
+      waiting,
+      unavailable,
+      done: waiting.length ? checked.size : 0,
+      current: queue.has(current) ? current : undefined,
+      retryAt: limits.blocked > now ? limits.blocked : undefined,
+    };
+  }
+
   async function request(name) {
     const url = new URL('https://steamcommunity.com/market/priceoverview/');
     url.search = new URLSearchParams({ appid: '730', currency: '3', country: 'DE', market_hash_name: name });
     const ctrl = new AbortController();
     const timeout = setTimeout(() => ctrl.abort(), 12_000);
     pending = ctrl;
-    forced.delete(name);
+    current = name;
+    if (!batchUntil) beginBatch(Date.now());
+    checked.delete(name);
     // Rotate even when a request fails so one bad response cannot hold up the queue.
     queue.delete(name);
     queue.add(name);
@@ -170,6 +222,7 @@ function createHistory({ dir, fetch, emit = () => {} }) {
       : 0;
     try {
       setLimits(Date.now() + REQUEST_GAP, limits.blocked, limits.errors);
+      onProgress();
       const response = await fetch(url.href, { signal: ctrl.signal, credentials: 'omit', cache: 'no-store' });
       if (pending !== ctrl) return;
       if (!response.ok && response.status !== 400 && response.status !== 404) {
@@ -188,12 +241,15 @@ function createHistory({ dir, fetch, emit = () => {} }) {
         defer.set(name, at + TTL);
       }
       setLimits(limits.next, 0, 0);
+      forced.delete(name);
+      if (queue.has(name)) checked.add(name);
     } catch {
       if (pending === ctrl) cooldown();
     } finally {
       clearTimeout(timeout);
       if (pending === ctrl) {
         pending = null;
+        current = undefined;
         record(Date.now());
         schedule();
         emit();
@@ -208,9 +264,7 @@ function createHistory({ dir, fetch, emit = () => {} }) {
     let fallback,
       due = Infinity;
     for (const name of queue) {
-      const cached = quotes.get(name);
-      const expires = !cached || forced.has(name) ? 0 : cached.at + TTL;
-      const at = Math.max(expires, defer.get(name) || 0);
+      const at = dueAt(name);
       due = Math.min(due, at);
       if (at > now) continue;
       if (active.storageNames.has(name) === preferStorage) return { name, at };
@@ -221,8 +275,24 @@ function createHistory({ dir, fetch, emit = () => {} }) {
 
   function schedule() {
     clearTimeout(timer);
-    if (!active || pending) return;
+    if (!active) return;
     const now = Date.now();
+    // Close a batch when every outstanding name has been checked once.
+    // Items can expire again before a very large inventory finishes.
+    if (batchUntil) {
+      let outstanding = false;
+      for (const name of queue) {
+        if (waitingFor(name, now)) {
+          outstanding = true;
+          break;
+        }
+      }
+      if (!outstanding) {
+        checked.clear();
+        batchUntil = 0;
+      }
+    }
+    if (pending) return;
     const delay = Math.min(60_000, Math.max(0, nextRequest(now).at - now));
     timer = setTimeout(() => {
       if (!active) return;
@@ -257,6 +327,7 @@ function createHistory({ dir, fetch, emit = () => {} }) {
         if (next.names.has(name)) continue;
         queue.delete(name);
         forced.delete(name);
+        checked.delete(name);
       }
       for (const name of next.names) queue.add(name);
     }
@@ -271,12 +342,16 @@ function createHistory({ dir, fetch, emit = () => {} }) {
     clearTimeout(timer);
     const stop = pending;
     pending = null;
+    current = undefined;
+    checked.clear();
+    batchUntil = 0;
     stop?.abort();
     last.clear();
     forced.clear();
     quotes.clear();
     queue.clear();
     storageRequests = 0;
+    onProgress();
   }
 
   function get(accountId) {
@@ -300,8 +375,10 @@ function createHistory({ dir, fetch, emit = () => {} }) {
 
   function refresh() {
     if (!active) return;
+    checked.clear();
     for (const name of active.names) forced.add(name);
     schedule();
+    onProgress();
   }
 
   function close() {
@@ -310,7 +387,7 @@ function createHistory({ dir, fetch, emit = () => {} }) {
     db.close();
     closed = true;
   }
-  return { update, pause, get, refresh, close };
+  return { update, pause, get, progress, refresh, close };
 }
 
 module.exports = { createHistory };

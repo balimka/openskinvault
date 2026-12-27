@@ -9,6 +9,8 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   PieChart,
+  LoaderCircle,
+  PauseCircle,
   PackageOpen,
 } from 'lucide-react';
 import {
@@ -21,6 +23,7 @@ import {
   key,
   timestamp,
   type Item,
+  type PriceSync,
   type Row,
   type State,
 } from './model';
@@ -218,7 +221,15 @@ export function UnitTable({
               <i style={{ width: Math.min(100, r.count / 10) + '%' }} />
             </i>
           </span>
-          <strong>{euro(r.value)}</strong>
+          <strong className="price-cell">
+            {r.pricing &&
+              (r.pricingPaused ? (
+                <PauseCircle size={15} aria-label="Price checks paused" />
+              ) : (
+                <LoaderCircle size={15} className="spin" aria-label="Checking item prices" />
+              ))}
+            {euro(r.value)}
+          </strong>
           <span>
             <Change change={r.change} />
           </span>
@@ -245,18 +256,22 @@ export type Transfer = { item: Item; unit?: Row };
 export function InventoryList({
   items,
   prices,
+  sync,
   unit,
   transfer,
   extras,
 }: {
   items: Item[];
   prices: State['prices'];
+  sync?: PriceSync;
   unit?: Row;
   transfer: (v: Transfer) => void;
   extras?: ReactNode;
 }) {
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
+  const waiting = new Set(sync?.waiting);
+  const unavailable = new Set(sync?.unavailable);
   const results = group(items)
     .filter((g) => match(key(g[0]), query) || g.some((i) => match(i.id, query)))
     .sort((a, b) => (prices[key(b[0])]?.value || 0) * b.length - (prices[key(a[0])]?.value || 0) * a.length);
@@ -289,6 +304,22 @@ export function InventoryList({
       {results.slice(current * 25, current * 25 + 25).map((g, index) => {
         const item = g.find((i) => query && match(i.id, query)) || g[0];
         const q = item.marketName ? prices[item.marketName] : undefined;
+        const loading = !!item.marketName && waiting.has(item.marketName);
+        const active = loading && item.marketName === sync?.current;
+        const paused = loading && !!sync?.retryAt;
+        const missing = !!item.marketName && unavailable.has(item.marketName);
+        const action = paused
+          ? 'Steam paused'
+          : active
+          ? q
+            ? 'Updating price…'
+            : 'Fetching price…'
+          : loading
+          ? 'Price queued'
+          : missing
+          ? 'No price available'
+          : '';
+        const stamp = q && (q.unavailable || Date.now() - q.at >= 900000 ? 'Last known' : 'Updated');
         return (
           <div className="item-grid item-row" key={key(item)}>
             <span className="unit-title">
@@ -296,17 +327,18 @@ export function InventoryList({
               <span>
                 {key(item)}
                 <em>
-                  {q
-                    ? (q.unavailable || Date.now() - q.at >= 900000 ? 'Last known · ' : 'Updated · ') +
-                      timestamp(q.at)
-                    : item.marketName
-                    ? 'Awaiting Steam price'
-                    : 'No market listing matched'}
+                  {action ||
+                    stamp ||
+                    (item.marketName ? 'Awaiting Steam price' : 'No market listing matched')}
+                  {q && ' · ' + (action ? 'Last ' : '') + timestamp(q.at)}
                 </em>
               </span>
             </span>
             <span>{count(g.length)}</span>
-            <span>{euro(q?.value)}</span>
+            <span className={'price-cell' + (active ? ' fetching' : '')} aria-busy={loading} title={action}>
+              {paused ? <PauseCircle size={15} /> : loading && <LoaderCircle size={15} className="spin" />}
+              {(!loading || q) && euro(q?.value)}
+            </span>
             <strong>{euro(q && q.value * g.length)}</strong>
             <button className="soft" onClick={() => transfer({ item, unit })}>
               {unit ? <ArrowUpFromLine size={15} /> : <ArrowDownToLine size={15} />}

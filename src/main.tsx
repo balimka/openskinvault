@@ -28,7 +28,18 @@ import {
 } from 'lucide-react';
 import { sample } from './demo';
 import { UpdateSetting, useUpdates } from './Updates';
-import { count, empty, euro, key, summarize, timestamp, value, type State, type Row } from './model';
+import {
+  count,
+  empty,
+  euro,
+  key,
+  summarize,
+  timestamp,
+  value,
+  type PriceSync,
+  type State,
+  type Row,
+} from './model';
 import { Trend } from './Chart';
 import { Breakdown, InventoryList, UnitTable, type Transfer, Art } from './Portfolio';
 import '@fontsource-variable/dm-sans';
@@ -42,6 +53,28 @@ const pages = [
   ['Price history', ChartNoAxesCombined],
 ] as const;
 const api = window.vault;
+function PriceProgress({ sync }: { sync: PriceSync }) {
+  const total = sync.done + sync.waiting.length;
+  const percent = Math.floor((sync.done * 100) / total);
+  const retry = sync.retryAt && new Date(sync.retryAt).toLocaleTimeString('en-GB');
+  const label = retry ? 'Prices paused' : 'Updating prices';
+  return (
+    <div className={'price-progress' + (retry ? ' cooling' : '')}>
+      <strong>{label}</strong>
+      <div className="price-count">
+        <span>
+          {count(sync.done)} / {count(total)}
+        </span>
+        <b>{percent}%</b>
+      </div>
+      <progress aria-label="Steam prices checked" max={total} value={sync.done} />
+      <small title={sync.current} role="status">
+        {retry ? 'Retry at ' + retry : sync.current || 'Steam Market · EUR'}
+      </small>
+    </div>
+  );
+}
+
 function SteamIcon() {
   return (
     <svg viewBox="0 0 32 32" width={21} height={21} aria-hidden="true" fill="none" stroke="currentColor">
@@ -115,6 +148,8 @@ function App() {
   const oldest = Math.min(...qtimes);
   const quoteWarning = stale ? 'Last known prices · Oldest quote ' + timestamp(oldest) + '.' : '';
   const connected = live.status === 'connected';
+  const priceSync = !isDemo && connected ? live.priceSync : undefined;
+  const pricing = priceSync && priceSync.waiting.length > 0;
   const pending = live.status === 'connecting' || (connected && isDemo) || live.status === 'paused';
   const paused = live.status === 'paused';
   const canMove = !isDemo && connected;
@@ -130,13 +165,19 @@ function App() {
       setLive(state);
       setTime(Date.now());
     });
+    const offPrices = api.onPrices((priceSync) => {
+      setLive((prev) => ({ ...prev, priceSync, retryAt: priceSync?.retryAt }));
+    });
     api
       .getState()
       .then((state) => {
         if (!received) setLive(state);
       })
       .catch(() => setNotice('Desktop connection unavailable.'));
-    return off;
+    return () => {
+      off();
+      offPrices();
+    };
   }, []);
   useEffect(() => {
     if (live.account) {
@@ -240,19 +281,23 @@ function App() {
           ))}
         </nav>
         <div className="rail-gap" />
-        <div className="rail-status">
-          <div>
-            <i className={paused || live.status === 'error' ? 'dot warning' : 'dot'} />
-            {status === 'Demo mode' ? 'Local storage' : status}
+        {pricing ? (
+          <PriceProgress sync={priceSync} />
+        ) : (
+          <div className="rail-status">
+            <div>
+              <i className={paused || live.status === 'error' ? 'dot warning' : 'dot'} />
+              {status === 'Demo mode' ? 'Local storage' : status}
+            </div>
+            <span>
+              {status === 'Demo mode'
+                ? 'On this device'
+                : connected
+                ? 'Steam Market · EUR'
+                : 'Waiting for Steam'}
+            </span>
           </div>
-          <span>
-            {status === 'Demo mode'
-              ? 'On this device'
-              : connected
-              ? 'Steam Market · EUR'
-              : 'Waiting for Steam'}
-          </span>
-        </div>
+        )}
         <nav className="lower">
           <button aria-current={page === 'Settings' ? 'page' : undefined} onClick={() => go('Settings')}>
             <Settings2 />
@@ -329,22 +374,38 @@ function App() {
             )}
           </div>
         </header>
-        {(live.message || (live.retryAt && live.retryAt > now) || (!isDemo && (unseen || stale))) && (
-          <div className="banner">
-            <CircleAlert size={18} />
+        {pricing && !priceSync.retryAt && !live.message ? (
+          <div className="banner pricing-banner">
+            <LoaderCircle className="spin" size={18} />
             <span>
-              {live.message ||
-                (live.retryAt && live.retryAt > now
-                  ? 'Steam Market is cooling down. Next attempt ' + timestamp(live.retryAt) + '.'
-                  : unseen
-                  ? unseen +
-                    ' ' +
-                    (unseen === 1 ? 'unit needs' : 'units need') +
-                    ' complete prices or contents before the total can be shown. ' +
-                    quoteWarning
-                  : quoteWarning)}
+              Checking Steam Market prices.{' '}
+              {priceSync.current ? (
+                <>
+                  Fetching <strong>{priceSync.current}</strong>…
+                </>
+              ) : (
+                'Waiting for the next request.'
+              )}
             </span>
           </div>
+        ) : (
+          (live.message || (live.retryAt && live.retryAt > now) || (!isDemo && (unseen || stale))) && (
+            <div className="banner">
+              <CircleAlert size={18} />
+              <span>
+                {live.message ||
+                  (live.retryAt && live.retryAt > now
+                    ? 'Steam Market is cooling down. Next attempt ' + timestamp(live.retryAt) + '.'
+                    : unseen
+                    ? unseen +
+                      ' ' +
+                      (unseen === 1 ? 'unit needs' : 'units need') +
+                      ' complete prices or contents before the total can be shown. ' +
+                      quoteWarning
+                    : quoteWarning)}
+              </span>
+            </div>
+          )
         )}
         {page === 'Overview' && (
           <>
@@ -375,7 +436,14 @@ function App() {
               {chart(unit)}
               <Breakdown rows={[unit]} />
             </div>
-            <InventoryList key={unit.id} items={unit.items} prices={s.prices} transfer={move} unit={unit} />
+            <InventoryList
+              key={unit.id}
+              items={unit.items}
+              prices={s.prices}
+              sync={priceSync}
+              transfer={move}
+              unit={unit}
+            />
           </>
         )}
         {page === 'Inventory' && (
@@ -389,7 +457,7 @@ function App() {
                 icon={<PackageOpen />}
               />
             </div>
-            <InventoryList items={s.items} prices={s.prices} transfer={move} />
+            <InventoryList items={s.items} prices={s.prices} sync={priceSync} transfer={move} />
           </>
         )}
         {page === 'Price history' && (

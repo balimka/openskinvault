@@ -20,10 +20,12 @@ function setup(t, respond) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openvault-history-'));
   const calls = [];
+  const progressEvents = [];
   const open = () =>
     createHistory({
       dir,
       emit() {},
+      onProgress: () => progressEvents.push(Date.now()),
       fetch(url, options) {
         calls.push({ url: new URL(url), options, at: Date.now() });
         return respond(calls.length);
@@ -50,8 +52,84 @@ function setup(t, respond) {
       db.close();
     }
   };
-  return { h, open, calls, tick, seedQuotes };
+  return { h, open, calls, tick, seedQuotes, progressEvents };
 }
+
+test('progress counts distinct due prices, exposes in-flight work and clears after completion', async (t) => {
+  let release;
+  const { h, tick, seedQuotes, progressEvents } = setup(t, (n) =>
+    n === 1
+      ? new Promise((resolve) => {
+          release = resolve;
+        })
+      : price('0,35€')
+  );
+  seedQuotes([['Cached', start, 10]]);
+  const inventory = {
+    ...snapshot,
+    items: [crate, { marketName: 'Loose' }, { marketName: 'Cached' }, { name: 'Unknown' }],
+  };
+  h.update(inventory);
+  assert.deepEqual(h.progress('A').waiting, [crate.marketName, 'Loose']);
+  assert.equal(h.progress('B'), undefined);
+  await tick(0);
+  assert.equal(progressEvents.length, 1);
+  assert.equal(h.progress('A').current, crate.marketName);
+  assert.equal(h.progress('A').done, 0);
+  release(price('1,25€'));
+  await tick(0);
+  h.update(inventory);
+  assert.equal(h.progress('A').done, 1);
+  assert.equal(h.progress('A').current, undefined);
+  assert.deepEqual(h.progress('A').waiting, ['Loose']);
+  await tick(4000);
+  assert.equal(h.progress('A'), undefined);
+  h.refresh();
+  assert.equal(h.progress('A').waiting.length, 3);
+  assert.equal(h.progress('A').done, 0);
+  assert.equal(h.get('A').prices.Cached.value, 0.1);
+  h.pause();
+  assert.equal(h.progress('A'), undefined);
+});
+
+test('cooldown keeps a forced refresh queued, missing listings stop spinning and retry on expiry', async (t) => {
+  const { h, tick, seedQuotes } = setup(t, (n) =>
+    n === 1 ? { ok: false, status: 429 } : n === 2 ? price('N/A') : price('0,90€')
+  );
+  seedQuotes([[crate.marketName, start, 25]]);
+  h.update(snapshot);
+  assert.equal(h.progress('A'), undefined);
+  h.refresh();
+  await tick(0);
+  assert.equal(h.progress('A').retryAt, start + 90000);
+  assert.deepEqual(h.progress('A').waiting, [crate.marketName]);
+  assert.equal(h.progress('A').done, 0);
+  await tick(90000);
+  assert.deepEqual(h.progress('A').waiting, []);
+  assert.deepEqual(h.progress('A').unavailable, [crate.marketName]);
+  assert.equal(h.get('A').prices[crate.marketName].value, 0.25);
+  await tick(quarter);
+  assert.equal(h.progress('A'), undefined);
+  assert.equal(h.get('A').prices[crate.marketName].value, 0.9);
+});
+
+test('one visible batch spans successive cache expirations without fetching any quote early', async (t) => {
+  const { h, calls, tick, seedQuotes } = setup(t, () => price('0,35€'));
+  seedQuotes([
+    [crate.marketName, start - quarter, 25],
+    ['Next', start - quarter + 4400, 30],
+    ['Later', start - quarter + 65000, 50],
+  ]);
+  h.update({ ...snapshot, items: [{ marketName: 'Next' }, { marketName: 'Later' }] });
+  await tick(0);
+  assert.equal(h.progress('A').done, 1);
+  assert.deepEqual(h.progress('A').waiting, ['Next']);
+  await tick(4399);
+  assert.equal(calls.length, 1);
+  await tick(1);
+  assert.equal(calls.length, 2);
+  assert.equal(h.progress('A'), undefined);
+});
 
 test('rates unique names in EUR, prices loose items separately and persists account history', async (t) => {
   const { h, open, calls, tick } = setup(t, (n) => price(n === 1 ? '1.234,56 €' : '€1,000.12'));
@@ -206,6 +284,7 @@ test('pause aborts requests, ignores late replies and allows a different account
   await tick(0);
   h.pause();
   assert.ok(calls[0].options.signal.aborted);
+  assert.equal(h.progress('A'), undefined);
   late(price('3,00€'));
   h.refresh();
   await tick(quarter);

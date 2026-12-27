@@ -71,6 +71,8 @@ If a transfer times out, refresh and check both inventories before trying again.
 
 OpenVault requests each distinct market name at most once per queue pass, leaving at least four seconds between requests. It backs off when Steam limits requests. A manual refresh respects the same limits.
 
+The progress bar above **Settings** counts distinct prices checked in the current batch. A gray spinner marks a queued price, and a lime spinner marks the current request. The last known price stays visible while it refreshes. If Steam limits requests, the sidebar shows when OpenVault will retry.
+
 Quotes are due for refresh after 15 minutes. For more than 225 distinct market names, the valuation window expands to 1.5 times the minimum request cycle, capped at two hours. OpenVault records complete valuations when they change and samples unchanged values about every 15 minutes while quotes are usable.
 
 </details>

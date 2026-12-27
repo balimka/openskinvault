@@ -173,6 +173,7 @@ test('real desktop modules start offline without a remembered account', async (t
     items: [],
     prices: {},
     history: {},
+    priceSync: undefined,
     canStartup: false,
     startup: false,
     remembered: false,

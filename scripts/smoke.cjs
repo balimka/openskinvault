@@ -120,12 +120,49 @@ app.on('browser-window-created', (_, win) => {
     await sleep(250);
     await check('New unit');
     await check('€0.00');
+    const names = ['Prisma Case', 'Recoil Case', 'Dreams & Nightmares Case', 'Snakebite Case', 'Fracture Case'];
+    const items = names.map((name, i) => ({ id: String(i + 1), name, marketName: name }));
+    const prices = Object.fromEntries(names.slice(0, 4).map((name, i) => [
+      name, { value: [1.32, 0.45, 1.65, 0.56][i], at: Date.now() - 120000 },
+    ]));
+    const priceSync = { waiting: names.slice(3), done: 3, unavailable: [] };
+    const pricing = { ...live, items, prices, priceSync, units: [{ ...units[0], count: 1, items: [items[3]] }] };
+    web.send('vault:changed', pricing);
+    await sleep(220);
+    assert(await js("!!document.querySelector('.unit-row .price-cell .spin')"));
+    await click('.unit-row');
+    await check('Price queued');
+    await click('nav button:nth-child(3)');
+    web.send('vault:prices', { ...priceSync, current: names[3] });
+    await sleep(200);
+    await check('Updating price…');
+    await check('60%');
+    assert.equal(await js("document.querySelector('.price-progress progress').value"), 3);
+    assert.equal(await js("document.querySelectorAll('.item-row .price-cell .spin').length"), 2);
+    assert.equal(await js("document.querySelector('.price-cell.fetching').innerText.trim()"), '€0.56');
+    assert(await js("document.querySelector('aside').scrollHeight <= innerHeight"));
+    await capture('price-progress-compact');
+    win.setContentSize(1320, 900);
+    await capture('price-progress');
+    const retryAt = Date.now() + 90000;
+    web.send('vault:changed', { ...pricing, retryAt, priceSync: { ...priceSync, retryAt } });
+    await sleep(200);
+    await check('Prices paused');
+    assert.equal(await js("document.querySelectorAll('.price-cell .spin').length"), 0);
+    web.send('vault:prices', { waiting: [names[4]], done: 4, unavailable: [], current: names[4] });
+    await sleep(200);
+    await check('Fetching price…');
+    await check('80%');
+    web.send('vault:changed', { ...pricing, priceSync: { waiting: [], done: 0, unavailable: [names[4]] } });
+    await sleep(200);
+    await check('No price available');
+    assert.equal(await js("document.querySelectorAll('.price-progress, .price-cell .spin').length"), 0);
     web.send('vault:changed', { ...live, status: 'paused' });
     await sleep(250);
     await check('History paused');
     data.close();
     console.log(
-      'PASS offline bridge, overview, ranges, unit view, transfer guard, search, inventory, history, settings, updates, Steam dialog, compact layout'
+      'PASS offline bridge, overview, ranges, unit view, transfer guard, search, inventory, history, settings, updates, Steam dialog, compact layout, price progress and cooldown'
     );
     app.quit();
   });

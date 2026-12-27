@@ -1,6 +1,13 @@
 export type Item = { id: string; name: string; marketName?: string; image?: string; category?: string };
 export type Unit = { id: string; name: string; count: number; loaded: boolean; items: Item[] };
 export type Quote = { value: number; at: number; unavailable?: boolean };
+export type PriceSync = {
+  waiting: string[];
+  unavailable: string[];
+  done: number;
+  current?: string;
+  retryAt?: number;
+};
 export type State = {
   status: 'offline' | 'connecting' | 'paused' | 'connected' | 'error';
   message?: string;
@@ -9,6 +16,7 @@ export type State = {
   units: Unit[];
   items: Item[];
   prices: Record<string, Quote>;
+  priceSync?: PriceSync;
   history: Record<string, Quote[]>;
   retryAt?: number;
   startup: boolean;
@@ -27,6 +35,7 @@ export type AppUpdate = {
   message?: string;
 };
 export interface Vault {
+  onPrices(callback: (sync?: PriceSync) => void): () => void;
   getUpdate(): Promise<AppUpdate>;
   onUpdate(callback: (info: AppUpdate) => void): () => void;
   checkUpdate(): Promise<void>;
@@ -85,8 +94,11 @@ export function summarize(s: State, now: number) {
       ([, q]) => !q.unavailable && q.at <= now && now - q.at < (s.valuationAge ?? 900000)
     )
   );
+  const waiting = new Set(s.priceSync?.waiting);
   const rows = s.units.map((unit) => ({
     ...unit,
+    pricing: waiting.size > 0 && unit.items.some((i) => i.marketName && waiting.has(i.marketName)),
+    pricingPaused: !!s.priceSync?.retryAt,
     value: unit.loaded && unit.count === unit.items.length ? value(unit.items, prices) : undefined,
     series: s.history[unit.id] || [],
   }));
