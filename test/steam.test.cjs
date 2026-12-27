@@ -185,6 +185,23 @@ test('accepts automatic coordinator reconnects and reads a new welcome inventory
   assert.equal(calls.length, count);
 });
 
+test('exposes the Steam display name and progress only during the first inventory scan', async (t) => {
+  const { app, user, gc, events } = setup(t);
+  await app.resume();
+  user.emit('loggedOn');
+  user.accountInfo = { name: 'Test profile' };
+  user.emit('accountInfo');
+  assert.equal(events.at(-1).name, 'Test profile');
+  t.mock.timers.tick(3000);
+  gc.emit('connectedToGC');
+  await app.refresh();
+  const progress = events.filter((event) => event.type === 'preparing' && event.total != null);
+  assert.deepEqual(progress.map((e) => [e.read, e.total]), [[0, 1], [1, 1]]);
+  const after = events.length;
+  await app.refresh();
+  assert.equal(events.slice(after).some((event) => event.type === 'preparing'), false);
+});
+
 test('refreshes again after an inventory change during a casket read', async (t) => {
   const { app, user, gc, events } = setup(t);
   const loaded = { id: '3', casket_id: '90', def_index: 4904 };

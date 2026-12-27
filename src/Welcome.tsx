@@ -1,0 +1,147 @@
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { ArrowRight } from 'lucide-react';
+import type { State } from './model';
+import './motion.css';
+
+const segments = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+function Greeting({ label }: { label: string }) {
+  // Animate whole graphemes so emoji, accents and joined characters stay intact.
+  const letters = useMemo(() => Array.from(segments.segment(label), (v) => v.segment), [label]);
+  return (
+    <h1
+      className="greeting"
+      aria-label={label}
+      style={{ '--length': Math.max(15, Math.min(letters.length, 32)) } as CSSProperties}
+    >
+      <span aria-hidden="true">
+        {letters.map((letter, i) => (
+          <span
+            key={i}
+            className={letter === ' ' ? 'space' : undefined}
+            style={{ '--progress': i / letters.length } as CSSProperties}
+          >
+            {letter}
+          </span>
+        ))}
+      </span>
+    </h1>
+  );
+}
+
+function Contours() {
+  return (
+    <svg viewBox="-520 -520 1040 1040" fill="none" stroke="currentColor" aria-hidden="true">
+      {Array.from({ length: 10 }, (_, i) => (
+        <path
+          key={i}
+          d="M0 -490 430 -246V246L0 490 -430 246V-246Z"
+          transform={'scale(' + (1 - i * 0.049) + ')'}
+          vectorEffect="non-scaling-stroke"
+        />
+      ))}
+    </svg>
+  );
+}
+
+export function Welcome({
+  live,
+  received,
+  finish,
+}: {
+  live: State;
+  received: boolean;
+  finish: (visible: false) => void;
+}) {
+  const [leaving, setLeaving] = useState(false);
+  const [revealing, setRevealing] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const [shown, setShown] = useState('');
+  const ready = received && (!!live.account || (live.status === 'offline' && !live.remembered));
+  const name = live.account?.name || live.preparing?.name || (ready ? 'Guest' : '');
+  const { read = 0, total = 0 } = live.preparing || {};
+  const measured = total > 0;
+  const label = name ? 'Welcome, ' + name : 'Welcome';
+  const skip = live.status === 'paused' || live.status === 'error' || !!live.qr;
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  useEffect(() => {
+    const minimum = setTimeout(() => setShown(label), reduced ? 0 : 1150);
+    return () => clearTimeout(minimum);
+  }, [label, reduced]);
+  useEffect(() => {
+    if (skip) finish(false);
+    else if (ready && shown === label) setLeaving(true);
+    else {
+      setLeaving(false);
+      setRevealing(false);
+    }
+  }, [ready, shown, label, skip, finish]);
+  useEffect(() => {
+    // A disconnected coordinator must never trap the user behind the splash.
+    const hint = setTimeout(() => setSlow(true), 7000);
+    const limit = setTimeout(() => finish(false), 30000);
+    return () => {
+      clearTimeout(hint);
+      clearTimeout(limit);
+    };
+  }, [finish]);
+  useEffect(() => {
+    if (!leaving) return;
+    const fallback = setTimeout(() => finish(false), reduced ? 0 : 1350);
+    return () => clearTimeout(fallback);
+  }, [leaving, reduced, finish]);
+  const status = ready
+    ? 'Opening overview'
+    : measured
+    ? 'Reading storage units'
+    : live.status === 'connected'
+    ? 'Loading inventory'
+    : received
+    ? 'Connecting to Steam'
+    : 'Starting OpenVault';
+  return (
+    <div
+      className={'welcome' + (leaving ? ' leaving' : '') + (revealing ? ' revealing' : '')}
+      onAnimationStart={(e) => {
+        if (e.animationName === 'vault-swipe') setRevealing(true);
+      }}
+      onAnimationEnd={(e) => {
+        if (e.animationName === 'vault-swipe') finish(false);
+      }}
+    >
+      <div className="welcome-art" aria-hidden="true">
+        <Contours />
+        <Contours />
+      </div>
+      <span className="brand">
+        <img src="./vault.svg" alt="" />
+        OpenVault
+      </span>
+      <div className="welcome-center">
+        <Greeting key={label} label={label} />
+        <div className="welcome-loading" role="status">
+          <div className="welcome-track" aria-hidden="true">
+            {ready || measured ? (
+              <i style={{ transform: 'scaleX(' + (ready ? 1 : read / total) + ')' }} />
+            ) : (
+              <i className="scanning" />
+            )}
+          </div>
+          <div>
+            {status}
+            {!ready && measured && (
+              <b>
+                {read} / {total}
+              </b>
+            )}
+          </div>
+        </div>
+      </div>
+      {slow && !ready && (
+        <button className="welcome-skip" onClick={() => finish(false)}>
+          Continue in background <ArrowRight size={17} />
+        </button>
+      )}
+    </div>
+  );
+}

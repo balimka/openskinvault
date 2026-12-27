@@ -97,6 +97,14 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
       confirming = false,
       deferredScan = false;
     active = { user, stop, refresh, move, craft, manage };
+    let initialScan = true;
+    function preparing(read, total) {
+      if (initialScan && live() && online && !blocked)
+        emit({ type: 'preparing', name: user.accountInfo?.name, read, total });
+    }
+    user.on('accountInfo', () => {
+      if (!controller) preparing();
+    });
 
     function scheduleJoin(delay) {
       clearTimeout(timer);
@@ -127,6 +135,7 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
       if (!live()) return;
       online = true;
       store(token);
+      preparing();
       scheduleJoin(3000);
     });
     user.on('playingState', (busy) => {
@@ -209,8 +218,9 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
       const loose = gc.inventory.filter((item) => item.casket_id == null);
       const items = loose.filter((item) => item.def_index !== 1201).map((item) => describeItem(item, data));
       const units = [];
-      for (const raw of loose) {
-        if (raw.def_index !== 1201) continue;
+      const storage = loose.filter((raw) => raw.def_index === 1201);
+      preparing(0, storage.length);
+      for (const raw of storage) {
         const key = String(raw.id);
         const count = raw.casket_contained_item_count ?? 0;
         const list = count ? await contents(gc, key) : [];
@@ -223,7 +233,10 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
           loaded,
           items: loaded ? list.map((item) => describeItem(item, data)) : [],
         });
+        preparing(units.length, storage.length);
       }
+      initialScan = false;
+      account.name = user.accountInfo?.name || account.name;
       snapshot = { type: 'inventory', account, units, items };
       emit(snapshot);
       if (isCurrent() && units.some((unit) => !unit.loaded)) queue(60000);

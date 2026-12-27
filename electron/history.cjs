@@ -270,9 +270,12 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     const now = Date.now();
     const waiting = [];
     const unavailable = [];
+    let firstDue = Infinity;
     for (const name of queue) {
-      if (waitingFor(name, now)) waiting.push(name);
-      else if (defer.has(name)) unavailable.push(name);
+      if (waitingFor(name, now)) {
+        waiting.push(name);
+        firstDue = Math.min(firstDue, dueAt(name));
+      } else if (defer.has(name)) unavailable.push(name);
     }
     if (!waiting.length && !unavailable.length) return;
     return {
@@ -280,6 +283,9 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
       unavailable,
       done: waiting.length ? checked.size : 0,
       gapMs: gap,
+      nextAt: !current && waiting.length
+        ? Math.max(now, firstDue, limits.next, limits.blocked, waitForHints)
+        : undefined,
       pauseReason: limits.blocked > now ? reason : undefined,
       remainingMs: Math.max(0, limits.next - now) + Math.max(0, waiting.length - 1) * gap,
       current: queue.has(current) ? current : undefined,

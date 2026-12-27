@@ -162,6 +162,7 @@ function createRuntime({
     if (message.type === 'status') {
       state.status = message.status;
       state.message = message.message;
+      if (state.status !== 'connected') delete state.preparing;
       if (state.status !== 'connecting') delete state.qr;
       if (state.status === 'offline' || state.status === 'error') {
         delete state.account;
@@ -173,10 +174,13 @@ function createRuntime({
       }
       updateTimer();
       if (!state.account) comparisons.length = 0;
+    } else if (message.type === 'preparing' && !state.account) {
+      state.preparing = { name: message.name, read: message.read, total: message.total };
     } else if (message.type === 'qr') {
       state.qr = message.url;
     } else if (message.type === 'inventory' && state.status === 'connected') {
       const { account, items, units } = message;
+      delete state.preparing;
       if (state.account?.id !== account.id) {
         delete state.estimates;
         delete state.markets;
@@ -434,7 +438,7 @@ function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu
         minWidth: 1024,
         minHeight: 700,
         show: false,
-        backgroundColor: '#f1f3f4',
+        backgroundColor: '#b4ff00',
         autoHideMenuBar: true,
         webPreferences: {
           preload: path.join(__dirname, 'preload.cjs'),

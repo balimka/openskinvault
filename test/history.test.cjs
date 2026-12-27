@@ -220,6 +220,7 @@ test('progress counts distinct due prices, exposes in-flight work and clears aft
   await tick(0);
   assert.equal(progressEvents.length, 1);
   assert.equal(h.progress('A').current, crate.marketName);
+  assert.equal(h.progress('A').nextAt, undefined);
   assert.equal(h.progress('A').done, 0);
   release(price('1,25€'));
   await tick(0);
@@ -227,6 +228,7 @@ test('progress counts distinct due prices, exposes in-flight work and clears aft
   assert.equal(h.progress('A').done, 1);
   assert.equal(h.progress('A').current, undefined);
   assert.deepEqual(h.progress('A').waiting, ['Loose']);
+  assert.equal(h.progress('A').nextAt, start + 8000);
   await tick(8000);
   assert.equal(h.progress('A'), undefined);
   h.refresh();
@@ -246,6 +248,7 @@ test('cooldown keeps an expired refresh queued, missing listings stop spinning a
   h.refresh();
   await tick(1);
   assert.equal(h.progress('A').retryAt, start + 90001);
+  assert.equal(h.progress('A').nextAt, start + 90001);
   assert.deepEqual(h.progress('A').waiting, [crate.marketName]);
   assert.equal(h.progress('A').done, 0);
   await tick(90000);

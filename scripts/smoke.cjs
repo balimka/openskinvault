@@ -53,10 +53,15 @@ app.once('browser-window-created', (_, win) => {
   };
   const check = async (text) =>
     assert(await js('document.body.innerText.includes(' + JSON.stringify(text) + ')'), text);
+  async function waitForOverview() {
+    for (let i = 0; i < 50 && await js("!!document.querySelector('.welcome')"); i++) await sleep(100);
+    assert(await js("!document.querySelector('.shell').inert && document.querySelector('main h1').textContent === 'Overview'"));
+  }
   web.once('did-finish-load', async () => {
     await sleep(700);
     await js('document.fonts.ready.then(()=>true)');
     assert.equal(await js('window.vault.getState().then(s=>s.status)'), 'offline');
+    await waitForOverview();
     await check('Demo mode');
     // Let GitHub previews show the entire table without scrollbars or mid-transition frames.
     await web.insertCSS('* { transition: none !important; animation: none !important }');
@@ -178,12 +183,21 @@ app.once('browser-window-created', (_, win) => {
     offline.close();
     const data = createHistory({ dir: temp, fetch: () => assert.fail('Unexpected network request') });
     const account = { id: 'fixture', name: 'Test profile' };
+    web.send('vault:changed', {
+      ...await js('window.vault.getState()'), status: 'connected',
+      preparing: { name: account.name, read: 3, total: 10 },
+    });
+    await sleep(250);
+    assert.equal(await js("document.querySelector('.greeting').textContent"), 'Welcome, Test profile');
+    assert(await js("document.querySelector('.shell').inert"));
+    await check('3 / 10');
+    await capture('welcome');
     const units = [{ id: '100', name: 'New unit', count: 0, loaded: true, items: [] }];
     data.update({ account, units, items: [] });
     const live = { ...await js('window.vault.getState()'), account, units, status: 'connected', ...data.get(account.id) };
     assert.equal(live.history.total[0].value, 0);
     web.send('vault:changed', live);
-    await sleep(250);
+    await waitForOverview();
     await check('New unit');
     await check('€0.00');
     const names = ['Prisma Case', 'Recoil Case', 'Dreams & Nightmares Case', 'Snakebite Case', 'Fracture Case'];
@@ -201,12 +215,15 @@ app.once('browser-window-created', (_, win) => {
         prices: { [names[3]]: 99, [names[4]]: 2.44 },
       },
     };
-    web.send('vault:changed', mixed);
+    web.send('vault:changed', { ...mixed, priceSync: { ...priceSync, nextAt: Date.now() + 8000 } });
     await sleep(220);
     const hero = () => js("document.querySelector('.hero-value').innerText.trim()");
     assert.equal(await hero(), '≈ €3.00');
     assert.equal(await js("document.querySelector('.unit-row .price-cell').innerText.trim()"), '≈ €3.00');
     await check('CSGO Trader');
+    await check('2 pending');
+    await check('Next check in');
+    assert(await js("!document.querySelector('.welcome')"));
     await click('.unit-row');
     await check('≈ €2.44');
     await check('€0.56');
@@ -503,7 +520,7 @@ app.once('browser-window-created', (_, win) => {
     assert.equal(await openResult, false);
     data.close();
     console.log(
-      'PASS offline bridge, overview, ranges, unit view, transfer guard, search, inventory, history, settings, updates, Steam dialog, compact layout, price progress, cooldown, trade-ups, inventory management, batch cancellation and manual review'
+      'PASS offline bridge, welcome, overview, ranges, unit view, transfer guard, search, inventory, history, settings, updates, Steam dialog, compact layout, price progress, countdown, cooldown, trade-ups, inventory management, batch cancellation and manual review'
     );
     app.quit();
   });

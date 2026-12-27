@@ -32,6 +32,7 @@ export type Quote = {
 };
 export type Catalog = { fetched?: number; prices: Record<string, number>; at: number; expires: number };
 export type PriceSync = {
+  nextAt?: number;
   gapMs?: number;
   pauseReason?: string;
   waiting: string[];
@@ -53,6 +54,7 @@ export type State = {
   message?: string;
   qr?: string;
   account?: { id: string; name: string; avatar?: string };
+  preparing?: { name?: string; read?: number; total?: number };
   units: Unit[];
   items: Item[];
   prices: Record<string, Quote>;

@@ -1,0 +1,265 @@
+html:has(.welcome) {
+  overflow: hidden;
+}
+.welcome {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--lime);
+  isolation: isolate;
+}
+.welcome .brand {
+  position: absolute;
+  top: clamp(24px, 4vw, 56px);
+  left: clamp(24px, 4vw, 56px);
+  margin: 0;
+  gap: 11px;
+}
+.welcome .brand img {
+  width: 40px;
+}
+.welcome-art {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.welcome-art svg {
+  position: absolute;
+  width: 69vmax;
+  opacity: 0.095;
+  top: 0;
+  right: 0;
+  translate: 49% -60%;
+}
+.welcome-art svg + svg {
+  top: auto;
+  bottom: 0;
+  left: 0;
+  translate: -49% 60%;
+}
+.welcome-center {
+  width: 94vw;
+  position: relative;
+  text-align: center;
+  margin-bottom: 5vh;
+}
+.greeting {
+  font-size: clamp(36px, min(144vw / var(--length), 13vh), 148px);
+  line-height: 1.15;
+  letter-spacing: -0.054em;
+  font-weight: 770;
+  text-wrap: balance;
+  padding-right: 0.06em;
+}
+.greeting span span {
+  display: inline-block;
+  white-space: pre;
+}
+.greeting .space {
+  width: 0.26em;
+}
+.welcome-loading {
+  position: absolute;
+  top: calc(100% + clamp(32px, 5vh, 68px));
+  width: clamp(232px, 22vw, 350px);
+  left: 50%;
+  translate: -50% 0;
+  font-size: 15px;
+  font-weight: 560;
+  letter-spacing: -0.025em;
+}
+.welcome-loading b {
+  margin-left: 12px;
+}
+.welcome-track {
+  height: 4px;
+  border-radius: 20px;
+  overflow: hidden;
+  background: #00234021;
+  margin-bottom: 17px;
+}
+.welcome-track i {
+  display: block;
+  background: currentColor;
+  height: 100%;
+  border-radius: inherit;
+  transform-origin: left;
+  transition: transform 360ms ease;
+}
+.welcome-track .scanning {
+  width: 40%;
+}
+.welcome-skip {
+  position: absolute;
+  bottom: 6vh;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
+  border: 1px solid #00234050;
+  border-radius: 40px;
+  font-weight: 620;
+}
+.welcome-skip:hover {
+  background: #0023400d;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .welcome .brand,
+  .welcome-loading,
+  .welcome-skip {
+    animation: vault-rise 0.4s ease-out backwards;
+  }
+  .welcome-art {
+    animation: vault-drift 14s ease-in-out infinite alternate;
+  }
+  .welcome-track .scanning {
+    animation: vault-scan 1.2s ease-in-out infinite;
+  }
+  .greeting span span {
+    animation: vault-letter-in 0.45s cubic-bezier(0.16, 0.76, 0.28, 1) calc(var(--progress) * 280ms) backwards;
+  }
+  .welcome.leaving .greeting span span {
+    animation: vault-letter-out 200ms ease-in calc(var(--progress) * 400ms) forwards;
+  }
+  .welcome.leaving .brand,
+  .welcome.leaving .welcome-loading {
+    animation: vault-fade 0.32s ease forwards;
+  }
+  .welcome.leaving {
+    animation: vault-swipe 610ms cubic-bezier(0.76, 0, 0.17, 1) 600ms both;
+  }
+  /* Delay entry until the green curtain actually starts uncovering the panels. */
+  .welcome:not(.revealing) + .shell {
+    visibility: hidden;
+  }
+  .welcome:not(.revealing) + .shell * {
+    animation-play-state: paused;
+  }
+  .panel,
+  .tu-summary,
+  main > header,
+  .notice,
+  dialog[open],
+  .inv-selection,
+  .price-progress {
+    animation: vault-rise 400ms cubic-bezier(0.18, 0.8, 0.3, 1) var(--stagger, 0ms) backwards;
+  }
+  .pair > :nth-child(2),
+  .metric:nth-child(2),
+  .market-totals > :nth-child(2),
+  .tu-right {
+    --stagger: 65ms;
+  }
+  .metric:nth-child(3),
+  .market-totals > :nth-child(3),
+  .list,
+  .market-list {
+    --stagger: 120ms;
+  }
+  .plot > svg {
+    animation: vault-chart 0.8s cubic-bezier(0.2, 0.62, 0.35, 1) 115ms backwards;
+  }
+  .ring > svg {
+    animation: vault-ring 0.64s cubic-bezier(0.2, 0.8, 0.2, 1) 165ms backwards;
+  }
+  .metric,
+  .market-totals > .panel,
+  .trend,
+  .breakdown {
+    transition: translate 0.22s ease-out, box-shadow 0.22s ease-out;
+  }
+  :is(.metric, .market-totals > .panel, .trend, .breakdown):hover {
+    translate: 0 -3px;
+    box-shadow: 0 10px 24px #00234010, 0 2px 6px #00234009;
+  }
+  .metric > span,
+  .unit-row .chev,
+  nav button svg {
+    transition: transform 0.24s cubic-bezier(0.22, 0.85, 0.25, 1.3);
+  }
+  .metric:hover > span,
+  nav button:hover svg {
+    transform: scale(1.09);
+  }
+  .unit-row:hover .chev {
+    transform: translateX(3px);
+  }
+  :is(.primary, .soft, .icon-btn):enabled {
+    transition: background-color 0.18s, color 0.18s, scale 0.15s;
+  }
+  :is(.primary, .soft, .icon-btn):enabled:active {
+    scale: 0.97;
+  }
+  dialog[open]::backdrop {
+    animation: vault-dim 0.18s ease-out;
+  }
+}
+@keyframes vault-letter-in {
+  from {
+    opacity: 0;
+    transform: translate(-0.18em, 0.18em);
+  }
+}
+@keyframes vault-letter-out {
+  to {
+    opacity: 0;
+    transform: translateX(0.12em);
+  }
+}
+@keyframes vault-swipe {
+  from {
+    clip-path: inset(0);
+  }
+  to {
+    clip-path: inset(0 0 0 100%);
+  }
+}
+@keyframes vault-drift {
+  to {
+    transform: scale(1.085) rotate(3deg);
+  }
+}
+@keyframes vault-fade {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes vault-dim {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes vault-scan {
+  from {
+    transform: translateX(-101%);
+  }
+  to {
+    transform: translateX(252%);
+  }
+}
+@keyframes vault-rise {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+@keyframes vault-chart {
+  from {
+    clip-path: inset(-8% 100% -8% 0);
+  }
+  to {
+    clip-path: inset(-8% 0 -8% 0);
+  }
+}
+@keyframes vault-ring {
+  from {
+    opacity: 0;
+    transform: scale(0.88) rotate(-35deg);
+  }
+}

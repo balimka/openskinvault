@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QRCodeSVG } from 'qrcode.react';
 import {
@@ -54,6 +54,7 @@ import { Markets } from './Markets';
 import { Breakdown, InventoryList, UnitTable, type Transfer, Art } from './Portfolio';
 import '@fontsource-variable/dm-sans';
 import './app.css';
+import { Welcome } from './Welcome';
 
 type Page =
   | 'Overview'
@@ -79,6 +80,18 @@ const startupHelp =
     : api?.platform === 'darwin'
     ? 'Start in the menu bar. Click the Dock icon to reopen OpenVault.'
     : 'Launch in the system tray. Remember your Steam login to resume tracking automatically.';
+function NextCheck({ at }: { at?: number }) {
+  // Keep the 1s clock local. Recomputing a full inventory every tick is expensive.
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!at || at <= now) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(1000, Math.max(1, at - now)));
+    return () => clearTimeout(timer);
+  }, [now, at]);
+  const seconds = at && Math.ceil((at - now) / 1000);
+  return <>{seconds && seconds > 0 ? 'Next check in ' + seconds + 's.' : 'Preparing next check…'}</>;
+}
+
 function PriceProgress({ sync }: { sync: PriceSync }) {
   const total = sync.done + sync.waiting.length;
   const percent = Math.floor((sync.done * 100) / total);
@@ -155,6 +168,9 @@ function Dialog({ close, title, children }: { close: () => void; title: string; 
 }
 function App() {
   const [live, setLive] = useState<State>(empty);
+  const [receivedState, setReceivedState] = useState(!api);
+  const [welcome, setWelcome] = useState(true);
+  const greeted = useRef(false);
   const [page, setPage] = useState<Page>('Overview');
   const [unitID, setUnit] = useState('');
   const update = useUpdates();
@@ -230,6 +246,7 @@ function App() {
     let received = false;
     const off = api.onState((state) => {
       received = true;
+      setReceivedState(true);
       setLive(state);
       setTime(Date.now());
     });
@@ -241,13 +258,25 @@ function App() {
       .getState()
       .then((state) => {
         if (!received) setLive(state);
+        setReceivedState(true);
       })
-      .catch(() => setNotice('Desktop connection unavailable.'));
+      .catch(() => {
+        setReceivedState(true);
+        setNotice('Desktop connection unavailable.');
+      });
     return () => {
       off();
       offPrices();
     };
   }, []);
+  useLayoutEffect(() => {
+    if (live.status === 'offline' || live.status === 'error') greeted.current = false;
+    const autoLogin = live.remembered && !login && live.status === 'connecting';
+    if (!greeted.current && (live.account || live.preparing || autoLogin)) {
+      greeted.current = true;
+      setWelcome(true);
+    }
+  }, [live.account, live.preparing, live.status, live.remembered, login]);
   useEffect(() => {
     if (live.account) {
       setLogin(false);
@@ -342,7 +371,7 @@ function App() {
     </span>
   );
   const shell = (
-    <div className="shell">
+    <div className="shell" inert={welcome}>
       <aside>
         {brand}
         <div className="nav-label">CS2 workspace</div>
@@ -476,13 +505,13 @@ function App() {
           <div className="banner pricing-banner">
             <LoaderCircle className="spin" size={18} />
             <span>
-              {estimateNote}Checking Steam Market prices.{' '}
+              {estimateNote}Steam Market · {count(priceSync.waiting.length)} pending.{' '}
               {priceSync.current ? (
                 <>
                   Fetching <strong>{priceSync.current}</strong>…
                 </>
               ) : (
-                'Waiting for the next request.'
+                <NextCheck at={priceSync.nextAt} />
               )}
             </span>
           </div>
@@ -747,7 +776,7 @@ function App() {
           </section>
         )}
       </main>
-      {login && (
+      {login && !welcome && (
         <Dialog close={closeLogin} title="Connect Steam">
           {live.qr ? (
             <>
@@ -846,7 +875,12 @@ function App() {
       )}
     </div>
   );
-  return <PriceContext.Provider value={{ market, books }}>{shell}</PriceContext.Provider>;
+  return (
+    <PriceContext.Provider value={{ market, books }}>
+      {welcome && <Welcome live={live} received={receivedState} finish={setWelcome} />}
+      {shell}
+    </PriceContext.Provider>
+  );
 }
 function Metric({ icon, label, text }: { icon: ReactNode; label: string; text: ReactNode }) {
   return (
