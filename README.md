@@ -3,11 +3,10 @@
   <h1>OpenVault CS2</h1>
   <p>Find items across your Counter-Strike 2 storage units, see what each unit is worth,<br>and track how the total changes over time.</p>
   <p>
-    <a href="https://github.com/balimka/openvault-cs2/releases/download/v0.1.0-alpha.1/OpenVault-CS2-v0.1.0-alpha.1-win-x64.zip"><strong>Download for Windows x64</strong></a>
-    &nbsp; · &nbsp; <a href="https://github.com/balimka/openvault-cs2/releases/tag/v0.1.0-alpha.1">Release notes</a>
+    <a href="https://github.com/balimka/openvault-cs2/releases"><strong>Windows x64 downloads and release notes</strong></a>
     &nbsp; · &nbsp; <a href="docs/README.bg.md">Български</a>
   </p>
-  <p><strong>v0.1.0-alpha.1</strong> &nbsp; · &nbsp; Windows x64 &nbsp; · &nbsp; <a href="LICENSE">MIT license</a></p>
+  <p><strong>Alpha</strong> &nbsp; · &nbsp; Windows x64 &nbsp; · &nbsp; <a href="LICENSE">MIT license</a></p>
 </div>
 
 ![OpenVault overview showing total storage value, item categories and performance by unit](docs/overview.png)
@@ -16,12 +15,26 @@
 
 ## Try it on Windows
 
-1. Download the [Windows ZIP](https://github.com/balimka/openvault-cs2/releases/download/v0.1.0-alpha.1/OpenVault-CS2-v0.1.0-alpha.1-win-x64.zip) and extract the entire folder.
-2. Run **OpenVault CS2.exe**. Keep the executable alongside its supporting files. The Windows build is unsigned.
+1. Open [GitHub Releases](https://github.com/balimka/openvault-cs2/releases) and look for the Windows x64 setup file under **Assets**. Installer builds start at v0.1.0-alpha.2. The [original portable ZIP](https://github.com/balimka/openvault-cs2/releases/tag/v0.1.0-alpha.1) runs from its extracted folder and has no updater.
+2. Run `OpenVault-CS2-Setup-<version>-x64.exe` once. The Windows build is unsigned. You can compare the output of `Get-FileHash .\OpenVault-CS2-Setup-<version>-x64.exe` with the release's `SHA256SUMS.txt` after substituting the version.
 3. In **Storage units**, search for `Prisma` to find a case across the demo portfolio. Open a unit to see its contents, then switch between **24H**, **7D** and **30D**.
 
 > [!IMPORTANT]
-> This first alpha has been tested with simulated inventories. Live transfers and reconnecting after a real game still need verification. Demo mode disables transfers. In a live account, **Confirm transfer** sends a real request to CS2.
+> This alpha has been tested with simulated inventories. Live transfers and reconnecting after a real game still need verification. Demo mode disables transfers. In a live account, **Confirm transfer** sends a real request to CS2.
+
+## Updating OpenVault
+
+**Moving from the ZIP?** Turn off **Start with Windows** in the old copy if enabled. Choose **Quit** from the tray, run the installer and re-enable startup in the installed app. Both builds use the same local profile. Launch the installed copy from the Start menu from now on.
+
+The Windows app checks GitHub Releases shortly after launch and every four hours, even in the tray or without Steam sign-in. Preview builds can receive newer previews and stable versions. Stable builds follow stable releases. Open **Settings → App updates** to check manually or read the release notes.
+
+Choose **Download update**, then **Restart & install** when ready. OpenVault checks the installer against the release's SHA-512 checksum and blocks installation during item transfers. Closing or quitting the app never installs an update automatically. Checksums rely on the integrity of the GitHub release. The installer has no publisher signature.
+
+<details>
+  <summary>Preview an update in Settings (simulated release)</summary>
+
+  ![Settings showing the release description, update badge and Download update button](docs/update-available.png)
+</details>
 
 ## Connect your inventory
 
@@ -89,9 +102,16 @@ For a UI-only preview with sample data, run `npm.cmd run dev`. For a Windows bui
 ```powershell
 npm.cmd run pack:win
 npm.cmd run smoke -- out/win-unpacked/resources/app.asar
+npm.cmd run smoke:update
 ```
 
-The packaged app is in `out/win-unpacked/`. The smoke test uses a temporary profile, exercises the UI without signing in and writes demo screenshots to `screens/`.
+The installer and update metadata are in `out/`. The UI smoke test uses a temporary profile, exercises the UI without signing in and writes demo screenshots to `screens/`. The updater test downloads the built installer over loopback and intercepts the restart request before execution.
+
+### Publishing a Windows update
+
+1. Bump the semantic version in `package.json` and `package-lock.json`. Run the tests, build and both smoke checks above on Windows x64.
+2. Tag that commit as `v<version>` and create a draft GitHub release for the tag. Mark preview versions as prereleases. The app displays the release description as plain text.
+3. Attach the matching `.exe`, `.exe.blockmap`, `latest.yml` and `SHA256SUMS.txt` from the same build. Keep their generated names. Publish once all files have uploaded. The app skips drafts, older versions and releases missing the installer or manifest. The build never publishes by itself.
 
 ## Feedback and license
 

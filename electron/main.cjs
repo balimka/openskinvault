@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { createUpdates } = require('./updates.cjs');
 
 const backgroundFlag = '--start-in-tray';
 const title = 'OpenVault CS2';
@@ -165,6 +166,7 @@ function createRuntime({ dir, fetch, session, startup, notify, createSteam, crea
   }
   return {
     read,
+    isMoving: () => moving,
     refresh,
     move,
     async login(remember) {
@@ -205,7 +207,7 @@ function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
     app.quit();
     return;
   }
-  let win, tray, runtime, update;
+  let win, tray, runtime, update, updates;
   let quitting = false;
   let earlyShow = false;
   let fallback = {
@@ -232,6 +234,18 @@ function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
   function state() {
     return runtime ? runtime.read() : fallback;
   }
+  function updateTray(status) {
+    if (!tray || tray.isDestroyed()) return;
+    const labels = {
+      paused: 'History paused while playing',
+      offline: 'Sign in to Steam',
+      connecting: 'Connecting',
+      connected: 'Connected',
+      error: 'Check Steam connection',
+    };
+    const suffix = { available: 'Update available', ready: 'Update ready' }[updates?.read().status];
+    tray.setToolTip([title, labels[status], suffix].filter(Boolean).join(' · '));
+  }
   function notify() {
     // Batch progress events when many units are being scanned.
     if (quitting || update) return;
@@ -239,16 +253,7 @@ function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
       update = undefined;
       if (!win || win.isDestroyed()) return;
       const snapshot = state();
-      if (tray && !tray.isDestroyed()) {
-        const labels = {
-          paused: 'History paused while playing',
-          offline: 'Sign in to Steam',
-          connecting: 'Connecting',
-          connected: 'Connected',
-          error: 'Check Steam connection',
-        };
-        tray.setToolTip(title + ' · ' + labels[snapshot.status]);
-      }
+      updateTray(snapshot.status);
       win.webContents.send('vault:changed', snapshot);
     }, 100);
   }
@@ -265,7 +270,8 @@ function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
       ) {
         throw Error('Invalid window.');
       }
-      if (!runtime && channel !== 'state') throw Error('Desktop services are unavailable.');
+      if (!runtime && channel !== 'state' && !channel.startsWith('updates:'))
+        throw Error('Desktop services are unavailable.');
       return handler(...args);
     });
   }
@@ -277,6 +283,7 @@ function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
   });
   app.on('will-quit', () => {
     clearTimeout(update);
+    updates?.close();
     if (tray && !tray.isDestroyed()) tray.destroy();
     runtime?.close();
   });
@@ -342,11 +349,30 @@ function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
         if (!smoke && (earlyShow || !tray || !process.argv.includes(backgroundFlag))) show();
       });
 
+      const enabled = windows && app.isPackaged && fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'));
+      updates = createUpdates({
+        version: require('../package.json').version,
+        updater: enabled ? new (require('electron-updater').NsisUpdater)() : null,
+        fetch: (url, options) => net.fetch(url, options),
+        isMoving: () => !!runtime?.isMoving(),
+        notify: (info) => {
+          if (quitting || win.isDestroyed()) return;
+          if (info.status !== 'downloading' || info.percent === 0) updateTray(state().status);
+          contents.send('vault:updates', info);
+        },
+      });
+      api('updates:read', updates.read);
+      api('updates:check', () => updates.check?.());
+      api('updates:download', () => updates.download?.());
+      api('updates:install', () => updates.install?.());
       api('state', state);
       api('login', (remember) => runtime.login(remember));
       api('logout', () => runtime.logout());
       api('refresh', () => runtime.refresh());
-      api('move', (unit, item, direction) => runtime.move(unit, item, direction));
+      api('move', (unit, item, direction) => {
+        if (updates.read().status === 'installing') throw Error('Restarting to install an update.');
+        return runtime.move(unit, item, direction);
+      });
       api('startup', (enabled) => runtime.setStartup(enabled));
       if (!smoke) {
         try {
@@ -366,6 +392,7 @@ function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
         }
       }
       await win.loadFile(page);
+      updates.start();
       notify();
       if (runtime) {
         try {

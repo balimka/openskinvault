@@ -71,6 +71,32 @@ app.on('browser-window-created', (_, win) => {
     await capture('history');
     await click('nav.lower button');
     await check('Start with Windows');
+    const info = await js('window.vault.getUpdate()');
+    assert.equal(info.status, 'disabled');
+    await check(info.version);
+    const release = {
+      ...info, status: 'available', next: '0.1.0-alpha.3',
+      notes: 'Example release · Faster price history and improved storage search.',
+    };
+    web.send('vault:updates', release);
+    await sleep(180);
+    await check('Download update');
+    await click('.app-update summary');
+    await check(release.notes);
+    win.setContentSize(1280, 900);
+    await capture('update-available');
+    web.send('vault:updates', { ...release, status: 'downloading', percent: 42 });
+    await sleep(150);
+    await check('42%');
+    web.send('vault:updates', { ...release, status: 'ready', notes: '<b>Plain text</b>' });
+    await sleep(150);
+    await check('Restart & install');
+    await check('<b>Plain text</b>');
+    await click('.app-update summary');
+    win.setContentSize(1024, 700);
+    await capture('updates');
+    web.send('vault:updates', info);
+    win.setContentSize(1440, 940);
     await click('header .primary');
     await check('Get Steam QR code');
     await click('dialog .icon-btn');
@@ -99,7 +125,7 @@ app.on('browser-window-created', (_, win) => {
     await check('History paused');
     data.close();
     console.log(
-      'PASS offline bridge, overview, ranges, unit view, transfer guard, search, inventory, history, settings, Steam dialog, compact layout'
+      'PASS offline bridge, overview, ranges, unit view, transfer guard, search, inventory, history, settings, updates, Steam dialog, compact layout'
     );
     app.quit();
   });

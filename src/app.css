@@ -809,6 +809,31 @@ select {
 .settings {
   padding-inline: var(--pad);
 }
+nav .update-badge {
+  color: var(--ink);
+  background: var(--lime);
+}
+.app-update > div {
+  min-width: 0;
+  flex: 1;
+}
+.app-update progress {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  accent-color: var(--ink);
+}
+.app-update summary {
+  cursor: pointer;
+  font-weight: 650;
+  margin-top: 8px;
+}
+.app-update details p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 160px;
+  overflow: auto;
+}
 .setting {
   display: flex;
   align-items: center;

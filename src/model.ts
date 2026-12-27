@@ -17,7 +17,21 @@ export type State = {
   valuationAge?: number;
 };
 export type Direction = 'in' | 'out';
+export type AppUpdate = {
+  version: string;
+  status: 'disabled' | 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'installing' | 'error';
+  next?: string;
+  checkedAt?: number;
+  percent?: number;
+  notes?: string;
+  message?: string;
+};
 export interface Vault {
+  getUpdate(): Promise<AppUpdate>;
+  onUpdate(callback: (info: AppUpdate) => void): () => void;
+  checkUpdate(): Promise<void>;
+  downloadUpdate(): Promise<void>;
+  installUpdate(): Promise<void>;
   getState(): Promise<State>;
   onState(callback: (s: State) => void): () => void;
   login(remember: boolean): Promise<void>;

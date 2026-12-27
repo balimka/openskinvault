@@ -27,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { sample } from './demo';
+import { UpdateSetting, useUpdates } from './Updates';
 import { count, empty, euro, key, summarize, timestamp, value, type State, type Row } from './model';
 import { Trend } from './Chart';
 import { Breakdown, InventoryList, UnitTable, type Transfer, Art } from './Portfolio';
@@ -90,6 +91,7 @@ function App() {
   const [live, setLive] = useState<State>(empty);
   const [page, setPage] = useState<Page>('Overview');
   const [unitID, setUnit] = useState('');
+  const update = useUpdates();
   const [days, setDays] = useState(30);
   const [series, setSeries] = useState('total');
   const [login, setLogin] = useState(false);
@@ -255,6 +257,9 @@ function App() {
           <button aria-current={page === 'Settings' ? 'page' : undefined} onClick={() => go('Settings')}>
             <Settings2 />
             Settings
+            {['available', 'ready'].includes(update.status) && (
+              <small className="update-badge">{update.status === 'ready' ? 'Ready' : 'Update'}</small>
+            )}
           </button>
         </nav>
         <div className="rail-account">
@@ -413,6 +418,7 @@ function App() {
         )}
         {page === 'Settings' && (
           <section className="panel settings">
+            <UpdateSetting info={update} />
             <Setting
               icon={<UserRound />}
               name="Steam account"
@@ -481,7 +487,7 @@ function App() {
               name="OpenVault CS2"
               description="Independent community app · MIT license · Not affiliated with Valve."
             >
-              <span>0.1.0 alpha</span>
+              <span>{update.version || 'Web preview'}</span>
             </Setting>
           </section>
         )}
