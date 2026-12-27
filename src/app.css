@@ -1256,6 +1256,21 @@ dialog::backdrop {
     display: none;
   }
 }
+@media (max-height: 760px) {
+  .rail-gap {
+    min-height: 12px;
+  }
+  .nav-label {
+    margin-block: 22px 10px;
+  }
+  .price-progress {
+    margin-bottom: 10px;
+    padding-block: 11px;
+  }
+  .rail-account {
+    padding-block: 12px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;

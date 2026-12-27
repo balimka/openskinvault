@@ -130,7 +130,7 @@ app.on('browser-window-created', (_, win) => {
     const prices = Object.fromEntries(names.slice(0, 4).map((name, i) => [
       name, { value: [1.32, 0.45, 1.65, 0.56][i], at: Date.now() - 120000 },
     ]));
-    const priceSync = { waiting: names.slice(3), done: 3, unavailable: [] };
+    const priceSync = { waiting: names.slice(3), done: 3, unavailable: [], remainingMs: 4000 };
     const pricing = { ...live, items, prices, priceSync, units: [{ ...units[0], count: 1, items: [items[3]] }] };
     web.send('vault:changed', pricing);
     await sleep(220);
@@ -142,6 +142,7 @@ app.on('browser-window-created', (_, win) => {
     await sleep(200);
     await check('Updating price…');
     await check('60%');
+    await check('Under a minute left');
     assert.equal(await js("document.querySelector('.price-progress progress').value"), 3);
     assert.equal(await js("document.querySelectorAll('.item-row .price-cell .spin').length"), 2);
     assert.equal(await js("document.querySelector('.price-cell.fetching').innerText.trim()"), '€0.56');
@@ -158,6 +159,15 @@ app.on('browser-window-created', (_, win) => {
     await sleep(200);
     await check('Fetching price…');
     await check('80%');
+    const at = Date.now();
+    const delta = { account: account.id, at, name: names[4], quote: {value: 2.45, at}, balances: [{unit:'100',at,value:0.56}] };
+    web.send('vault:prices', undefined, { ...delta, account: 'different-account' });
+    await sleep(180);
+    assert.equal(await js("document.body.innerText.includes('€2.45')"), false);
+    web.send('vault:prices', undefined, delta);
+    await sleep(200);
+    await check('€2.45');
+    assert.equal(await js("document.querySelectorAll('.price-progress, .price-cell .spin').length"), 0);
     web.send('vault:changed', { ...pricing, priceSync: { waiting: [], done: 0, unavailable: [names[4]] } });
     await sleep(200);
     await check('No price available');

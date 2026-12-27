@@ -29,6 +29,7 @@ import {
 import { sample } from './demo';
 import { UpdateSetting, useUpdates } from './Updates';
 import {
+  applyPrices,
   count,
   empty,
   euro,
@@ -65,6 +66,7 @@ function PriceProgress({ sync }: { sync: PriceSync }) {
   const percent = Math.floor((sync.done * 100) / total);
   const retry = sync.retryAt && new Date(sync.retryAt).toLocaleTimeString('en-GB');
   const label = retry ? 'Prices paused' : 'Updating prices';
+  const minutes = Math.ceil((sync.remainingMs ?? 0) / 60000);
   return (
     <div className={'price-progress' + (retry ? ' cooling' : '')}>
       <strong>{label}</strong>
@@ -75,6 +77,9 @@ function PriceProgress({ sync }: { sync: PriceSync }) {
         <b>{percent}%</b>
       </div>
       <progress aria-label="Steam prices checked" max={total} value={sync.done} />
+      {!retry && minutes > 0 && (
+        <small>{minutes === 1 ? 'Under a minute left' : 'About ' + minutes + ' min left'}</small>
+      )}
       <small title={sync.current} role="status">
         {retry ? 'Retry at ' + retry : sync.current || 'Steam Market · EUR'}
       </small>
@@ -172,8 +177,9 @@ function App() {
       setLive(state);
       setTime(Date.now());
     });
-    const offPrices = api.onPrices((priceSync) => {
-      setLive((prev) => ({ ...prev, priceSync, retryAt: priceSync?.retryAt }));
+    const offPrices = api.onPrices((priceSync, patch) => {
+      setLive((prev) => applyPrices(prev, priceSync, patch));
+      if (patch) setTime(Date.now());
     });
     api
       .getState()

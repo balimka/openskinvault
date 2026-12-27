@@ -6,7 +6,15 @@ export type PriceSync = {
   unavailable: string[];
   done: number;
   current?: string;
+  remainingMs?: number;
   retryAt?: number;
+};
+export type PricePatch = {
+  account: string;
+  at: number;
+  name?: string;
+  quote?: Quote;
+  balances: (Quote & { unit: string })[];
 };
 export type State = {
   status: 'offline' | 'connecting' | 'paused' | 'connected' | 'error';
@@ -27,7 +35,16 @@ export type State = {
 export type Direction = 'in' | 'out';
 export type AppUpdate = {
   version: string;
-  status: 'disabled' | 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'installing' | 'error';
+  status:
+    | 'disabled'
+    | 'idle'
+    | 'checking'
+    | 'current'
+    | 'available'
+    | 'downloading'
+    | 'ready'
+    | 'installing'
+    | 'error';
   next?: string;
   checkedAt?: number;
   percent?: number;
@@ -36,7 +53,7 @@ export type AppUpdate = {
 };
 export interface Vault {
   platform: 'win32' | 'darwin' | 'linux';
-  onPrices(callback: (sync?: PriceSync) => void): () => void;
+  onPrices(callback: (sync?: PriceSync, patch?: PricePatch) => void): () => void;
   getUpdate(): Promise<AppUpdate>;
   onUpdate(callback: (info: AppUpdate) => void): () => void;
   checkUpdate(): Promise<void>;
@@ -47,6 +64,7 @@ export interface Vault {
   login(remember: boolean): Promise<void>;
   logout(): Promise<void>;
   refresh(): Promise<void>;
+  prioritize(names: string[]): Promise<void>;
   move(unit: string, item: string, direction: Direction): Promise<void>;
   setStartup(enabled: boolean): Promise<void>;
 }
@@ -66,6 +84,22 @@ export const empty: State = {
   remembered: false,
 };
 export const DAY = 86400000;
+export function applyPrices(state: State, sync?: PriceSync, patch?: PricePatch): State {
+  if (patch && (state.account?.id !== patch.account || state.status !== 'connected')) return state;
+  const next = { ...state, priceSync: sync, retryAt: sync?.retryAt };
+  if (!patch) return next;
+  if (patch.name && patch.quote) next.prices = { ...state.prices, [patch.name]: patch.quote };
+  if (patch.balances.length) {
+    next.history = { ...state.history };
+    for (const { unit, at, value } of patch.balances) {
+      const points = state.history[unit] || [];
+      const from = points.findIndex((p) => p.at >= patch.at - 32 * DAY);
+      const until = points.findLastIndex((p) => p.at < at) + 1;
+      next.history[unit] = [...(from < 0 ? [] : points.slice(from, until)), { at, value }];
+    }
+  }
+  return next;
+}
 export const ranges = [1, 7, 30] as const;
 const fmt = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' });
 export const euro = (v?: number) => (v === undefined ? '—' : fmt.format(v));

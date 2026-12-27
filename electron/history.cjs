@@ -4,6 +4,8 @@ const { mkdirSync } = require('node:fs');
 const { join } = require('node:path');
 const TTL = 15 * 60_000;
 const REQUEST_GAP = 4000;
+const FAST_GAP = 3100;
+const SPEEDUP_EVERY = 6;
 const MAX_VALUATION_AGE = 2 * 60 * 60_000;
 const STORAGE_REQUESTS_PER_LOOSE_REQUEST = 3;
 const DAY = 86_400_000;
@@ -24,6 +26,10 @@ function euroCents(raw) {
 
 function prepareInventory(snapshot) {
   const storageNames = new Set();
+  const counts = new Map();
+  function count(name) {
+    counts.set(name, (counts.get(name) || 0) + 1);
+  }
   const units = snapshot.units.map((unit) => {
     const quantities = new Map();
     let valid = unit.loaded && unit.items.length === unit.count;
@@ -33,12 +39,14 @@ function prepareInventory(snapshot) {
         continue;
       }
       storageNames.add(marketName);
+      count(marketName);
       quantities.set(marketName, (quantities.get(marketName) || 0) + 1);
     }
     return { id: unit.id, quantities, valid };
   });
-  const names = new Set(storageNames);
-  for (const item of snapshot.items) if (item.marketName) names.add(item.marketName);
+  for (const item of snapshot.items) if (item.marketName) count(item.marketName);
+  // An early quote for a stack can price hundreds of items at once.
+  const names = new Set([...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a)));
   const minimumCycle = names.size * REQUEST_GAP;
   const valuationAge = minimumCycle > TTL ? Math.min(MAX_VALUATION_AGE, minimumCycle * 1.5) : TTL;
   return { account: snapshot.account.id, units, names, storageNames, valuationAge };
@@ -66,6 +74,9 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
       id INTEGER PRIMARY KEY CHECK(id=1), next INTEGER, blocked INTEGER, errors INTEGER
     );
     INSERT OR IGNORE INTO limits VALUES(1,0,0,0);
+    CREATE TABLE IF NOT EXISTS unlisted (
+      name TEXT PRIMARY KEY, retry INTEGER NOT NULL
+    ) WITHOUT ROWID;
   `);
   const queries = {
     addName: db.prepare('INSERT INTO tracked VALUES (?,?)'),
@@ -78,17 +89,30 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     last: db.prepare('SELECT at,cents FROM balances WHERE account=? AND unit=? ORDER BY at DESC LIMIT 1'),
     chart: db.prepare('SELECT unit,at,cents FROM balances WHERE account=? AND at>=? ORDER BY at'),
     limits: db.prepare('UPDATE limits SET next=?,blocked=?,errors=? WHERE id=1'),
+    miss: db.prepare('INSERT OR REPLACE INTO unlisted VALUES (?,?)'),
+    listed: db.prepare('DELETE FROM unlisted WHERE name=?'),
   };
   const limits = db.prepare('SELECT * FROM limits WHERE id=1').get();
-  const defer = new Map();
+  db.prepare('DELETE FROM unlisted WHERE retry<=?').run(Date.now());
+  const defer = new Map(
+    db
+      .prepare('SELECT * FROM unlisted')
+      .all()
+      .map((row) => [row.name, row.retry])
+  );
   const quotes = new Map();
   const forced = new Set();
   const last = new Map();
   const queue = new Set();
   const checked = new Set();
+  const visible = new Set();
+  let visibleStreak = 0;
   let batchUntil = 0;
   let current;
   let storageRequests = 0;
+  let gap = REQUEST_GAP;
+  let successes = 0;
+  let slowUntil = limits.blocked ? limits.blocked + TTL : 0;
   let active,
     timer,
     pending,
@@ -137,12 +161,21 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
       consider(unit.id, cents);
     }
     if (complete && Number.isSafeInteger(total)) consider('total', total);
-    if (!changes.length) return false;
+    if (!changes.length) return [];
     transaction(() => {
       for (const [id, cents] of changes) queries.balance.run(account, id, now, cents);
     });
     for (const [id, cents] of changes) last.set(id, { at: now, cents });
-    return true;
+    return changes.map(([unit, cents]) => ({ unit, at: now, value: cents / 100 }));
+  }
+
+  function publish(now, name) {
+    const balances = record(now);
+    schedule();
+    if (!name && !balances.length) return;
+    const q = queue.has(name) && quotes.get(name);
+    const quote = q ? { value: q.cents / 100, at: q.at, unavailable: defer.has(name) } : undefined;
+    emit({ account: active.account, name, quote, balances, at: now });
   }
 
   function setLimits(next, blocked, errors) {
@@ -156,6 +189,9 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     const backoff = Math.min(1_800_000, base * 2 ** limits.errors);
     const retryAt = /^\d+$/.test(retry) ? now + Number(retry) * 1000 : Date.parse(retry);
     setLimits(limits.next, Math.max(now + backoff, retryAt || 0), Math.min(10, limits.errors + 1));
+    successes = 0;
+    gap = REQUEST_GAP;
+    slowUntil = limits.blocked + TTL;
   }
 
   function dueAt(name) {
@@ -200,6 +236,7 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
       waiting,
       unavailable,
       done: waiting.length ? checked.size : 0,
+      remainingMs: Math.max(0, limits.next - now) + Math.max(0, waiting.length - 1) * gap,
       current: queue.has(current) ? current : undefined,
       retryAt: limits.blocked > now ? limits.blocked : undefined,
     };
@@ -212,6 +249,7 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     const timeout = setTimeout(() => ctrl.abort(), 12_000);
     pending = ctrl;
     current = name;
+    visibleStreak = visible.has(name) ? (visibleStreak + 1) % 4 : 0;
     if (!batchUntil) beginBatch(Date.now());
     checked.delete(name);
     // Rotate even when a request fails so one bad response cannot hold up the queue.
@@ -221,7 +259,7 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
       ? Math.min(STORAGE_REQUESTS_PER_LOOSE_REQUEST, storageRequests + 1)
       : 0;
     try {
-      setLimits(Date.now() + REQUEST_GAP, limits.blocked, limits.errors);
+      setLimits(Date.now() + gap, limits.blocked, limits.errors);
       onProgress();
       const response = await fetch(url.href, { signal: ctrl.signal, credentials: 'omit', cache: 'no-store' });
       if (pending !== ctrl) return;
@@ -236,11 +274,16 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
       if (cents) {
         queries.quote.run(name, at, cents);
         quotes.set(name, { at, cents });
-        defer.delete(name);
+        if (defer.delete(name)) queries.listed.run(name);
       } else {
         defer.set(name, at + TTL);
+        queries.miss.run(name, at + TTL);
       }
       setLimits(limits.next, 0, 0);
+      if (response.ok && at >= slowUntil && ++successes >= SPEEDUP_EVERY) {
+        successes = 0;
+        gap = Math.max(FAST_GAP, gap - 300);
+      }
       forced.delete(name);
       if (queue.has(name)) checked.add(name);
     } catch {
@@ -250,9 +293,7 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
       if (pending === ctrl) {
         pending = null;
         current = undefined;
-        record(Date.now());
-        schedule();
-        emit();
+        publish(Date.now(), name);
       }
     }
   }
@@ -261,16 +302,27 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     const allowedAt = Math.max(limits.next, limits.blocked);
     if (allowedAt > now) return { at: allowedAt };
     const preferStorage = storageRequests < STORAGE_REQUESTS_PER_LOOSE_REQUEST;
-    let fallback,
+    let best,
+      rank = Infinity,
       due = Infinity;
     for (const name of queue) {
       const at = dueAt(name);
       due = Math.min(due, at);
       if (at > now) continue;
-      if (active.storageNames.has(name) === preferStorage) return { name, at };
-      fallback ??= name;
+      // Prioritize the open page without starving background inventory. Every
+      // fourth turn follows normal rotation. Never request an item before dueAt.
+      const score =
+        (checked.has(name) ? 8 : 0) +
+        (visibleStreak < 3 && visible.size && !visible.has(name) ? 4 : 0) +
+        (quotes.has(name) || defer.has(name) ? 2 : 0) +
+        Number(active.storageNames.has(name) !== preferStorage);
+      if (score < rank) {
+        best = name;
+        rank = score;
+        if (!rank) break;
+      }
     }
-    return { name: fallback, at: due };
+    return { name: best, at: due };
   }
 
   function schedule() {
@@ -299,11 +351,7 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
       const now = Date.now();
       const { name } = nextRequest(now);
       if (name) void request(name);
-      else {
-        const changed = record(now);
-        schedule();
-        if (changed) emit();
-      }
+      else publish(now);
     }, delay);
     timer.unref?.();
   }
@@ -334,7 +382,7 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     active = next;
     const changed = record(Date.now());
     schedule();
-    if (changed) emit();
+    if (changed.length) emit();
   }
 
   function pause() {
@@ -350,6 +398,8 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     forced.clear();
     quotes.clear();
     queue.clear();
+    visible.clear();
+    visibleStreak = 0;
     storageRequests = 0;
     onProgress();
   }
@@ -373,8 +423,17 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     return result;
   }
 
+  function prioritize(names) {
+    visible.clear();
+    if (!active || !Array.isArray(names) || names.length > 25) return;
+    for (const name of names) if (queue.has(name)) visible.add(name);
+  }
+
   function refresh() {
-    if (!active) return;
+    // Refreshing inventory during a scan must not requeue already checked names.
+    if (!active || pending || batchUntil) return;
+    const now = Date.now();
+    for (const name of queue) if (dueAt(name) <= now) return;
     checked.clear();
     for (const name of active.names) forced.add(name);
     schedule();
@@ -387,7 +446,7 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     db.close();
     closed = true;
   }
-  return { update, pause, get, progress, refresh, close };
+  return { update, pause, get, progress, prioritize, refresh, close };
 }
 
 module.exports = { createHistory };

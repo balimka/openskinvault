@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   ArrowRight,
   ArrowUpDown,
@@ -272,11 +272,37 @@ export function InventoryList({
   const [page, setPage] = useState(0);
   const waiting = new Set(sync?.waiting);
   const unavailable = new Set(sync?.unavailable);
-  const results = group(items)
-    .filter((g) => match(key(g[0]), query) || g.some((i) => match(i.id, query)))
-    .sort((a, b) => (prices[key(b[0])]?.value || 0) * b.length - (prices[key(a[0])]?.value || 0) * a.length);
+  const groups = useMemo(() => group(items), [items]);
+  const results = useMemo(
+    () =>
+      groups
+        .filter((g) => match(key(g[0]), query) || g.some((i) => match(i.id, query)))
+        .sort(
+          (a, b) => (prices[key(b[0])]?.value || 0) * b.length - (prices[key(a[0])]?.value || 0) * a.length
+        ),
+    [groups, query, prices]
+  );
   const pages = Math.max(1, Math.ceil(results.length / 25));
   const current = Math.min(pages - 1, page);
+  const visible = results.slice(current * 25, current * 25 + 25);
+  const names =
+    sync?.waiting.length &&
+    JSON.stringify(
+      visible
+        .map((g) => g[0].marketName)
+        .filter(Boolean)
+        .sort()
+    );
+  useEffect(() => {
+    const api = window.vault;
+    if (!api || !names) return;
+    const send = (list: string[]) => void api.prioritize(list).catch(() => {});
+    const timer = setTimeout(() => send(JSON.parse(names)), 120);
+    return () => {
+      clearTimeout(timer);
+      send([]);
+    };
+  }, [names]);
   return (
     <section className="panel list">
       <div className="section-title">
@@ -301,7 +327,7 @@ export function InventoryList({
         <span>Market value</span>
         <span>Transfer</span>
       </div>
-      {results.slice(current * 25, current * 25 + 25).map((g, index) => {
+      {visible.map((g, index) => {
         const item = g.find((i) => query && match(i.id, query)) || g[0];
         const q = item.marketName ? prices[item.marketName] : undefined;
         const loading = !!item.marketName && waiting.has(item.marketName);

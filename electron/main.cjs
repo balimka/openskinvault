@@ -80,9 +80,12 @@ function createRuntime({ dir, fetch, session, startup, notify, notifyPrices, cre
       // Starting a request doesn't change the SQLite history or inventory.
       if (!closed) notifyPrices?.(history.progress(state.account?.id));
     },
-    emit: () => {
+    emit: (patch) => {
       dirty = true;
-      if (!closed) notify();
+      if (closed) return;
+      if (patch && notifyPrices) {
+        notifyPrices(history.progress(state.account?.id), patch);
+      } else notify();
     },
   });
 
@@ -171,6 +174,7 @@ function createRuntime({ dir, fetch, session, startup, notify, notifyPrices, cre
   return {
     read,
     isMoving: () => moving,
+    prioritize: (names) => history.prioritize(names),
     refresh,
     move,
     async login(remember) {
@@ -276,6 +280,7 @@ function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
       ) {
         throw Error('Invalid window.');
       }
+      if (!runtime && channel === 'prioritize') return;
       if (!runtime && channel !== 'state' && !channel.startsWith('updates:'))
         throw Error('Desktop services are unavailable.');
       return handler(...args);
@@ -393,6 +398,7 @@ function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
       api('login', (remember) => runtime.login(remember));
       api('logout', () => runtime.logout());
       api('refresh', () => runtime.refresh());
+      api('prioritize', (names) => runtime.prioritize(names));
       api('move', (unit, item, direction) => {
         if (updates.read().status === 'installing') throw Error('Restarting to install an update.');
         return runtime.move(unit, item, direction);
@@ -406,8 +412,8 @@ function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
             dir,
             fetch: (url, options) => net.fetch(url, options),
             notify,
-            notifyPrices: (sync) => {
-              if (!quitting && !win.isDestroyed()) contents.send('vault:prices', sync);
+            notifyPrices: (sync, patch) => {
+              if (!quitting && !win.isDestroyed()) contents.send('vault:prices', sync, patch);
             },
             session: localSession(dir, safeStorage),
             startup: linux

@@ -6,7 +6,7 @@ contextBridge.exposeInMainWorld('vault', {
   platform: process.platform,
   getState: () => ipcRenderer.invoke('vault:state'),
   onPrices(callback) {
-    const handler = (_event, progress) => callback(progress);
+    const handler = (_event, progress, patch) => callback(progress, patch);
     ipcRenderer.on('vault:prices', handler);
     return () => ipcRenderer.off('vault:prices', handler);
   },
@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('vault', {
   login: (remember) => ipcRenderer.invoke('vault:login', remember),
   logout: () => ipcRenderer.invoke('vault:logout'),
   refresh: () => ipcRenderer.invoke('vault:refresh'),
+  prioritize: (names) => ipcRenderer.invoke('vault:prioritize', names),
   move: (unit, item, direction) => ipcRenderer.invoke('vault:move', unit, item, direction),
   setStartup: (enabled) => ipcRenderer.invoke('vault:startup', enabled),
 });
