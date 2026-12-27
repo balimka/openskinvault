@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('vault', {
   logout: () => ipcRenderer.invoke('vault:logout'),
   refresh: () => ipcRenderer.invoke('vault:refresh'),
   prioritize: (names) => ipcRenderer.invoke('vault:prioritize', names),
+  loadMarkets: () => ipcRenderer.invoke('vault:markets'),
   move: (unit, item, direction) => ipcRenderer.invoke('vault:move', unit, item, direction),
   setStartup: (enabled) => ipcRenderer.invoke('vault:startup', enabled),
 });

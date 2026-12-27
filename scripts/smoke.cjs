@@ -151,6 +151,30 @@ app.on('browser-window-created', (_, win) => {
     await check('€0.56');
     win.setContentSize(1320, 900);
     await capture('bulk-prices');
+    const markets = {
+      csfloat: { ...mixed.estimates, prices: { [names[3]]: 0.41, [names[4]]: 1.65 } },
+      buff163: { ...mixed.estimates, prices: { [names[4]]: 1.74 } },
+    };
+    web.send('vault:changed', { ...mixed, markets });
+    await sleep(220);
+    await click('nav button:nth-child(5)');
+    const totals = () => js("Array.from(document.querySelectorAll('.market-totals b'), el => el.innerText)");
+    assert.deepEqual(await totals(), ['≈ €3.00', '€2.06', '€1.74']);
+    await check('1 / 2 priced');
+    await capture('market-comparison');
+    await click('.market-tools input');
+    assert.deepEqual(await totals(), ['≈ €2.44', '€1.65', '€1.74']);
+    await click('.market-list button');
+    assert.equal(await js("document.querySelectorAll('.market-list tbody tr').length"), 1);
+    await check('Fracture Case');
+    win.setContentSize(1024, 700);
+    await capture('market-compact');
+    web.send('vault:changed', { ...mixed, markets: { ...markets, buff163: null } });
+    await sleep(220);
+    await check('Unavailable');
+    assert.equal(await js("document.querySelector('.market-tools input').disabled"), true);
+    await click('nav button:first-child');
+    await click('.unit-row');
     const confirmedAt = Date.now();
     web.send('vault:prices', undefined, {
       account: account.id, name: names[4], quote: { value: 2.45, at: confirmedAt }, at: confirmedAt, balances: [],
@@ -182,9 +206,10 @@ app.on('browser-window-created', (_, win) => {
     win.setContentSize(1320, 900);
     await capture('price-progress');
     const retryAt = Date.now() + 90000;
-    web.send('vault:changed', { ...pricing, retryAt, priceSync: { ...priceSync, retryAt } });
+    web.send('vault:changed', { ...pricing, retryAt, priceSync: { ...priceSync, retryAt, pauseReason: 'HTTP 429' } });
     await sleep(200);
     await check('Prices paused');
+    await check('HTTP 429');
     assert.equal(await js("document.querySelectorAll('.price-cell .spin').length"), 0);
     web.send('vault:prices', { waiting: [names[4]], done: 4, unavailable: [], current: names[4] });
     await sleep(200);

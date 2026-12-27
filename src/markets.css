@@ -1,0 +1,139 @@
+.market-tools,
+.market-totals,
+.market-list button,
+.market-loading,
+.market-tools label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.market-tools {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.market-tools label {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+  gap: 6px;
+}
+.market-tools input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--ink);
+}
+.market-list input,
+.market-tools select {
+  background: white;
+  border: 1px solid #dfe5e9;
+  border-radius: 12px;
+  padding: 10px 14px;
+  max-width: 45%;
+  font-weight: 550;
+}
+.market-tools select {
+  min-width: 175px;
+}
+.market-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gap);
+  align-items: stretch;
+}
+.market-info,
+.market-totals .panel {
+  padding: 20px;
+}
+.market-totals .panel:first-child {
+  background: var(--ink);
+  color: white;
+}
+.market-totals .panel:first-child small {
+  color: #c1d5e4;
+}
+.market-totals .panel:first-child strong {
+  color: var(--lime);
+}
+.market-totals .panel div {
+  margin: 10px 0;
+  min-height: 54px;
+}
+.market-totals b {
+  font-size: clamp(20px, 2vw, 30px);
+  letter-spacing: -0.7px;
+}
+.markets small {
+  display: block;
+  color: #567084;
+  font-weight: 500;
+  margin-top: 3px;
+}
+.market-info p,
+.market-help {
+  font-size: 13px;
+  color: #496175;
+  line-height: 1.55;
+  margin: 16px 3px;
+}
+.market-info p {
+  margin-bottom: 0;
+}
+.market-list table {
+  border-collapse: collapse;
+  width: 100%;
+  table-layout: fixed;
+}
+.market-list th,
+.market-list td {
+  text-align: right;
+  border-top: 1px solid var(--rule);
+  padding: 13px 20px;
+  overflow-wrap: anywhere;
+}
+.market-list th:first-child {
+  text-align: left;
+  width: 36%;
+}
+.market-list thead th {
+  font-size: 12px;
+  font-weight: 600;
+  background: #f8fafb;
+  color: #526b80;
+}
+.market-list button {
+  font-weight: 700;
+  text-align: left;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.market-list button:hover {
+  text-decoration: underline;
+}
+.market-list tbody tr:hover {
+  background: #f9fbfc;
+}
+.market-list .market-loading {
+  justify-content: end;
+}
+@media (max-width: 1150px) {
+  .market-totals .panel,
+  .market-list th,
+  .market-list td {
+    padding: 13px;
+  }
+  .market-list th:first-child {
+    width: 31%;
+  }
+}
+@media (max-height: 760px) {
+  aside nav button {
+    height: 39px;
+  }
+  aside nav {
+    gap: 4px;
+  }
+  aside .nav-label {
+    margin-block: 20px 10px;
+  }
+}

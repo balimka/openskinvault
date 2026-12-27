@@ -1,7 +1,10 @@
 export type Item = { id: string; name: string; marketName?: string; image?: string; category?: string };
 export type Unit = { id: string; name: string; count: number; loaded: boolean; items: Item[] };
 export type Quote = { value: number; at: number; unavailable?: boolean; estimated?: boolean };
+export type Catalog = { prices: Record<string, number>; at: number; expires: number };
 export type PriceSync = {
+  gapMs?: number;
+  pauseReason?: string;
   waiting: string[];
   unavailable: string[];
   done: number;
@@ -24,7 +27,8 @@ export type State = {
   units: Unit[];
   items: Item[];
   prices: Record<string, Quote>;
-  estimates?: { prices: Record<string, number>; at: number; expires: number };
+  estimates?: Catalog;
+  markets?: Partial<Record<'csfloat' | 'buff163', Catalog | null>>;
   priceSync?: PriceSync;
   history: Record<string, Quote[]>;
   retryAt?: number;
@@ -66,6 +70,7 @@ export interface Vault {
   logout(): Promise<void>;
   refresh(): Promise<void>;
   prioritize(names: string[]): Promise<void>;
+  loadMarkets(): Promise<void>;
   move(unit: string, item: string, direction: Direction): Promise<void>;
   setStartup(enabled: boolean): Promise<void>;
 }
@@ -166,6 +171,7 @@ export function summarize(s: State, now: number) {
     total,
     quantity: rows.reduce((n, u) => n + u.count, 0),
     displayPrices,
+    usablePrices: prices,
     estimateCount,
     totalEstimated: rows.some((r) => r.estimated),
     inventoryEstimated: includesEstimate(s.items),

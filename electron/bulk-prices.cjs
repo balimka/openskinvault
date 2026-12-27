@@ -28,9 +28,10 @@ async function download(fetch, file, signal, limit) {
   return { data: JSON.parse(Buffer.concat(chunks).toString('utf8')), at };
 }
 
-async function fetchSnapshot(fetch, signal) {
+async function fetchSnapshot(fetch, signal, market = 'steam') {
+  if (!['steam', 'csfloat', 'buff163'].includes(market)) throw Error('Unsupported market');
   const [steam, rates] = await Promise.all([
-    download(fetch, 'steam.json', signal, 16 * 1024 * 1024),
+    download(fetch, market + '.json', signal, 16 * 1024 * 1024),
     download(fetch, 'exchange_rates.json', signal, 65536),
   ]);
   const rate = rates.data.EUR;
@@ -38,12 +39,12 @@ async function fetchSnapshot(fetch, signal) {
     throw Error('Invalid conversion rate');
   const cents = Object.create(null);
   for (const [name, row] of Object.entries(steam.data)) {
-    const usd = row?.last_24h;
+    const usd = market === 'steam' ? row?.last_24h : row?.starting_at?.price;
     if (!name || name.length > 512 || !Number.isFinite(usd)) continue;
     const value = Math.round(usd * rate * 100);
     if (validCents(value)) cents[name] = value;
   }
-  if (!Object.keys(cents).length) throw Error('No 24-hour sales');
+  if (!Object.keys(cents).length) throw Error('No prices in catalog');
   return { cents, at: steam.at, expires: Math.min(steam.at, rates.at) + MAX_AGE, fetched: Date.now() };
 }
 
@@ -64,8 +65,9 @@ function usable(snapshot) {
 
 // The on-disk snapshot is public market data only. Project inventory names onto
 // it locally. Neither these quotes nor their timestamps enter the Steam ledger.
-function createBulkPrices({ dir, fetch, emit }) {
-  const cache = path.join(dir, 'bulk-steam-eur-v1.json');
+function createBulkPrices({ dir, fetch, emit, market = 'steam' }) {
+  if (!['steam', 'csfloat', 'buff163'].includes(market)) throw Error('Unsupported market');
+  const cache = path.join(dir, 'bulk-' + market + '-eur-v1.json');
   let snapshot, active, controller, timer, pending;
   let retryAt = 0;
   function show() {
@@ -96,7 +98,11 @@ function createBulkPrices({ dir, fetch, emit }) {
     }
     if (ctrl.signal.aborted || (usable(snapshot) && Date.now() < snapshot.fetched + HOUR)) return;
     try {
-      const feed = await fetchSnapshot(fetch, AbortSignal.any([ctrl.signal, AbortSignal.timeout(15000)]));
+      const feed = await fetchSnapshot(
+        fetch,
+        AbortSignal.any([ctrl.signal, AbortSignal.timeout(15000)]),
+        market
+      );
       if (ctrl.signal.aborted) return;
       snapshot = feed;
       show();
@@ -138,7 +144,7 @@ function createBulkPrices({ dir, fetch, emit }) {
   }
   function update(inventory) {
     active = inventory;
-    if (snapshot) show();
+    if (snapshot || retryAt > Date.now()) show();
     return refresh();
   }
   function pause() {

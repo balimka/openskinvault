@@ -89,9 +89,33 @@ function createRuntime({
     emit(estimates) {
       if (closed || !state.account || state.status !== 'connected') return;
       state.estimates = estimates;
+      history.setEstimates?.(estimates);
       notify();
     },
   });
+  const comparisons = [];
+  function loadMarkets() {
+    if (closed || !createBulkPrices || !state.account || state.status !== 'connected' || comparisons.length)
+      return;
+    for (const market of ['csfloat', 'buff163']) {
+      const service = createBulkPrices({
+        dir,
+        fetch,
+        market,
+        emit(snapshot) {
+          if (closed || !state.account || state.status !== 'connected') return;
+          state.markets = { ...state.markets, [market]: snapshot ?? null };
+          notify();
+        },
+      });
+      comparisons.push(service);
+      void service.update({ items: state.items, units: state.units });
+    }
+  }
+  function pauseFeeds() {
+    bulk?.pause();
+    for (const service of comparisons) service.pause();
+  }
   const history = createHistory({
     dir,
     fetch,
@@ -118,7 +142,7 @@ function createRuntime({
   function updateTimer() {
     clearInterval(refreshTimer);
     if (state.status !== 'connected') {
-      bulk?.pause();
+      pauseFeeds();
       history.pause();
       return;
     }
@@ -140,20 +164,26 @@ function createRuntime({
       if (state.status === 'offline' || state.status === 'error') {
         delete state.account;
         delete state.estimates;
+        delete state.markets;
         state.units = [];
         state.items = [];
         dirty = true;
       }
       updateTimer();
+      if (!state.account) comparisons.length = 0;
     } else if (message.type === 'qr') {
       state.qr = message.url;
     } else if (message.type === 'inventory' && state.status === 'connected') {
       const { account, items, units } = message;
-      if (state.account?.id !== account.id) delete state.estimates;
+      if (state.account?.id !== account.id) {
+        delete state.estimates;
+        delete state.markets;
+      }
       Object.assign(state, { account, items, units });
       dirty = true;
-      history.update({ account, items, units });
+      history.update({ account, items, units }, !!bulk);
       void bulk?.update({ items, units });
+      for (const service of comparisons) void service.update({ items, units });
     }
     notify();
   }
@@ -196,6 +226,7 @@ function createRuntime({
   }
   return {
     read,
+    loadMarkets,
     isMoving: () => moving,
     prioritize: (names) => history.prioritize(names),
     refresh,
@@ -221,7 +252,7 @@ function createRuntime({
     close() {
       closed = true;
       clearInterval(refreshTimer);
-      bulk?.pause();
+      pauseFeeds();
       try {
         steam.close();
       } finally {
@@ -304,7 +335,7 @@ function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
       ) {
         throw Error('Invalid window.');
       }
-      if (!runtime && channel === 'prioritize') return;
+      if (!runtime && (channel === 'prioritize' || channel === 'markets')) return;
       if (!runtime && channel !== 'state' && !channel.startsWith('updates:'))
         throw Error('Desktop services are unavailable.');
       return handler(...args);
@@ -423,6 +454,7 @@ function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
       api('logout', () => runtime.logout());
       api('refresh', () => runtime.refresh());
       api('prioritize', (names) => runtime.prioritize(names));
+      api('markets', () => runtime.loadMarkets());
       api('move', (unit, item, direction) => {
         if (updates.read().status === 'installing') throw Error('Restarting to install an update.');
         return runtime.move(unit, item, direction);

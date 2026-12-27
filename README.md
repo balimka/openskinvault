@@ -79,6 +79,7 @@ If a transfer times out, refresh and check both inventories before trying again.
 - **≈** marks an estimate. OpenVault uses [CSGO Trader](https://csgotrader.app/faq/) sales data for the past 24 hours, converted from USD to EUR. A single estimated item marks the entire unit and its combined total as estimated.
 - **Confirmed prices** use the lowest listing on the Steam Community Market in EUR, before fees. Steam checks run in the background and replace estimates item by item. History and changes over 24 hours, 7 days and 30 days use only confirmed prices.
 - **A dash** means the app lacks enough data. A missing quote or an incomplete unit can prevent a total from being recorded. Empty units can have a real zero value.
+- **Markets** lets you compare Steam, [CSFloat](https://prices.csgotrader.app/latest/csfloat.json) and [BUFF163](https://prices.csgotrader.app/latest/buff163.json) for all storage units, one unit or loose items. Opening Markets downloads public lowest-listing snapshots via CSGO Trader. No market sign-in or API key is needed. The data is matched locally and converted from USD to EUR. Coverage varies, so use **Only items priced on all three markets** for comparable totals. Alternative listings never enter Steam history.
 - **Changes** include both price movements and changes in item quantities. History starts with your first complete valuation. A 7-day comparison needs a recorded value from about a week ago.
 
 <details>
@@ -86,13 +87,19 @@ If a transfer times out, refresh and check both inventories before trying again.
 
 OpenVault checks the public [sales catalog](https://prices.csgotrader.app/latest/steam.json) and [exchange rates](https://prices.csgotrader.app/latest/exchange_rates.json) once an hour while connected. The timestamp next to an estimate is the catalog modification time. If either file is more than 36 hours old, estimates expire. Steam checks continue independently, even if the catalog is unavailable.
 
-OpenVault starts with four seconds between Steam requests and gradually shortens the gap to 3.1 seconds after successful responses. A service error or rate limit pauses requests and restores the slower pace. The sidebar estimates the remaining time at the current pace. A manual refresh during a scan keeps the progress already made.
+Steam checks start eight seconds apart. After 20 quick, valid responses the interval can gradually fall to six seconds. Slow responses and failures increase it. HTTP 429 or 403 doubles the current interval up to two minutes and pauses the queue. OpenVault respects longer Retry-After headers, saves the interval and cooldown across restarts, and shows the reason for new pauses when available. These are local settings. Valve may still limit requests.
 
-The open inventory page gets priority for up to three consecutive requests. Other work continues in the background. Missing quotes and large stacks get early turns, and a missing listing is remembered for 15 minutes across restarts.
+The queue uses the value of all copies of an item across storage and inventory. High-priced items and large stacks get earlier checks, with priority for visible items for up to three consecutive turns. The last confirmed Steam unit price sets the minimum time between checks.
 
-The progress bar above **Settings** counts distinct prices checked in the current batch. A gray spinner marks a queued price, and a lime spinner marks the current request. The last known price stays visible while it refreshes. If Steam limits requests, the sidebar shows when OpenVault will retry.
+| Price per item | Next check |
+| --- | --- |
+| Below €1 | 24 hours |
+| €1 to below €10 | 12 hours |
+| €10 or more | 6 hours |
 
-Quotes become eligible for refresh after 15 minutes. Large inventories can take longer. For more than 225 distinct market names, the valuation window expands to 1.5 times the initial four-second request cycle, capped at two hours. OpenVault records complete valuations when they change and samples unchanged values about every 15 minutes while quotes are usable.
+**Refresh** reloads holdings and respects these intervals. Missing listings use the estimated price tier or a daily retry when the price is unknown. The progress bar above Settings counts distinct names in the current batch. A gray spinner marks a queued price, and a lime spinner marks the current request. The last known price stays visible while it refreshes. An estimate can replace an expired quote.
+
+History accepts confirmed prices less than 24 hours old. OpenVault records complete valuations when they change and samples unchanged values about every 15 minutes while quotes are usable.
 
 </details>
 

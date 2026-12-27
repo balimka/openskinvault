@@ -84,6 +84,23 @@ test('two fixed requests serve changing inventories, with a reusable public-only
   assert.equal(requests, 0);
 });
 
+test('comparison markets only accept starting listings and never substitute buy orders or sales', async () => {
+  const rows = {
+    Case: { starting_at: { price: 1.28 }, highest_order: { price: 1 } },
+    Missing: { price: 9, last_24h: 10, highest_order: { price: 2 } },
+    Empty: { starting_at: { price: null } },
+  };
+  for (const market of ['csfloat', 'buff163']) {
+    const result = await fetchSnapshot(
+      (url) => response(url.endsWith('/' + market + '.json') ? rows : rates),
+      undefined,
+      market
+    );
+    assert.deepEqual({ ...result.cents }, { Case: 120 });
+  }
+  await assert.rejects(fetchSnapshot(feed, undefined, 'bad'), /Unsupported market/);
+});
+
 test('rejects stale or undated inputs, invalid exchange rates and empty sales', async () => {
   for (const [market, fx] of [
     [() => response(prices, Date.now() - 37 * HOUR), () => response(rates)],

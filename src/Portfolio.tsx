@@ -351,7 +351,7 @@ export function InventoryList({
             ? 'No Steam listing'
             : 'No price available'
           : '';
-        const stamp = q && (q.unavailable || Date.now() - q.at >= 900000 ? 'Last known' : 'Updated');
+        const stamp = q && (q.unavailable || Date.now() - q.at >= DAY ? 'Last known' : 'Updated');
         return (
           <div className="item-grid item-row" key={key(item)}>
             <span className="unit-title">

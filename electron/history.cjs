@@ -3,10 +3,10 @@
 const { mkdirSync } = require('node:fs');
 const { join } = require('node:path');
 const TTL = 15 * 60_000;
-const REQUEST_GAP = 4000;
-const FAST_GAP = 3100;
-const SPEEDUP_EVERY = 6;
-const MAX_VALUATION_AGE = 2 * 60 * 60_000;
+const REQUEST_GAP = 8000;
+const FAST_GAP = 6000;
+const MAX_GAP = 120000;
+const SPEEDUP_EVERY = 20;
 const STORAGE_REQUESTS_PER_LOOSE_REQUEST = 3;
 const DAY = 86_400_000;
 
@@ -50,9 +50,11 @@ function prepareInventory(snapshot) {
   for (const item of snapshot.items) if (item.marketName) count(item.marketName);
   // An early quote for a stack can price hundreds of items at once.
   const names = new Set([...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a)));
-  const minimumCycle = names.size * REQUEST_GAP;
-  const valuationAge = minimumCycle > TTL ? Math.min(MAX_VALUATION_AGE, minimumCycle * 1.5) : TTL;
-  return { account: snapshot.account.id, units, names, storageNames, valuationAge };
+  return { account: snapshot.account.id, units, names, storageNames, counts };
+}
+
+function quoteLifetime(cents) {
+  return cents >= 1000 ? DAY / 4 : cents >= 100 ? DAY / 2 : DAY;
 }
 
 function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
@@ -77,6 +79,9 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
       id INTEGER PRIMARY KEY CHECK(id=1), next INTEGER, blocked INTEGER, errors INTEGER
     );
     INSERT OR IGNORE INTO limits VALUES(1,0,0,0);
+    CREATE TABLE IF NOT EXISTS steam_pacing (
+      id INTEGER PRIMARY KEY CHECK(id=1), gap INTEGER NOT NULL, reason TEXT
+    );
     CREATE TABLE IF NOT EXISTS unlisted (
       name TEXT PRIMARY KEY, retry INTEGER NOT NULL
     ) WITHOUT ROWID;
@@ -92,6 +97,7 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     last: db.prepare('SELECT at,cents FROM balances WHERE account=? AND unit=? ORDER BY at DESC LIMIT 1'),
     chart: db.prepare('SELECT unit,at,cents FROM balances WHERE account=? AND at>=? ORDER BY at'),
     limits: db.prepare('UPDATE limits SET next=?,blocked=?,errors=? WHERE id=1'),
+    pace: db.prepare('INSERT OR REPLACE INTO steam_pacing VALUES (1,?,?)'),
     miss: db.prepare('INSERT OR REPLACE INTO unlisted VALUES (?,?)'),
     listed: db.prepare('DELETE FROM unlisted WHERE name=?'),
   };
@@ -104,7 +110,9 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
       .map((row) => [row.name, row.retry])
   );
   const quotes = new Map();
-  const forced = new Set();
+  const failed = new Set();
+  let hints;
+  let waitForHints = 0;
   const last = new Map();
   const queue = new Set();
   const checked = new Set();
@@ -113,7 +121,9 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
   let batchUntil = 0;
   let current;
   let storageRequests = 0;
-  let gap = REQUEST_GAP;
+  const saved = db.prepare('SELECT * FROM steam_pacing WHERE id=1').get();
+  let gap = saved?.gap ?? (limits.errors ? 2 * REQUEST_GAP : REQUEST_GAP);
+  let reason = saved?.reason;
   let successes = 0;
   let slowUntil = limits.blocked ? limits.blocked + TTL : 0;
   let active,
@@ -133,7 +143,7 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
   }
 
   function record(now) {
-    const { account, units, valuationAge } = active;
+    const { account, units } = active;
     const changes = [];
     function consider(id, cents) {
       if (!last.has(id)) last.set(id, queries.last.get(account, id));
@@ -150,7 +160,7 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
       let cents = 0;
       for (const [name, qty] of unit.quantities) {
         const q = quotes.get(name);
-        if (!q || defer.has(name) || now < q.at || now - q.at >= valuationAge) {
+        if (!q || defer.has(name) || now < q.at || now - q.at >= DAY) {
           cents = null;
           break;
         }
@@ -186,21 +196,46 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     Object.assign(limits, { next, blocked, errors });
   }
 
+  function setPace(ms, why = null) {
+    const next = Math.min(MAX_GAP, Math.max(FAST_GAP, Math.round(ms)));
+    if (gap === next && reason === why) return;
+    gap = next;
+    reason = why;
+    queries.pace.run(gap, reason);
+  }
+
   function cooldown(status, retry) {
     const now = Date.now();
     const base = status === 429 || status === 403 ? 90_000 : 30_000;
     const backoff = Math.min(1_800_000, base * 2 ** limits.errors);
     const retryAt = /^\d+$/.test(retry) ? now + Number(retry) * 1000 : Date.parse(retry);
-    setLimits(limits.next, Math.max(now + backoff, retryAt || 0), Math.min(10, limits.errors + 1));
+    const until = Number.isFinite(retryAt) && retryAt <= 8640000000000000 ? retryAt : 0;
+    setLimits(limits.next, Math.max(now + backoff, until), Math.min(10, limits.errors + 1));
     successes = 0;
-    gap = REQUEST_GAP;
+    const limited = status === 429 || status === 403;
+    setPace(
+      limited ? gap * 2 : gap + 2000,
+      typeof status === 'number' ? 'HTTP ' + status : status || 'Network or response error'
+    );
     slowUntil = limits.blocked + TTL;
   }
 
   function dueAt(name) {
     const cached = quotes.get(name);
-    const expires = !cached || forced.has(name) ? 0 : cached.at + TTL;
+    const expires = cached ? cached.at + quoteLifetime(cached.cents) : 0;
     return Math.max(expires, defer.get(name) || 0);
+  }
+
+  function estimatedCents(name, now) {
+    const price = hints && now < hints.expires && hints.prices[name];
+    return Number.isFinite(price) && price > 0 ? Math.round(price * 100) : quotes.get(name)?.cents;
+  }
+
+  function setEstimates(estimates) {
+    if (!active) return;
+    hints = estimates;
+    waitForHints = 0;
+    schedule();
   }
 
   // Cached quotes usually expire a few seconds apart in the same order they were fetched.
@@ -213,7 +248,7 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
       if (at > now && !defer.has(name)) expirations.push(at);
     }
     for (const at of expirations.sort((a, b) => a - b)) {
-      if (at > batchUntil + REQUEST_GAP + 1000) break;
+      if (at > batchUntil + gap + 1000) break;
       batchUntil = at;
     }
   }
@@ -239,6 +274,8 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
       waiting,
       unavailable,
       done: waiting.length ? checked.size : 0,
+      gapMs: gap,
+      pauseReason: limits.blocked > now ? reason : undefined,
       remainingMs: Math.max(0, limits.next - now) + Math.max(0, waiting.length - 1) * gap,
       current: queue.has(current) ? current : undefined,
       retryAt: limits.blocked > now ? limits.blocked : undefined,
@@ -250,6 +287,7 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     url.search = new URLSearchParams({ appid: '730', currency: '3', country: 'DE', market_hash_name: name });
     const ctrl = new AbortController();
     const timeout = setTimeout(() => ctrl.abort(), 12_000);
+    const started = Date.now();
     pending = ctrl;
     current = name;
     visibleStreak = visible.has(name) ? (visibleStreak + 1) % 4 : 0;
@@ -262,11 +300,12 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
       ? Math.min(STORAGE_REQUESTS_PER_LOOSE_REQUEST, storageRequests + 1)
       : 0;
     try {
-      setLimits(Date.now() + gap, limits.blocked, limits.errors);
+      setLimits(started + gap, limits.blocked, limits.errors);
       onProgress();
       const response = await fetch(url.href, { signal: ctrl.signal, credentials: 'omit', cache: 'no-store' });
       if (pending !== ctrl) return;
       if (!response.ok && response.status !== 400 && response.status !== 404) {
+        failed.add(name);
         cooldown(response.status, response.headers?.get('Retry-After'));
         return;
       }
@@ -279,18 +318,25 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
         quotes.set(name, { at, cents });
         if (defer.delete(name)) queries.listed.run(name);
       } else {
-        defer.set(name, at + TTL);
-        queries.miss.run(name, at + TTL);
+        const retry = quoteLifetime(estimatedCents(name, at) ?? 0);
+        defer.set(name, at + retry);
+        queries.miss.run(name, at + retry);
       }
-      setLimits(limits.next, 0, 0);
-      if (response.ok && at >= slowUntil && ++successes >= SPEEDUP_EVERY) {
+      failed.delete(name);
+      if (at - started > gap / 2) {
+        setPace(gap + 2000);
         successes = 0;
-        gap = Math.max(FAST_GAP, gap - 300);
-      }
-      forced.delete(name);
+      } else if (cents && at >= slowUntil && ++successes >= SPEEDUP_EVERY) {
+        successes = 0;
+        setPace(gap - Math.max(500, gap * 0.1));
+      } else if (reason) setPace(gap);
+      setLimits(started + gap, 0, 0);
       if (queue.has(name)) checked.add(name);
     } catch {
-      if (pending === ctrl) cooldown();
+      if (pending === ctrl) {
+        failed.add(name);
+        cooldown(ctrl.signal.aborted ? 'Timeout' : undefined);
+      }
     } finally {
       clearTimeout(timeout);
       if (pending === ctrl) {
@@ -302,27 +348,29 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
   }
 
   function nextRequest(now) {
-    const allowedAt = Math.max(limits.next, limits.blocked);
+    const allowedAt = Math.max(limits.next, limits.blocked, waitForHints);
     if (allowedAt > now) return { at: allowedAt };
     const preferStorage = storageRequests < STORAGE_REQUESTS_PER_LOOSE_REQUEST;
     let best,
       rank = Infinity,
+      bestImpact = -1,
       due = Infinity;
     for (const name of queue) {
       const at = dueAt(name);
       due = Math.min(due, at);
       if (at > now) continue;
-      // Prioritize the open page without starving background inventory. Every
-      // fourth turn follows normal rotation. Never request an item before dueAt.
+      // Rank the whole holding across inventory and units. Keep the queue fair.
+      const cost = estimatedCents(name, now) ?? 10;
+      const impact = cost * active.counts.get(name);
       const score =
-        (checked.has(name) ? 8 : 0) +
-        (visibleStreak < 3 && visible.size && !visible.has(name) ? 4 : 0) +
-        (quotes.has(name) || defer.has(name) ? 2 : 0) +
-        Number(active.storageNames.has(name) !== preferStorage);
-      if (score < rank) {
+        (checked.has(name) ? 16 : 0) +
+        (failed.has(name) ? 8 : 0) +
+        (!preferStorage && active.storageNames.has(name) ? 4 : 0) +
+        (visibleStreak < 3 && visible.size && !visible.has(name) ? 2 : 0);
+      if (score < rank || (score === rank && impact > bestImpact)) {
         best = name;
         rank = score;
-        if (!rank) break;
+        bestImpact = impact;
       }
     }
     return { name: best, at: due };
@@ -359,10 +407,11 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     timer.unref?.();
   }
 
-  function update(snapshot) {
+  function update(snapshot, awaitEstimates = false) {
     if (closed) return;
     const next = prepareInventory(snapshot);
     if (active && active.account !== next.account) pause();
+    if (!active && awaitEstimates) waitForHints = Date.now() + 2000;
     if (
       !active ||
       next.names.size !== active.names.size ||
@@ -377,7 +426,7 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
       for (const name of queue) {
         if (next.names.has(name)) continue;
         queue.delete(name);
-        forced.delete(name);
+        failed.delete(name);
         checked.delete(name);
       }
       for (const name of next.names) queue.add(name);
@@ -398,7 +447,9 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     batchUntil = 0;
     stop?.abort();
     last.clear();
-    forced.clear();
+    failed.clear();
+    hints = undefined;
+    waitForHints = 0;
     quotes.clear();
     queue.clear();
     visible.clear();
@@ -422,7 +473,7 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     }
     const result = { prices, history };
     if (limits.blocked > Date.now()) result.retryAt = limits.blocked;
-    if (active?.account === accountId && active.valuationAge > TTL) result.valuationAge = active.valuationAge;
+    result.valuationAge = DAY;
     return result;
   }
 
@@ -433,12 +484,8 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
   }
 
   function refresh() {
-    // Refreshing inventory during a scan must not requeue already checked names.
-    if (!active || pending || batchUntil) return;
-    const now = Date.now();
-    for (const name of queue) if (dueAt(name) <= now) return;
-    checked.clear();
-    for (const name of active.names) forced.add(name);
+    // Manual inventory refresh never shortens a quote's lifetime.
+    if (!active || pending) return;
     schedule();
     onProgress();
   }
@@ -449,7 +496,7 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     db.close();
     closed = true;
   }
-  return { update, pause, get, progress, prioritize, refresh, close };
+  return { update, setEstimates, pause, get, progress, prioritize, refresh, close };
 }
 
 module.exports = { createHistory };

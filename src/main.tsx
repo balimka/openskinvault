@@ -23,6 +23,7 @@ import {
   PackageOpen,
   RefreshCw,
   Settings2,
+  Store,
   UserRound,
   X,
 } from 'lucide-react';
@@ -41,16 +42,18 @@ import {
   type Row,
 } from './model';
 import { Trend } from './Chart';
+import { Markets } from './Markets';
 import { Breakdown, InventoryList, UnitTable, type Transfer, Art } from './Portfolio';
 import '@fontsource-variable/dm-sans';
 import './app.css';
 
-type Page = 'Overview' | 'Storage units' | 'Inventory' | 'Price history' | 'Settings';
+type Page = 'Overview' | 'Storage units' | 'Inventory' | 'Price history' | 'Markets' | 'Settings';
 const pages = [
   ['Overview', LayoutGrid],
   ['Storage units', Boxes],
   ['Inventory', Box],
   ['Price history', ChartNoAxesCombined],
+  ['Markets', Store],
 ] as const;
 const api = window.vault;
 const startupName = api?.platform === 'win32' ? 'Start with Windows' : 'Start at login';
@@ -80,7 +83,10 @@ function PriceProgress({ sync }: { sync: PriceSync }) {
         <small>{minutes === 1 ? 'Under a minute left' : 'About ' + minutes + ' min left'}</small>
       )}
       <small title={sync.current} role="status">
-        {retry ? 'Retry at ' + retry : sync.current || 'Steam Market · EUR'}
+        {retry
+          ? 'Retry at ' + retry
+          : sync.current ||
+            (sync.gapMs ? 'Steam · ' + (sync.gapMs / 1000).toFixed(1) + 's interval' : 'Steam Market · EUR')}
       </small>
     </div>
   );
@@ -155,6 +161,7 @@ function App() {
     total,
     quantity,
     displayPrices,
+    usablePrices,
     estimateCount,
     totalEstimated,
     inventoryValue,
@@ -372,6 +379,7 @@ function App() {
                   : count(quantity) + ' items across ' + count(rows.length) + ' units')}
               {page === 'Inventory' && count(s.items.length) + ' items outside storage'}
               {page === 'Price history' && 'Recorded storage values in EUR'}
+              {page === 'Markets' && 'Compare market prices in EUR before fees'}
               {page === 'Settings' && 'Account, startup and local data'}
             </div>
           </div>
@@ -429,7 +437,11 @@ function App() {
                 {estimateNote}
                 {live.message ||
                   (live.retryAt && live.retryAt > now
-                    ? 'Steam Market is cooling down. Next attempt ' + timestamp(live.retryAt) + '.'
+                    ? 'Steam checks paused' +
+                      (priceSync?.pauseReason ? ' (' + priceSync.pauseReason + ')' : '') +
+                      '. Next attempt ' +
+                      timestamp(live.retryAt) +
+                      '.'
                     : unseen
                     ? unseen +
                       ' ' +
@@ -497,6 +509,9 @@ function App() {
             </div>
             <InventoryList items={s.items} prices={displayPrices} sync={priceSync} transfer={move} />
           </>
+        )}
+        {page === 'Markets' && (
+          <Markets key={s.account?.id || 'demo'} state={s} prices={usablePrices} now={now} demo={isDemo} />
         )}
         {page === 'Price history' && (
           <>
@@ -582,7 +597,7 @@ function App() {
             <Setting
               icon={<Database />}
               name="Price history"
-              description="History uses confirmed Steam Market prices in EUR. Estimates (≈) use CSGO Trader’s 24h sales converted from USD and are excluded from history."
+              description="History uses confirmed Steam prices only. Items under €1 are checked daily, €1 to under €10 every 12 hours and €10 or more every 6 hours. Steam limits can delay checks."
             >
               <span className="ok">Local only</span>
             </Setting>

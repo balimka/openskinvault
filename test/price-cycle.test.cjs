@@ -60,7 +60,7 @@ test('a large scan uses one history read and one compact patch per distinct pric
     const u = units[i % 50];
     u.items.push({ id: String(i), marketName: name });
     u.count++;
-    if (i < 150) db.prepare('INSERT INTO quotes VALUES (?,?,?)').run(name, now - 1100000, 123);
+    if (i < 150) db.prepare('INSERT INTO quotes VALUES (?,?,?)').run(name, now - 86400000, 5);
   }
   db.prepare(
     `WITH RECURSIVE
@@ -73,12 +73,12 @@ test('a large scan uses one history read and one compact patch per distinct pric
   steam({ type: 'inventory', account: { id: 'sample' }, units, items: [] });
   const full = serialize(runtime.read()).length;
   const n = notifications;
-  for (let i = 0; i < 26000 && calls.length < 700; i++) {
+  for (let i = 0; i < 51000 && calls.length < 700; i++) {
     t.mock.timers.tick(i === 0 ? 0 : 100);
     await new Promise((resolve) => setImmediate(resolve));
     if (i === 320) await runtime.refresh();
   }
-  assert.ok(calls.at(-1).at < 700 * 3200);
+  assert.ok(calls.at(-1).at < 700 * 6300);
   assert.ok(Math.max(...sizes) < full / 100);
   assert.equal(num, 700);
   assert.equal(seen.size, 700);

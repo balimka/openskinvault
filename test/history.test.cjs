@@ -7,6 +7,7 @@ const { createHistory } = require('../electron/history.cjs');
 
 const start = 1736000000000;
 const quarter = 900000;
+const day = 86400000;
 const crate = { id: '1', name: 'Crate', marketName: 'Crate & Key' };
 const unit = { id: '5', name: 'Blue', count: 2, loaded: true, items: [crate, { ...crate, id: '2' }] };
 const snapshot = { account: { id: 'A', name: 'Demo' }, units: [unit], items: [] };
@@ -58,9 +59,9 @@ function setup(t, respond) {
   return { h, open, calls, tick, seedQuotes, progressEvents, patches };
 }
 
-test('new prices come before expired ones, largest stacks first and refresh preserves progress', async (t) => {
+test('due holdings use total value and refresh preserves progress', async (t) => {
   const { h, calls, tick, seedQuotes, patches } = setup(t, () => price('0,35€'));
-  seedQuotes([[crate.marketName, start - quarter, 9]]);
+  seedQuotes([[crate.marketName, start - day, 9]]);
   const items = ['Single', 'Stack', 'Stack', 'Stack'].map((marketName) => ({ marketName }));
   h.update({ ...snapshot, items });
   await tick(0);
@@ -68,17 +69,76 @@ test('new prices come before expired ones, largest stacks first and refresh pres
   assert.equal(h.progress('A').done, 1);
   h.refresh();
   assert.equal(h.progress('A').done, 1);
-  await tick(4000);
-  await tick(4000);
-  await tick(4000);
+  await tick(8000);
+  await tick(8000);
+  await tick(8000);
   assert.deepEqual(
     calls.map((c) => c.url.searchParams.get('market_hash_name')),
-    ['Stack', 'Single', crate.marketName]
+    ['Stack', crate.marketName, 'Single']
   );
   assert.deepEqual(patches[0].balances, []);
   assert.equal(patches[0].quote.value, 0.35);
-  assert.equal(patches.at(-1).balances.find((b) => b.unit === 'total').value, 0.7);
+  assert.equal(patches[1].balances.find((b) => b.unit === 'total').value, 0.7);
   assert.equal('history' in patches[0], false);
+});
+
+test('bulk hints rank expensive singles and large holdings without becoming confirmed quotes', async (t) => {
+  const { h, tick, calls } = setup(t, () => price('0,05€'));
+  const items = ['Tiny', 'Valuable', 'Medium', ...Array(98).fill(crate.marketName)].map((marketName) => ({
+    marketName,
+  }));
+  h.update({ ...snapshot, items }, true);
+  await tick(500);
+  assert.equal(calls.length, 0);
+  h.setEstimates({
+    expires: start + day,
+    prices: { Tiny: 0.03, Valuable: 25, Medium: 4.98, [crate.marketName]: 0.05 },
+  });
+  assert.deepEqual(h.get('A').prices, {});
+  await tick(0);
+  for (let i = 0; i < 3; i++) await tick(8000);
+  assert.deepEqual(
+    calls.map((c) => c.url.searchParams.get('market_hash_name')),
+    ['Valuable', crate.marketName, 'Medium', 'Tiny']
+  );
+  assert.equal(h.get('A').history.total[0].value, 0.1);
+});
+
+test('6h, 12h and 24h windows survive restart and manual refresh for a cheap stack', async (t) => {
+  const { h, open, seedQuotes, tick, calls } = setup(t, () => price('10,00€'));
+  seedQuotes([
+    [crate.marketName, start, 99],
+    ['Middle', start, 100],
+    ['Premium', start, 1000],
+  ]);
+  const inventory = { ...snapshot, items: [{ marketName: 'Middle' }, { marketName: 'Premium' }] };
+  h.update(inventory);
+  h.refresh();
+  await tick(day / 4 - 1);
+  assert.equal(calls.length, 0);
+  await tick(1);
+  assert.equal(calls[0].url.searchParams.get('market_hash_name'), 'Premium');
+  h.close();
+  const next = open();
+  try {
+    next.update(inventory);
+    await tick(day / 4);
+    await tick(8000);
+    assert.ok(calls.some((c) => c.url.searchParams.get('market_hash_name') === 'Middle'));
+    next.refresh();
+    next.prioritize([crate.marketName]);
+    await tick(day / 2 - 8001);
+    const cheap = () => calls.filter((c) => c.url.searchParams.get('market_hash_name') === crate.marketName);
+    assert.equal(cheap().length, 0);
+    assert.equal(next.get('A').history.total.at(-1).value, 1.98);
+    await tick(8000);
+    await tick(8000);
+    await tick(8000);
+    assert.equal(cheap().length, 1);
+    assert.ok(cheap()[0].at >= start + day);
+  } finally {
+    next.close();
+  }
 });
 
 test('visible items get three turns, then background work runs and unknown input is ignored', async (t) => {
@@ -87,7 +147,7 @@ test('visible items get three turns, then background work runs and unknown input
   h.update({ ...snapshot, items });
   h.prioritize(['a', 'b', 'c', 'd', 'untracked']);
   await tick(0);
-  for (let i = 0; i < 4; i++) await tick(4000);
+  for (let i = 0; i < 4; i++) await tick(8000);
   assert.deepEqual(
     calls.map((c) => c.url.searchParams.get('market_hash_name')),
     ['a', 'b', 'c', crate.marketName, 'd']
@@ -96,25 +156,27 @@ test('visible items get three turns, then background work runs and unknown input
 
 test('successful requests accelerate gradually, a 429 honors Retry-After and restores conservative pacing', async (t) => {
   const { h, calls, tick } = setup(t, (n) =>
-    n === 20 ? { ok: false, status: 429, headers: { get: () => '120' } } : price('0,50€')
+    n === 22 ? { ok: false, status: 429, headers: { get: () => '120' } } : price('0,50€')
   );
-  const items = Array.from({ length: 24 }, (_, i) => ({ marketName: 'Loose ' + i }));
+  const items = Array.from({ length: 28 }, (_, i) => ({ marketName: 'Loose ' + i }));
   h.update({ ...snapshot, items });
   await tick(0);
-  for (let i = 0; i < 19; i++) {
-    const gap = Math.max(3100, 4000 - Math.floor(i / 6) * 300);
+  for (let i = 0; i < 21; i++) {
+    const gap = i < 19 ? 8000 : 7200;
     await tick(gap - 1);
     assert.equal(calls.length, i + 1);
     await tick(1);
     assert.equal(calls.length, i + 2);
   }
   await tick(119999);
-  assert.equal(calls.length, 20);
-  await tick(1);
-  await tick(3999);
-  assert.equal(calls.length, 21);
-  await tick(1);
   assert.equal(calls.length, 22);
+  assert.equal(h.progress('A').pauseReason, 'HTTP 429');
+  assert.equal(h.progress('A').gapMs, 14400);
+  await tick(1);
+  await tick(14399);
+  assert.equal(calls.length, 23);
+  await tick(1);
+  assert.equal(calls.length, 24);
 });
 
 test('negative cache survives a restart and expires without turning a miss into a price', async (t) => {
@@ -126,7 +188,7 @@ test('negative cache survives a restart and expires without turning a miss into 
   try {
     next.update(snapshot);
     next.refresh();
-    await tick(quarter - 1);
+    await tick(day - 1);
     assert.equal(calls.length, 1);
     assert.deepEqual(next.progress('A').unavailable, [crate.marketName]);
     assert.deepEqual(next.get('A').history, {});
@@ -165,33 +227,32 @@ test('progress counts distinct due prices, exposes in-flight work and clears aft
   assert.equal(h.progress('A').done, 1);
   assert.equal(h.progress('A').current, undefined);
   assert.deepEqual(h.progress('A').waiting, ['Loose']);
-  await tick(4000);
+  await tick(8000);
   assert.equal(h.progress('A'), undefined);
   h.refresh();
-  assert.equal(h.progress('A').waiting.length, 3);
-  assert.equal(h.progress('A').done, 0);
+  assert.equal(h.progress('A'), undefined);
   assert.equal(h.get('A').prices.Cached.value, 0.1);
   h.pause();
   assert.equal(h.progress('A'), undefined);
 });
 
-test('cooldown keeps a forced refresh queued, missing listings stop spinning and retry on expiry', async (t) => {
+test('cooldown keeps an expired refresh queued, missing listings stop spinning and retry on expiry', async (t) => {
   const { h, tick, seedQuotes } = setup(t, (n) =>
     n === 1 ? { ok: false, status: 429 } : n === 2 ? price('N/A') : price('0,90€')
   );
-  seedQuotes([[crate.marketName, start, 25]]);
+  seedQuotes([[crate.marketName, start - day + 1, 25]]);
   h.update(snapshot);
   assert.equal(h.progress('A'), undefined);
   h.refresh();
-  await tick(0);
-  assert.equal(h.progress('A').retryAt, start + 90000);
+  await tick(1);
+  assert.equal(h.progress('A').retryAt, start + 90001);
   assert.deepEqual(h.progress('A').waiting, [crate.marketName]);
   assert.equal(h.progress('A').done, 0);
   await tick(90000);
   assert.deepEqual(h.progress('A').waiting, []);
   assert.deepEqual(h.progress('A').unavailable, [crate.marketName]);
   assert.equal(h.get('A').prices[crate.marketName].value, 0.25);
-  await tick(quarter);
+  await tick(day);
   assert.equal(h.progress('A'), undefined);
   assert.equal(h.get('A').prices[crate.marketName].value, 0.9);
 });
@@ -199,15 +260,15 @@ test('cooldown keeps a forced refresh queued, missing listings stop spinning and
 test('one visible batch spans successive cache expirations without fetching any quote early', async (t) => {
   const { h, calls, tick, seedQuotes } = setup(t, () => price('0,35€'));
   seedQuotes([
-    [crate.marketName, start - quarter, 25],
-    ['Next', start - quarter + 4400, 30],
-    ['Later', start - quarter + 65000, 50],
+    [crate.marketName, start - day, 25],
+    ['Next', start - day + 8400, 30],
+    ['Later', start - day + 65000, 50],
   ]);
   h.update({ ...snapshot, items: [{ marketName: 'Next' }, { marketName: 'Later' }] });
   await tick(0);
   assert.equal(h.progress('A').done, 1);
   assert.deepEqual(h.progress('A').waiting, ['Next']);
-  await tick(4399);
+  await tick(8399);
   assert.equal(calls.length, 1);
   await tick(1);
   assert.equal(calls.length, 2);
@@ -220,7 +281,8 @@ test('Steam whole-euro listings count toward history only with valid grouping an
   const items = amounts.map((_, i) => ({ id: String(i), marketName: 'Item ' + i }));
   const units = items.map((item) => ({ ...unit, id: item.id, items: [item], count: 1 }));
   h.update({ ...snapshot, units });
-  for (let i = 0; i < items.length; i++) await tick(i ? 4000 : 0);
+  for (let i = 0; i < items.length; i++) await tick(i ? 8000 : 0);
+  assert.equal(h.progress('A').unavailable.length, 5);
   const { prices, history } = h.get('A');
   assert.deepEqual(Object.keys(prices).sort(), ['Item 0', 'Item 1']);
   assert.equal(history['0'][0].value, 4);
@@ -240,7 +302,7 @@ test('rates unique names in EUR, prices loose items separately and persists acco
   assert.equal(url.searchParams.get('currency'), '3');
   assert.equal(url.searchParams.get('appid'), '730');
   assert.deepEqual(h.get('A').history.total, [{ value: 2469.12, at: start }]);
-  await tick(4000);
+  await tick(8000);
   assert.equal(calls.length, 2);
   assert.equal(h.get('A').prices.Loose.value, 1000.12);
   assert.deepEqual(h.get('A').history['5'], h.get('A').history.total);
@@ -281,20 +343,23 @@ test('refresh respects request spacing and cooldown even across restart', async 
   const { h, tick, open, calls } = setup(t, (n) =>
     n === 1 ? { ok: false, status: 429, headers: { get: () => '180' } } : price('0,35€')
   );
-  h.update(snapshot);
+  const two = { ...snapshot, items: [{ marketName: 'Second' }] };
+  h.update(two);
   await tick(0);
   assert.equal(h.get('A').retryAt, start + 180000);
   h.close();
   const next = open();
   try {
-    next.update(snapshot);
+    next.update(two);
     next.refresh();
+    assert.equal(next.progress('A').gapMs, 16000);
+    assert.equal(next.progress('A').pauseReason, 'HTTP 429');
     await tick(179999);
     assert.equal(calls.length, 1);
     await tick(1);
     assert.equal(calls.length, 2);
     next.refresh();
-    await tick(3000);
+    await tick(15000);
     assert.equal(calls.length, 2);
     await tick(1000);
     assert.equal(calls.length, 3);
@@ -311,13 +376,14 @@ test('records fresh changes and quarter-hour samples only, retaining the last kn
   await tick(5000);
   h.update({ ...snapshot, units: [{ ...unit, count: 1, items: [crate] }] });
   await tick(quarter);
-  await tick(quarter);
+  await tick(day - quarter - 5000);
+  await tick(day);
   h.update(snapshot);
   const { history, prices } = h.get('A');
-  assert.equal(prices[crate.marketName].at, start + 5000 + quarter);
+  assert.equal(prices[crate.marketName].at, start + day);
   assert.deepEqual(
     history.total.map((p) => p.value),
-    [0.18, 0.09, 0.09]
+    [0.18, 0.09, 0.09, 0.09]
   );
 });
 
@@ -335,14 +401,16 @@ test('values more stored names than can be refreshed in fifteen minutes', async 
   await tick(0);
   assert.deepEqual(h.get('A').history.total, [{ value: 20.34, at: start }]);
 
-  await tick(4000);
+  await tick(8000);
+  assert.equal(calls.length, 1);
+  await tick(day - 226 * 4000 - 8000);
   assert.equal(calls.at(-1).url.searchParams.get('market_hash_name'), 'Stored 0');
   const moreItems = [...items, { ...items[1], id: 'another Stored 0' }];
   h.update({ ...snapshot, units: [{ ...unit, count: moreItems.length, items: moreItems }] });
   assert.deepEqual(h.get('A').history.total, [{ value: 20.34, at: start }]);
 });
 
-test('failed and forced requests yield to the other due names', async (t) => {
+test('failed requests yield to the other due names', async (t) => {
   const { h, calls, tick } = setup(t, (n) => (n === 1 ? { ok: false, status: 500 } : price('2,00€')));
   const stored = Array.from({ length: 5 }, (_, id) => ({ id: String(id), marketName: `Stored ${id}` }));
   h.update({ ...snapshot, units: [{ ...unit, count: stored.length, items: stored }], items: [crate] });
@@ -354,7 +422,7 @@ test('failed and forced requests yield to the other due names', async (t) => {
   await tick(1);
   for (let i = 0; i < stored.length; i++) {
     h.refresh();
-    await tick(4000);
+    await tick(10000);
   }
 
   assert.deepEqual(
@@ -363,9 +431,9 @@ test('failed and forced requests yield to the other due names', async (t) => {
   );
   assert.deepEqual(
     calls.map(({ at }) => at - start),
-    [0, 30000, 34000, 38000, 42000, 46000, 50000]
+    [0, 30000, 40000, 50000, 60000, 70000, 80000]
   );
-  assert.deepEqual(h.get('A').history.total, [{ value: 10, at: start + 50000 }]);
+  assert.deepEqual(h.get('A').history.total, [{ value: 10, at: start + 80000 }]);
 });
 
 test('pause aborts requests, ignores late replies and allows a different account to resume', async (t) => {

@@ -56,6 +56,36 @@ function setup(t, createBulkPrices) {
   return { runtime, calls, emit, status };
 }
 
+test('opening Markets starts each alternative once and keeps them isolated from Steam', (t) => {
+  const feeds = [],
+    stopped = [];
+  const { runtime, emit, status } = setup(t, ({ market, emit: notify }) => ({
+    update() {
+      feeds.push(market);
+      notify(market === 'buff163' ? undefined : { prices: { Crate: market ? 2 : 6 } });
+    },
+    pause() {
+      stopped.push(market);
+    },
+  }));
+  runtime.loadMarkets();
+  status('connected');
+  emit(snapshot);
+  assert.equal(feeds.length, 1);
+  runtime.loadMarkets();
+  runtime.loadMarkets();
+  assert.deepEqual(feeds, [undefined, 'csfloat', 'buff163']);
+  const s = runtime.read();
+  assert.equal(s.markets.csfloat.prices.Crate, 2);
+  assert.equal(s.markets.buff163, null);
+  assert.equal(s.estimates.prices.Crate, 6);
+  assert.equal(s.prices.Crate.value, 5);
+  status('offline');
+  assert.equal(runtime.read().markets, undefined);
+  assert.deepEqual(stopped, [undefined, 'csfloat', 'buff163']);
+  runtime.close();
+});
+
 test('bulk estimates stay separate from confirmed Steam quotes and stop with the session', (t) => {
   const estimates = { at: Date.now(), prices: { Crate: 99 }, expires: Date.now() + minute };
   let push;
