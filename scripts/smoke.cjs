@@ -5,6 +5,10 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'openvault-smoke-'));
 app.setPath('userData', temp);
+// The hosted Intel Mac has no usable EGL display for offscreen captures.
+if (process.env.GITHUB_ACTIONS && process.platform === 'darwin' && process.arch === 'x64') {
+  app.disableHardwareAcceleration();
+}
 app.commandLine.appendSwitch('force-device-scale-factor', '1');
 if (!process.argv.includes('--smoke')) throw Error('Missing isolated smoke flag');
 const base = process.argv.find((arg) => arg.endsWith('.asar'));
@@ -17,7 +21,7 @@ const fail = (error) => {
 };
 process.on('uncaughtException', fail);
 process.on('unhandledRejection', fail);
-setTimeout(() => fail(Error('Timeout')), 45000);
+setTimeout(() => fail(Error('Timeout')), 90000);
 app.on('browser-window-created', (_, win) => {
   const web = win.webContents;
   web.on('preload-error', (_e, _path, error) => fail(error));

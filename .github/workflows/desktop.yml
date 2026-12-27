@@ -49,11 +49,14 @@ jobs:
           fi
       - if: runner.os == 'Windows'
         run: npm run smoke:update
+      - if: runner.os == 'Windows'
+        run: node scripts/ci-launch.cjs "out/win-unpacked/OpenVault CS2.exe"
       - if: runner.os == 'macOS'
         name: Verify the disk image and ad hoc signature
         run: |
           hdiutil verify out/*.dmg
           codesign --verify --deep --strict out/mac*/*.app
+          node scripts/ci-launch.cjs out/mac*/*.app/Contents/MacOS/"OpenVault CS2"
       - if: runner.os == 'Linux'
         name: Verify the AppImage
         run: |
@@ -61,3 +64,4 @@ jobs:
           test -x squashfs-root/AppRun
           test -x squashfs-root/openvault-cs2
           cmp out/linux-unpacked/resources/app.asar squashfs-root/resources/app.asar
+          xvfb-run -a node scripts/ci-launch.cjs squashfs-root/AppRun
