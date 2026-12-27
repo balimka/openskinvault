@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { confirmTrade } = require('./confirm.cjs');
 const { createUpdates } = require('./updates.cjs');
 
 const { macStartup, linuxStartup, launchMode, backgroundFlag } = require('./desktop.cjs');
@@ -238,14 +239,25 @@ function createRuntime({
         throw Error('Invalid trade-up price request.');
       return { steam: bulk, csfloat: comparisons[0], buff163: comparisons[1] }[market]?.quotes(names);
     },
-    async craft(account, ids, confirm) {
+    async craft(account, ids, catalogAt, confirm) {
       if (closed || moving || checking || state.status !== 'connected' || state.account?.id !== account)
         throw Error('Wait for a live inventory.');
       moving = true;
       let submitted = false;
       try {
         const index = await tradeCatalog();
+        function checkCatalog() {
+          if (
+            !Number.isFinite(catalogAt) ||
+            index.at !== catalogAt ||
+            Date.now() - catalogAt >= 86400000 ||
+            catalogAt > Date.now()
+          )
+            throw Error('Catalog changed. Review the trade-up again.');
+        }
+        checkCatalog();
         return await steam.craft(account, ids, index, confirm, () => {
+          checkCatalog();
           history.pause();
           submitted = true;
         });
@@ -291,7 +303,7 @@ function createRuntime({
   };
 }
 
-function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu }) {
+function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
   const smoke = !app.isPackaged && process.argv.includes('--smoke');
   const windows = process.platform === 'win32';
   const mac = process.platform === 'darwin';
@@ -485,27 +497,19 @@ function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu
       api('prioritize', (names) => runtime.prioritize(names));
       api('tradeCatalog', () => runtime.tradeCatalog());
       api('tradePrices', (market, names) => runtime.tradePrices(market, names));
-      api('craft', (account, ids) => {
+      api('craft', (account, ids, catalogAt) => {
         if (smoke || quitting || updates.read().status === 'installing')
           throw Error('Trade-ups unavailable.');
-        return runtime.craft(account, ids, async (lines) => {
+        return runtime.craft(account, ids, catalogAt, async (lines) => {
           if (quitting || win.isDestroyed() || !win.isVisible()) return false;
-          const answer = await dialog.showMessageBox(win, {
-            type: 'warning',
-            title: 'Confirm CS2 trade-up',
-            buttons: ['Cancel', 'Consume ' + lines.length + ' items'],
-            defaultId: 0,
-            cancelId: 0,
-            noLink: true,
-            message: 'Permanently consume these ' + lines.length + ' items for one random item?',
-            detail:
-              'Steam account ' +
-              account +
-              '\n\n' +
-              lines.join('\n') +
-              '\n\nThis cannot be undone. Stickers, customizations and Souvenir status will be lost. You may lose value. No result or price is guaranteed.',
-          });
-          return answer.response === 1 && !quitting && !win.isDestroyed() && win.isVisible();
+          const accepted = await confirmTrade(win, account, lines);
+          return (
+            accepted &&
+            !quitting &&
+            !win.isDestroyed() &&
+            win.isVisible() &&
+            updates.read().status !== 'installing'
+          );
         });
       });
       api('move', (unit, item, direction) => {

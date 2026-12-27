@@ -13,52 +13,94 @@ const rarities = [
 function buildIndex(skins, crates) {
   const inputs = {},
     pools = {};
-  const byId = new Map(skins.map((x) => [x.id, x]));
+  const invalid = new Set();
+  const byId = new Map(skins.filter((x) => x?.id).map((x) => [x.id, x]));
+  const validRange = (skin) =>
+    Number.isFinite(skin.min_float) &&
+    Number.isFinite(skin.max_float) &&
+    skin.min_float >= 0 &&
+    skin.max_float <= 1 &&
+    skin.min_float < skin.max_float;
   function add(key, skin) {
-    const vanilla = skin.paint_index == null && skin.category.name === 'Knives';
-    const min = skin.min_float,
-      max = skin.max_float;
-    if (!vanilla && !(min >= 0 && max <= 1 && min < max)) throw Error('Invalid wear limits.');
+    const vanilla = skin?.paint_index == null && skin?.category?.name === 'Knives';
+    if (typeof skin?.name !== 'string' || !skin.name || (!vanilla && !validRange(skin))) {
+      // Removing just this finish would redistribute its probability among the others.
+      invalid.add(key);
+      return;
+    }
     const pool = (pools[key] ||= []);
-    // Doppler phases share one market listing. Do not count phases as separate finishes.
     if (!pool.some((x) => x.name === skin.name))
-      pool.push({ name: skin.name, min, max, vanilla, st: skin.stattrak === true });
+      pool.push({
+        name: skin.name,
+        min: skin.min_float,
+        max: skin.max_float,
+        vanilla,
+        st: skin.stattrak === true,
+      });
   }
   for (const skin of skins) {
-    const tier = rarities.indexOf(skin.rarity.name);
-    if (tier < 0 || skin.name.startsWith('★') || skin.collections.length !== 1) continue;
-    const collection = skin.collections[0];
-    const pool = collection.id + '/' + tier;
-    if (tier > 0) add(collection.id + '/' + (tier - 1), skin);
-    if (tier === 5) {
-      for (const crate of crates) {
-        if (!crate.contains_rare?.length || !crate.contains.some((x) => x.id === skin.id)) continue;
-        for (const entry of crate.contains_rare) {
-          const output = byId.get(entry.id);
-          if (!output || !['Knives', 'Gloves'].includes(output.category.name))
-            throw Error('Incomplete rare pool.');
-          add(pool, output);
+    const tier = rarities.indexOf(skin?.rarity?.name);
+    if (
+      !Array.isArray(skin?.collections) ||
+      skin.category?.name === 'Knives' ||
+      skin.category?.name === 'Gloves' ||
+      (typeof skin.name === 'string' && skin.name.startsWith('★'))
+    )
+      continue;
+    const collections = skin.collections.filter((c) => typeof c?.id === 'string' && c.id);
+    for (const collection of collections) {
+      if (tier < 0) {
+        if (skin.rarity?.name !== 'Contraband')
+          for (let t = 0; t < 6; t++) invalid.add(collection.id + '/' + t);
+        continue;
+      }
+      const pool = collection.id + '/' + tier;
+      // A shared finish is an outcome in each collection. An input needs one unambiguous origin.
+      if (tier > 0) add(collection.id + '/' + (tier - 1), skin);
+      if (tier === 5) {
+        for (const crate of crates) {
+          if (!Array.isArray(crate?.contains) || !crate.contains.some((x) => x?.id === skin.id)) continue;
+          if (!Array.isArray(crate.contains_rare)) {
+            if (crate.contains_rare != null) invalid.add(pool);
+            continue;
+          }
+          for (const entry of crate.contains_rare) {
+            const output = byId.get(entry?.id);
+            if (!['Knives', 'Gloves'].includes(output?.category?.name)) invalid.add(pool);
+            else add(pool, output);
+          }
         }
       }
+      if (
+        skin.collections.length !== 1 ||
+        !validRange(skin) ||
+        !skin.weapon?.weapon_id ||
+        !skin.paint_index ||
+        typeof skin.name !== 'string' ||
+        !skin.name ||
+        typeof collection.name !== 'string'
+      )
+        continue;
+      inputs[skin.weapon.weapon_id + '/' + skin.paint_index] = {
+        name: skin.name,
+        min: skin.min_float,
+        max: skin.max_float,
+        st: skin.stattrak === true,
+        rarity: rarities[tier],
+        tier,
+        collection: collection.name,
+        pool,
+      };
     }
-    inputs[skin.weapon.weapon_id + '/' + skin.paint_index] = {
-      name: skin.name,
-      min: skin.min_float,
-      max: skin.max_float,
-      st: skin.stattrak === true,
-      rarity: rarities[tier],
-      tier,
-      collection: collection.name,
-      pool,
-    };
   }
+  for (const key of invalid) delete pools[key];
   for (const [key, input] of Object.entries(inputs)) if (!pools[input.pool]?.length) delete inputs[key];
-  return { inputs, pools };
+  return { inputs, pools, excluded: invalid.size };
 }
 
 // Only fetch public metadata on demand. No item or account identifiers in either URL.
 function tradeReader(fetch, dir) {
-  const file = dir && path.join(dir, 'trade-pools-v1.json');
+  const file = dir && path.join(dir, 'trade-pools-v2.json');
   let cached, pending;
   const fresh = (data) =>
     data?.inputs && data?.pools && Date.now() >= data.at && Date.now() - data.at < 86400000;
@@ -71,23 +113,28 @@ function tradeReader(fetch, dir) {
       }
     }
     if (fresh(cached)) return cached;
+    let skins, crates;
     try {
-      const [skins, crates] = await Promise.all(
+      [skins, crates] = await Promise.all(
         ['skins', 'crates'].map(async (name) => {
           const res = await fetch(
             'https://raw.githubusercontent.com/ByMykel/CSGO-API/main/public/api/en/' + name + '.json',
             { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(30000) }
           );
           if (!res.ok) throw Error();
-          const data = await res.json();
-          if (!Array.isArray(data) || !data.length) throw Error();
-          return data;
+          return res.json();
         })
       );
-      cached = { ...buildIndex(skins, crates), at: Date.now() };
-    } catch {
+    } catch (error) {
+      if (error instanceof SyntaxError) throw Error('Invalid trade-up catalog data. Try again later.');
       throw Error('Trade-up catalog unavailable. Check your connection and retry.');
     }
+    if (!Array.isArray(skins) || !Array.isArray(crates) || !crates.length)
+      throw Error('Invalid trade-up catalog data. Try again later.');
+    const built = buildIndex(skins, crates);
+    if (!Object.keys(built.inputs).length)
+      throw Error('No usable trade-up collections in this catalog. Try again later.');
+    cached = { ...built, at: Date.now() };
     if (file) {
       try {
         await fs.writeFile(file + '.tmp', JSON.stringify(cached));
@@ -143,7 +190,7 @@ function validateContract(snapshot, raw, index, account, ids) {
     if ((recipe != null && code !== recipe) || ids.length !== (src.tier === 5 ? 5 : 10))
       throw Error('Incompatible trade-up items.');
     recipe = code;
-    return item.name + ' · ' + trade.wear.toFixed(7) + ' · #' + id + (trade.extras ? ' · customized' : '');
+    return { name: item.name, wear: trade.wear, id, customized: trade.extras };
   });
   return { recipe, lines };
 }

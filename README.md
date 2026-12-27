@@ -81,7 +81,9 @@ Open **Trade Ups** in demo mode to experiment with sample prices and a limited s
 
 1. With Steam connected, select eligible skins from Inventory or loaded storage units. The first skin sets the rarity and StatTrak type. Standard contracts take ten skins, Covert contracts take five. Collections without a mapped upgrade are excluded.
 2. Select Steam, CSFloat or BUFF163 to estimate cost, outcome prices and profit in EUR before fees. The simulator normalizes each input float within its wear range, averages those values and scales the result to each output range. Each input gets an equal share, split across the next tier of its collection. Rare finishes use the same approximation and phases share a market listing. Actual odds, wear and sale prices may differ. Missing quotes suppress expected profit.
-3. **Withdraw** moves one stored skin into Inventory immediately. Verify it and select it again if its ID changed. **Review trade-up** lists the exact IDs and floats. Read the warning, check the box and continue to a separate system dialog. Cancel is the default.
+3. **Withdraw** moves one stored skin into Inventory immediately. Verify it and select it again if its ID changed. **Review trade-up** lists the exact IDs and floats. Read the warning, check the box and continue to the separate confirmation window. Check the Steam ID, skin names, floats and item IDs before committing. Cancel is the default. Escape or closing the window cancels. A catalog change requires a fresh review.
+
+[Preview the final confirmation with example items](docs/trade-confirmation.png)
 
 **The final Consume action is irreversible.** CS2 exchanges the selected skins for one random item. Customizations and Souvenir status can be lost. Cancelling a contract does not undo earlier withdrawals. If the result is unknown, check your inventory in CS2 and reconnect. OpenVault never retries a contract automatically.
 

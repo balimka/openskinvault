@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Confirm trade-up</title>
+    <link rel="stylesheet" href="./src/confirm.css" />
+  </head>
+  <body>
+    <header>
+      <div class="mark">
+        <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M9 3h6m-5 0v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3M8 14h8" />
+        </svg>
+      </div>
+      <div>
+        <small>FINAL CONFIRMATION</small>
+        <h1>Confirm trade-up</h1>
+      </div>
+      <button id="close" aria-label="Cancel and close">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m6 6 12 12M6 18 18 6" />
+        </svg>
+      </button>
+    </header>
+    <div class="summary">
+      <strong id="count"></strong>
+      <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M3 12h17m-6-6 6 6-6 6" />
+      </svg>
+      <strong>1 random item</strong>
+      <div>Steam ID <b id="account"></b></div>
+    </div>
+    <main tabindex="0" aria-label="Items to consume">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Skin</th>
+            <th>Float</th>
+            <th>Item ID</th>
+          </tr>
+        </thead>
+        <tbody id="skins"></tbody>
+      </table>
+    </main>
+    <section>
+      <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M10 4q2-3 4 0l8 14q1 3-2 3H4q-3 0-2-3zM12 9v4m0 4h.01" />
+      </svg>
+      <div>
+        <strong>This trade-up is permanent.</strong>
+        <p>
+          These skins, stickers, customizations and Souvenir status will be lost. The result may be worth less
+          than the items you consume.
+        </p>
+      </div>
+    </section>
+    <footer>
+      <button id="cancel" autofocus>Cancel</button>
+      <button id="consume">Consume items</button>
+    </footer>
+  </body>
+</html>

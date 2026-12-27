@@ -81,7 +81,7 @@ function createBulkPrices({ dir, fetch, emit, market = 'steam' }) {
     };
     for (const item of active.items) add(item);
     for (const unit of active.units) for (const item of unit.items) add(item);
-    emit({ at: snapshot.at, expires: snapshot.expires, prices });
+    emit({ at: snapshot.at, fetched: snapshot.fetched, expires: snapshot.expires, prices });
   }
   async function load(ctrl) {
     if (!snapshot) {
@@ -160,7 +160,7 @@ function createBulkPrices({ dir, fetch, emit, market = 'steam' }) {
       const value = snapshot.cents[name];
       if (validCents(value)) prices[name] = value / 100;
     }
-    return { prices, at: snapshot.at, expires: snapshot.expires };
+    return { prices, at: snapshot.at, fetched: snapshot.fetched, expires: snapshot.expires };
   }
   return { update, pause, quotes };
 }

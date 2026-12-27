@@ -21,7 +21,7 @@ export type Quote = {
   unavailable?: boolean;
   estimated?: boolean;
 };
-export type Catalog = { prices: Record<string, number>; at: number; expires: number };
+export type Catalog = { fetched?: number; prices: Record<string, number>; at: number; expires: number };
 export type PriceSync = {
   gapMs?: number;
   pauseReason?: string;
@@ -93,7 +93,11 @@ export interface Vault {
   prioritize(names: string[]): Promise<void>;
   tradeCatalog(): Promise<TradeIndex>;
   tradePrices(market: Market, names: string[]): Promise<Catalog | undefined>;
-  craft(account: string, ids: string[]): Promise<{ cancelled?: boolean; id?: string; name?: string }>;
+  craft(
+    account: string,
+    ids: string[],
+    catalogAt: number
+  ): Promise<{ cancelled?: boolean; id?: string; name?: string }>;
   move(unit: string, item: string, direction: Direction): Promise<void>;
   setStartup(enabled: boolean): Promise<void>;
 }

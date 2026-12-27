@@ -10,7 +10,12 @@ export type TradeItem = {
 type Finish = { name: string; min: number; max: number; st: boolean };
 type Input = Finish & { tier: number; rarity: string; collection: string; pool: string };
 type Output = Finish & { vanilla?: boolean };
-export type TradeIndex = { inputs: Record<string, Input>; pools: Record<string, Output[]>; at: number };
+export type TradeIndex = {
+  excluded?: number;
+  inputs: Record<string, Input>;
+  pools: Record<string, Output[]>;
+  at: number;
+};
 export type Picked = { item: Item; trade: TradeItem; src: Input; unit?: string; location: string };
 export type Outcome = { name: string; float?: number; chance: number };
 export function candidates(state: State, index: TradeIndex) {

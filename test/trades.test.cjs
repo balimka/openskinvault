@@ -110,7 +110,14 @@ test('exact minimum / maximum and degenerate ranges', () => {
     const out = forecast(candidates(state(items), index), index);
     assert.equal(out[0].float, wear);
   }
-  assert.throws(() => buildIndex([{ ...a, min_float: a.max_float }], []));
+  const bad = buildIndex(
+    skins.map((x) => (x === d ? { ...d, min_float: d.max_float } : x)),
+    crates
+  );
+  assert.equal(bad.inputs['7/1'], undefined);
+  assert.equal(bad.pools['A/4'], undefined);
+  assert.equal(bad.inputs['7/2'].name, 'Beta');
+  assert.equal(bad.excluded, 1);
 });
 test('no invented profit if either side is missing prices', () => {
   const out = [{ chance: 0.5, price: 12.5 }, { chance: 0.5 }];
@@ -237,4 +244,122 @@ test('installed GC client encodes all 64-bit asset IDs without number rounding',
     15
   );
   assert.equal(sent, 1);
+});
+test('shared finishes participate in each pool but cannot be selected as ambiguous inputs', () => {
+  const joint = buildIndex(
+    skins.map((x) => (x === d ? { ...d, collections: [...d.collections, ...e.collections] } : x)),
+    crates
+  );
+  assert.equal(joint.inputs['7/4'], undefined);
+  for (const p of [1, 2]) {
+    const out = forecast(candidates(state(list(10, p)), joint), joint);
+    assert.deepEqual(
+      out.map((x) => x.chance),
+      [0.5, 0.5]
+    );
+    assert(out.some((x) => x.name.includes('Scarlet')));
+  }
+});
+test('unresolved rare IDs quarantine only the affected outcome pool', () => {
+  const partial = buildIndex(
+    [...skins, null],
+    [...crates, { contains: [e], contains_rare: [{ id: 'unknown' }] }]
+  );
+  assert.equal(partial.excluded, 1);
+  assert.equal(partial.pools['B/5'], undefined);
+  assert.equal(partial.inputs['7/5'], undefined);
+  assert.equal(partial.inputs['7/3'].name, 'Ruby');
+  assert.equal(partial.pools['B/4'].length, 1);
+});
+test('a failed unit retry waits for confirmation and resumes on cancel', async (t) => {
+  const { gc, app, requests, craft } = await setup(t);
+  gc.inventory.push({ id: '10000', def_index: 1201, casket_contained_item_count: 1 });
+  let scans = 0;
+  gc.getCasketContents = (_, reply) => {
+    scans++;
+    reply(null, []);
+  };
+  await app.refresh();
+  const delay = async () => {
+    t.mock.timers.tick(60001);
+    await new Promise(setImmediate);
+  };
+  assert.deepEqual(
+    await craft(async () => {
+      await delay();
+      assert.equal(scans, 1);
+      return false;
+    }),
+    { cancelled: true }
+  );
+  t.mock.timers.tick(501);
+  await new Promise(setImmediate);
+  assert.equal(scans, 2);
+  const sent = craft(async () => {
+    await delay();
+    assert.equal(scans, 2);
+    return true;
+  });
+  await new Promise(setImmediate);
+  assert.equal(requests.length, 1);
+  gc.emit('craftingComplete', -1, []);
+  await assert.rejects(sent, /rejected/);
+});
+test('inventory revalidation catches changes even without GC events', async (t) => {
+  const { gc, requests, craft } = await setup(t);
+  await assert.rejects(
+    craft(async () => {
+      gc.inventory[0].paint_wear = 0.11;
+      return true;
+    }),
+    /Ineligible/
+  );
+  assert.equal(requests.length, 0);
+});
+test('catalog versions must match before and after the final confirmation', async (t) => {
+  const { createRuntime } = require('../electron/main.cjs');
+  t.mock.timers.enable({ apis: ['Date'], now: 1700000000000 });
+  let emit,
+    dialogs = 0,
+    sent = 0;
+  const runtime = createRuntime({
+    session: { exists: () => false },
+    startup: { enabled: () => false },
+    notify() {},
+    fetch: async (url) => ({ ok: true, json: async () => (url.endsWith('skins.json') ? skins : crates) }),
+    createHistory: () => ({ pause() {}, update() {}, close() {} }),
+    createSteam: (options) => {
+      emit = options.emit;
+      return {
+        async craft(owner, ids, idx, confirm, onSubmit) {
+          if (!(await confirm([]))) return { cancelled: true };
+          onSubmit();
+          sent++;
+        },
+        close() {},
+      };
+    },
+  });
+  t.after(() => runtime.close());
+  emit({ type: 'status', status: 'connected' });
+  emit({ type: 'inventory', ...state(list()) });
+  const first = (await runtime.tradeCatalog()).at;
+  const confirm = () => {
+    dialogs++;
+    return true;
+  };
+  t.mock.timers.tick(86400001);
+  await assert.rejects(runtime.craft('A', ids(list()), first, confirm), /Catalog changed/);
+  assert.equal(dialogs, 0);
+  const current = (await runtime.tradeCatalog()).at;
+  await assert.rejects(
+    runtime.craft('A', ids(list()), current, () => {
+      t.mock.timers.tick(86400001);
+      return confirm();
+    }),
+    /Catalog changed/
+  );
+  assert.equal(dialogs, 1);
+  assert.equal(sent, 0);
+  assert.equal(runtime.isMoving(), false);
 });

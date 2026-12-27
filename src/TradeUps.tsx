@@ -83,14 +83,14 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
   const outcomes = index && !changed ? forecast(picks, index) : [];
   const names = JSON.stringify(outcomes.map((x) => x.name));
   const feed = market === 'steam' ? state.estimates : state.markets?.[market];
-  const quoteKey = market + ':' + feed?.at + ':' + names;
+  const quoteKey = market + ':' + feed?.at + ':' + feed?.fetched + ':' + names;
   useEffect(() => {
     if (demo || names === '[]') return;
     let active = true;
     window
       .vault!.tradePrices(market, JSON.parse(names))
       .then((data) => {
-        if (active) setQuotes(data ? { data, key: quoteKey } : undefined);
+        if (active) setQuotes(data && data.fetched === feed?.fetched ? { data, key: quoteKey } : undefined);
       })
       .catch(() => {
         if (active) setQuotes(undefined);
@@ -98,7 +98,7 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
     return () => {
       active = false;
     };
-  }, [market, quoteKey, demo, names]);
+  }, [market, quoteKey, demo, names, feed?.fetched]);
   function price(name: string) {
     if (demo) return Math.round(samplePrice(name) * { steam: 100, csfloat: 83, buff163: 77 }[market]) / 100;
     return (
@@ -112,6 +112,8 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
   const ready = !!outcomes.length;
   const canAct = !demo && !!account && state.status === 'connected' && !busy;
   const stamp = JSON.stringify([
+    index?.at,
+    market,
     picks.map((x) => [x.item.id, x.unit, x.item.name, x.trade, inputPrice(x)]),
     priced,
   ]);
@@ -153,12 +155,13 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
     });
   }
   function submit() {
-    if (!validReview || !consent) return;
+    if (!validReview || !consent || !index) return;
+    const catalogAt = index.at;
     dialog.current?.close();
     void act(async () => {
       setResult('Waiting for confirmation and CS2…');
       try {
-        const response = await window.vault!.craft(account!, ids);
+        const response = await window.vault!.craft(account!, ids, catalogAt);
         if (response.cancelled) {
           setResult('Cancelled. No contract sent.');
           return;
@@ -218,6 +221,12 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
         </div>
         <MarketSelect label="Trade-up market" market={market} change={setMarket} />
       </section>
+      {!!index.excluded && (
+        <div className="tu-note" role="status">
+          Some collections are unavailable because their outcome data is incomplete. Only complete contracts
+          are shown.
+        </div>
+      )}
       {demo && (
         <div className="tu-note">
           Interactive example · Sample prices and a limited outcome pool. No real items can be moved or

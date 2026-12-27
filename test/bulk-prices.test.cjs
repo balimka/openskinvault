@@ -67,8 +67,8 @@ test('two fixed requests serve changing inventories, with a reusable public-only
     )
   );
   assert.deepEqual({ ...result.prices }, { Case: 1.2, Sticker: 0.03 });
-  assert.deepEqual(service.quotes(['Other','Missing']).prices,{Other:0.93});
-  assert.equal(calls.length,2);
+  assert.deepEqual(service.quotes(['Other', 'Missing']).prices, { Other: 0.93 });
+  assert.equal(calls.length, 2);
   assert.equal(result.expires, result.at + 36 * HOUR);
   const stored = JSON.parse(fs.readFileSync(cache, 'utf8'));
   assert.deepEqual(stored.cents, { Case: 120, Sticker: 3, Other: 93 });
@@ -166,4 +166,31 @@ test('pausing aborts requests and ignores responses that arrive after resume', a
   await pending;
   assert.equal(results.length, 1);
   assert.deepEqual({ ...results[0].prices }, { Other: 0.93 });
+});
+
+test('market and output quotes share a fresh revision after a rate-only update', async (t) => {
+  const { create } = setup(t);
+  const at = Date.now() - 2 * HOUR;
+  t.mock.timers.enable({ apis: ['Date'], now: at + 2 * HOUR });
+  let rate = 0.9,
+    last;
+  const service = create(
+    (url) => response(url.endsWith('steam.json') ? prices : { USD: 1, EUR: rate }, at),
+    (v) => {
+      last = v;
+    }
+  );
+  await service.update(inventory);
+  const first = last;
+  const outcome = service.quotes(['Other']);
+  assert.equal(first.fetched, outcome.fetched);
+  assert.equal(outcome.prices.Other, 0.9);
+  rate = 0.95;
+  t.mock.timers.tick(HOUR + 1);
+  await service.update(inventory);
+  assert.equal(last.at, first.at);
+  assert.equal(last.expires, first.expires);
+  assert.notEqual(last.fetched, first.fetched);
+  assert.equal(last.fetched, service.quotes(['Other']).fetched);
+  assert.equal(service.quotes(['Other']).prices.Other, 0.95);
 });

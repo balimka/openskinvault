@@ -92,7 +92,9 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
       requested = false;
       clearInventory();
     }
-    let unresolved = false;
+    let unresolved = false,
+      confirming = false,
+      deferredScan = false;
     active = { user, stop, refresh, move, craft };
 
     function scheduleJoin(delay) {
@@ -170,6 +172,10 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
     });
 
     function backgroundRefresh() {
+      if (confirming) {
+        deferredScan = true;
+        return;
+      }
       const current = controller;
       const revision = inventoryRevision;
       refresh().catch(() => {
@@ -222,7 +228,7 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
       if (isCurrent() && units.some((unit) => !unit.loaded)) queue(60000);
     }
     async function refresh() {
-      if (!controller || moving || !live()) return;
+      if (!controller || confirming || moving || !live()) return;
       if (scan) return scan;
       clearTimeout(scanTimer);
       const current = controller;
@@ -239,6 +245,7 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
     }
 
     async function craft(account, ids, index, confirm, onSubmit) {
+      if (confirming) throw Error('Another confirmation is open.');
       const before = snapshot,
         current = controller;
       function review() {
@@ -257,7 +264,15 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
         return validateContract(before, gc.inventory, index, account, ids);
       }
       const contract = review();
-      if ((await confirm(contract.lines)) !== true) return { cancelled: true };
+      // Keep listening to inventory events while the modal is open. Only defer scheduled reads.
+      confirming = true;
+      try {
+        if ((await confirm(contract.lines)) !== true) return { cancelled: true };
+      } finally {
+        confirming = false;
+        if (deferredScan && live() && controller) queue(500);
+        deferredScan = false;
+      }
       if (JSON.stringify(review()) !== JSON.stringify(contract)) throw Error('Items changed. Review again.');
       onSubmit();
       moving = true;
@@ -279,7 +294,7 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
     }
 
     async function move(unitId, itemId, direction) {
-      if (!controller || !live() || moving || scan || !gc.haveGCSession)
+      if (!controller || !live() || confirming || moving || scan || !gc.haveGCSession)
         throw Error('Wait for a live inventory.');
       const unit = snapshot?.units.find((row) => row.id === unitId);
       const deposit = direction === 'in';

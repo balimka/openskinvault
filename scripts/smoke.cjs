@@ -22,7 +22,7 @@ const fail = (error) => {
 process.on('uncaughtException', fail);
 process.on('unhandledRejection', fail);
 setTimeout(() => fail(Error('Timeout')), 90000);
-app.on('browser-window-created', (_, win) => {
+app.once('browser-window-created', (_, win) => {
   const web = win.webContents;
   web.on('preload-error', (_e, _path, error) => fail(error));
   web.on('console-message', (event) => {
@@ -286,28 +286,121 @@ app.on('browser-window-created', (_, win) => {
     await sleep(250);
     await check('History paused');
     // Exercise the real review UI with local fixtures and a cancelled final confirmation.
-    const {ipcMain}=require('electron');
-    const fixture={name:'Sample',min:0,max:1,tier:5,rarity:'Covert',st:false,collection:'Sample',pool:'test'};
-    const tradeItems=Array.from({length:5},(_,i)=>({id:String(300+i),name:'Sample',marketName:'Sample',
-      trade:{key:'test',wear:i*0.1,quality:4,rarity:6,st:false,extras:false}}));
-    const confirmations=[];
-    for(const channel of ['tradeCatalog','tradePrices','craft'])ipcMain.removeHandler('vault:'+channel);
-    ipcMain.handle('vault:tradeCatalog',()=>({inputs:{test:fixture},pools:{test:[{...fixture,name:'★ Example',vanilla:true}]},at:Date.now()}));
-    ipcMain.handle('vault:tradePrices',()=>({prices:{'★ Example':44},at:Date.now(),expires:Date.now()+60000}));
-    ipcMain.handle('vault:craft',(_event,owner,ids)=>{confirmations.push([owner,ids]);return {cancelled:true};});
-    web.send('vault:changed',{...live,items:tradeItems,prices:{Sample:{at:Date.now(),value:6}}});
+    const { ipcMain } = require('electron');
+    const fixture = {
+      name: 'Sample',
+      min: 0,
+      max: 1,
+      tier: 5,
+      rarity: 'Covert',
+      st: false,
+      collection: 'Sample',
+      pool: 'test',
+    };
+    const tradeItems = Array.from({ length: 5 }, (_, i) => ({
+      id: String(300 + i),
+      name: 'Sample',
+      marketName: 'Sample',
+      trade: { key: 'test', wear: i * 0.1, quality: 4, rarity: 6, st: false, extras: false },
+    }));
+    const confirmations = [];
+    for (const channel of ['tradeCatalog', 'tradePrices', 'craft']) ipcMain.removeHandler('vault:' + channel);
+    const catalogAt = Date.now();
+    let revision = catalogAt,
+      quoteRequests = 0;
+    ipcMain.handle('vault:tradeCatalog', () => ({
+      inputs: { test: fixture },
+      pools: { test: [{ ...fixture, name: '★ Example', vanilla: true }] },
+      at: catalogAt,
+    }));
+    ipcMain.handle('vault:tradePrices', () => {
+      quoteRequests++;
+      return {
+        prices: { '★ Example': revision === catalogAt ? 44 : 49 },
+        fetched: revision,
+        at: catalogAt,
+        expires: catalogAt + 60000,
+      };
+    });
+    ipcMain.handle('vault:craft', (_event, owner, ids, version) => {
+      confirmations.push([owner, ids, version]);
+      return { cancelled: true };
+    });
+    const sendTradeState = () =>
+      web.send('vault:changed', {
+        ...live,
+        items: tradeItems,
+        estimates: { prices: {}, at: catalogAt, expires: catalogAt + 60000, fetched: revision },
+        prices: { Sample: { at: catalogAt, value: 6 } },
+      });
+    sendTradeState();
     await sleep(220);
     await click('nav button:nth-child(6)');
-    for(let i=1;i<=5;i++) await click('.tu-list button:nth-child('+i+')');
+    for (let i = 1; i <= 5; i++) await click('.tu-list button:nth-child(' + i + ')');
     await check('€44.00');
+    await click('.tu-review');
+    await click('dialog[open] input');
+    revision++;
+    sendTradeState();
+    await sleep(350);
+    await check('€49.00');
+    assert.equal(quoteRequests, 2);
+    assert(await js("document.querySelector('dialog[open] .tu-review').disabled"));
+    await click('dialog[open] .tu-head button');
     await click('.tu-review');
     assert(await js("document.querySelector('dialog[open] .tu-review').disabled"));
     await click('dialog[open] input');
-    assert.equal(confirmations.length,0);
+    assert.equal(confirmations.length, 0);
     await capture('trade-review');
     await click('dialog[open] .tu-review');
     await check('Cancelled. No contract sent.');
-    assert.deepEqual(confirmations,[[account.id,tradeItems.map(x=>x.id)]]);
+    assert.deepEqual(confirmations, [[account.id, tradeItems.map((x) => x.id), catalogAt]]);
+    const { confirmTrade } = require(path.join(root, 'electron/confirm.cjs'));
+    const sampleNames = [
+      'Nova | Antique',
+      'P90 | Trigon',
+      'AK-47 | Redline',
+      'AUG | Chameleon',
+      'AWP | Asiimov',
+    ];
+    for (const n of [10, 5]) {
+      const lines = Array.from({ length: n }, (_, i) => ({
+        id: String(80000000000 + i),
+        name: sampleNames[i % 5] + ' (' + ['Field-Tested', 'Minimal Wear', 'Well-Worn'][i % 3] + ')',
+        customized: i === 1,
+        wear: [0.2468821, 0.1256197, 0.4122351][i % 3],
+      }));
+      const answer = confirmTrade(win, 'Demo account', lines);
+      const child = win.getChildWindows()[0];
+      const contents = child.webContents;
+      await new Promise((resolve) => contents.once('did-finish-load', resolve));
+      await sleep(450);
+      const inspect = (code) => contents.executeJavaScript(code);
+      assert.equal(await inspect("document.querySelectorAll('tbody tr').length"), n);
+      assert.equal(
+        await inspect("document.querySelector('#consume').textContent"),
+        'Consume ' + n + ' items'
+      );
+      assert(
+        await inspect(
+          "document.body.scrollHeight<=innerHeight && document.querySelector('main').scrollWidth<=document.querySelector('main').clientWidth"
+        )
+      );
+      assert(await inspect("typeof window.vault==='undefined'"));
+      assert(
+        await inspect(
+          "document.querySelector('main').scrollHeight<=document.querySelector('main').clientHeight"
+        )
+      );
+      await inspect("document.getElementById('consume').click()");
+      await sleep(120);
+      assert(!child.isDestroyed());
+      fs.writeFileSync(path.join(folder, 'confirm-' + n + '.png'), (await contents.capturePage()).toPNG());
+      if (n === 10) contents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+      else child.close();
+      assert.equal(await answer, false);
+      assert.equal(ipcMain.listenerCount('trade:answer'), 0);
+    }
     data.close();
     console.log(
       'PASS offline bridge, overview, ranges, unit view, transfer guard, search, inventory, history, settings, updates, Steam dialog, compact layout, price progress, cooldown, trade-ups and manual review'
