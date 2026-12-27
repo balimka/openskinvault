@@ -13,9 +13,10 @@ html:has(.welcome) {
   isolation: isolate;
 }
 .welcome .brand {
+  --inset: clamp(24px, 4vw, 56px);
   position: absolute;
-  top: clamp(24px, 4vw, 56px);
-  left: clamp(24px, 4vw, 56px);
+  top: var(--inset);
+  left: var(--inset);
   margin: 0;
   gap: 11px;
 }
@@ -110,7 +111,10 @@ html:has(.welcome) {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .welcome .brand,
+  .welcome .brand.arriving {
+    --center: translate(calc(50vw - var(--inset) - 50%), calc(50vh - var(--inset) - 50%));
+    animation: vault-dock 1.36s both;
+  }
   .welcome-loading,
   .welcome-skip {
     animation: vault-rise 0.4s ease-out backwards;
@@ -198,6 +202,23 @@ html:has(.welcome) {
   }
   dialog[open]::backdrop {
     animation: vault-dim 0.18s ease-out;
+  }
+}
+@keyframes vault-dock {
+  0% {
+    transform: var(--center) scale(2.62);
+    opacity: 0;
+    animation-timing-function: cubic-bezier(0.16, 0.76, 0.28, 1);
+  }
+  25%,
+  46% {
+    transform: var(--center) scale(3);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.66, 0, 0.18, 1);
+  }
+  100% {
+    transform: translate(0, 0) scale(1);
+    opacity: 1;
   }
 }
 @keyframes vault-letter-in {

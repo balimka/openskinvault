@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ArrowRight } from 'lucide-react';
 import type { State } from './model';
 import './motion.css';
@@ -53,6 +53,8 @@ export function Welcome({
   received: boolean;
   finish: (visible: false) => void;
 }) {
+  const brand = useRef<HTMLSpanElement>(null);
+  const [docked, setDocked] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [revealing, setRevealing] = useState(false);
   const [slow, setSlow] = useState(false);
@@ -65,9 +67,19 @@ export function Welcome({
   const skip = live.status === 'paused' || live.status === 'error' || !!live.qr;
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   useEffect(() => {
+    if (reduced || !brand.current?.getAnimations().length) {
+      setDocked(true);
+      return;
+    }
+    // Hidden tray windows can delay animation events.
+    const fallback = setTimeout(() => setDocked(true), 1700);
+    return () => clearTimeout(fallback);
+  }, [reduced]);
+  useEffect(() => {
+    if (!docked) return;
     const minimum = setTimeout(() => setShown(label), reduced ? 0 : 1150);
     return () => clearTimeout(minimum);
-  }, [label, reduced]);
+  }, [docked, label, reduced]);
   useEffect(() => {
     if (skip) finish(false);
     else if (ready && shown === label) setLeaving(true);
@@ -106,6 +118,7 @@ export function Welcome({
         if (e.animationName === 'vault-swipe') setRevealing(true);
       }}
       onAnimationEnd={(e) => {
+        if (e.animationName === 'vault-dock') setDocked(true);
         if (e.animationName === 'vault-swipe') finish(false);
       }}
     >
@@ -113,30 +126,32 @@ export function Welcome({
         <Contours />
         <Contours />
       </div>
-      <span className="brand">
+      <span ref={brand} className={docked ? 'brand' : 'brand arriving'}>
         <img src="./vault.svg" alt="" />
         OpenVault
       </span>
-      <div className="welcome-center">
-        <Greeting key={label} label={label} />
-        <div className="welcome-loading" role="status">
-          <div className="welcome-track" aria-hidden="true">
-            {ready || measured ? (
-              <i style={{ transform: 'scaleX(' + (ready ? 1 : read / total) + ')' }} />
-            ) : (
-              <i className="scanning" />
-            )}
-          </div>
-          <div>
-            {status}
-            {!ready && measured && (
-              <b>
-                {read} / {total}
-              </b>
-            )}
+      {docked && (
+        <div className="welcome-center">
+          <Greeting key={label} label={label} />
+          <div className="welcome-loading" role="status">
+            <div className="welcome-track" aria-hidden="true">
+              {ready || measured ? (
+                <i style={{ transform: 'scaleX(' + (ready ? 1 : read / total) + ')' }} />
+              ) : (
+                <i className="scanning" />
+              )}
+            </div>
+            <div>
+              {status}
+              {!ready && measured && (
+                <b>
+                  {read} / {total}
+                </b>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
       {slow && !ready && (
         <button className="welcome-skip" onClick={() => finish(false)}>
           Continue in background <ArrowRight size={17} />

@@ -54,7 +54,7 @@ app.once('browser-window-created', (_, win) => {
   const check = async (text) =>
     assert(await js('document.body.innerText.includes(' + JSON.stringify(text) + ')'), text);
   async function waitForOverview() {
-    for (let i = 0; i < 50 && await js("!!document.querySelector('.welcome')"); i++) await sleep(100);
+    for (let i = 0; i < 70 && await js("!!document.querySelector('.welcome')"); i++) await sleep(100);
     assert(await js("!document.querySelector('.shell').inert && document.querySelector('main h1').textContent === 'Overview'"));
   }
   web.once('did-finish-load', async () => {
@@ -64,7 +64,8 @@ app.once('browser-window-created', (_, win) => {
     await waitForOverview();
     await check('Demo mode');
     // Let GitHub previews show the entire table without scrollbars or mid-transition frames.
-    await web.insertCSS('* { transition: none !important; animation: none !important }');
+    const still = '* { transition: none !important; animation: none !important }';
+    const freeze = await web.insertCSS(still);
     win.setContentSize(1440, 1060);
     await capture('overview');
     await click('.segments button:nth-child(2)');
@@ -183,11 +184,36 @@ app.once('browser-window-created', (_, win) => {
     offline.close();
     const data = createHistory({ dir: temp, fetch: () => assert.fail('Unexpected network request') });
     const account = { id: 'fixture', name: 'Test profile' };
+    await web.removeInsertedCSS(freeze);
+    const hold = await web.insertCSS('.welcome .brand.arriving { animation-play-state: paused !important }');
     web.send('vault:changed', {
       ...await js('window.vault.getState()'), status: 'connected',
       preparing: { name: account.name, read: 3, total: 10 },
     });
     await sleep(250);
+    if (await js("matchMedia('(prefers-reduced-motion: no-preference)').matches")) {
+      assert(await js(`(() => {
+        const logo = document.querySelector('.welcome .brand');
+        const animation = logo.getAnimations().find(a => a.animationName === 'vault-dock');
+        animation.currentTime = animation.effect.getTiming().duration * .35;
+        const rect = logo.getBoundingClientRect();
+        const centered = Math.abs(rect.x + rect.width / 2 - innerWidth / 2) < 2 &&
+          Math.abs(rect.y + rect.height / 2 - innerHeight / 2) < 2;
+        const first = centered && !document.querySelector('.welcome-center');
+        animation.finish();
+        return first;
+      })()`), 'OpenVault appears alone in the center');
+    }
+    await web.removeInsertedCSS(hold);
+    for (let i = 0; i < 25 && !await js("!!document.querySelector('.greeting')"); i++) {
+      await frame(web);
+      await sleep(100);
+    }
+    assert(await js(`(() => {
+      const rect = document.querySelector('.welcome .brand').getBoundingClientRect();
+      return rect.left < 60 && rect.top < 60 && rect.height <= 41;
+    })()`), 'Brand moves to the top left before the greeting');
+    await web.insertCSS(still);
     assert.equal(await js("document.querySelector('.greeting').textContent"), 'Welcome, Test profile');
     assert(await js("document.querySelector('.shell').inert"));
     await check('3 / 10');
