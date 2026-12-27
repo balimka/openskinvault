@@ -13,8 +13,11 @@ const DAY = 86_400_000;
 // Steam returns localized strings. Reject ambiguous amounts and foreign currency.
 function euroCents(raw) {
   if (typeof raw !== 'string') return null;
-  const amount = raw.replace(/[\s\u00a0\u202f]/g, '').replace(/^(€|EUR)|(€|EUR)$/g, '');
-  if (amount === raw.replace(/\s/g, '')) return null;
+  const compact = raw.replace(/\s/g, '');
+  const numeric = compact.replace(/^(€|EUR)|(€|EUR)$/g, '');
+  if (numeric === compact) return null;
+  // Steam's German format can use two dashes for zero cents, e.g. 4,--€.
+  const amount = numeric.replace(/,--$/, ',00');
   if (
     !/^(?:\d+|\d{1,3}(?:\.\d{3})+),\d{2}$/.test(amount) &&
     !/^(?:\d+|\d{1,3}(?:,\d{3})+)\.\d{2}$/.test(amount)

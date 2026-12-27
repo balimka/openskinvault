@@ -214,6 +214,20 @@ test('one visible batch spans successive cache expirations without fetching any 
   assert.equal(h.progress('A'), undefined);
 });
 
+test('Steam whole-euro listings count toward history only with valid grouping and currency', async (t) => {
+  const amounts = ['4,--€', '1.234,-- €', '1.23,--€', '4,--', '4,-€', '0,--€', '4,--$'];
+  const { h, tick } = setup(t, (n) => price(amounts[n - 1]));
+  const items = amounts.map((_, i) => ({ id: String(i), marketName: 'Item ' + i }));
+  const units = items.map((item) => ({ ...unit, id: item.id, items: [item], count: 1 }));
+  h.update({ ...snapshot, units });
+  for (let i = 0; i < items.length; i++) await tick(i ? 4000 : 0);
+  const { prices, history } = h.get('A');
+  assert.deepEqual(Object.keys(prices).sort(), ['Item 0', 'Item 1']);
+  assert.equal(history['0'][0].value, 4);
+  assert.equal(history['1'][0].value, 1234);
+  assert.equal(history.total, undefined);
+});
+
 test('rates unique names in EUR, prices loose items separately and persists account history', async (t) => {
   const { h, open, calls, tick } = setup(t, (n) => price(n === 1 ? '1.234,56 €' : '€1,000.12'));
   h.update({ ...snapshot, items: [crate, { ...crate, marketName: 'Loose' }] });
