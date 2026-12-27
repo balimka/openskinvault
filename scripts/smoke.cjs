@@ -70,7 +70,8 @@ app.on('browser-window-created', (_, win) => {
     win.setContentSize(1440, 1270);
     await capture('history');
     await click('nav.lower button');
-    await check('Start with Windows');
+    assert.equal(await js('window.vault.platform'), process.platform);
+    await check(process.platform === 'win32' ? 'Start with Windows' : 'Start at login');
     const info = await js('window.vault.getUpdate()');
     assert.equal(info.status, 'disabled');
     await check(info.version);

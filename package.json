@@ -3,6 +3,7 @@
   "productName": "OpenVault CS2",
   "version": "0.1.0-alpha.2",
   "description": "A local CS2 inventory and storage portfolio",
+  "homepage": "https://github.com/balimka/openvault-cs2",
   "license": "MIT",
   "author": "OpenVault contributors",
   "private": true,
@@ -14,10 +15,12 @@
     "postinstall": "install-electron",
     "icon": "node scripts/icon.cjs",
     "dev": "vite",
-    "build": "tsc --noEmit && vite build && node scripts/notices.cjs",
+    "build": "tsc --noEmit && vite build && node scripts/icon.cjs --desktop && node scripts/notices.cjs",
     "start": "npm run build && electron .",
     "test": "node --test test/*.test.cjs",
     "pack:win": "npm run build && electron-builder --win nsis --x64 --publish never && node scripts/check-release.cjs",
+    "pack:linux": "npm run build && electron-builder --linux AppImage --publish never",
+    "pack:mac": "npm run build && electron-builder --mac dmg --publish never",
     "smoke": "electron scripts/smoke.cjs --smoke",
     "smoke:update": "electron scripts/smoke-update.cjs"
   },
@@ -68,6 +71,25 @@
       "perMachine": false,
       "deleteAppDataOnUninstall": false,
       "artifactName": "OpenVault-CS2-Setup-${version}-x64.${ext}"
+    },
+    "toolsets": {
+      "appimage": "1.0.3"
+    },
+    "linux": {
+      "executableName": "openvault-cs2",
+      "category": "Utility",
+      "icon": "dist/vault.png",
+      "target": "AppImage",
+      "executableArgs": [],
+      "artifactName": "OpenVault-CS2-${version}-linux-${arch}.${ext}"
+    },
+    "mac": {
+      "category": "public.app-category.utilities",
+      "icon": "dist/vault.png",
+      "target": "dmg",
+      "identity": "-",
+      "notarize": false,
+      "artifactName": "OpenVault-CS2-${version}-mac-${arch}.${ext}"
     },
     "win": {
       "executableName": "OpenVault CS2",

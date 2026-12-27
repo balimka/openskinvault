@@ -38,7 +38,10 @@ export function UpdateSetting({ info }: { info: AppUpdate }) {
   const text = {
     idle: 'Checks GitHub automatically every 4 hours.',
     current: 'You’re up to date.',
-    disabled: 'Available in the installed Windows app.',
+    disabled:
+      api?.platform === 'linux' || api?.platform === 'darwin'
+        ? 'Install new versions manually from OpenVault releases on GitHub.'
+        : 'Available in the installed Windows app.',
     checking: 'Checking GitHub for updates…',
     available: 'Version ' + next + ' is available.',
     downloading: 'Downloading ' + next + ' · ' + percent + '%',

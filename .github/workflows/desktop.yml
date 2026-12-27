@@ -1,0 +1,63 @@
+name: Desktop checks
+on:
+  push:
+    branches: [feature/desktop-platforms]
+    paths-ignore: ['**/*.md', 'docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    name: ${{ matrix.os }} · ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, arch: x64, target: linux }
+          - { os: macos-15, arch: arm64, target: mac }
+          - { os: macos-15-intel, arch: x64, target: mac }
+          - { os: windows-2025, arch: x64, target: win }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: node -e "require('node:assert').equal(process.arch, '${{ matrix.arch }}')"
+      - run: npm ci
+      - run: npm test
+      - run: npm run pack:${{ matrix.target }}
+      - name: Exercise packaged code in an isolated profile
+        shell: bash
+        run: |
+          asar=$(find out -name app.asar -type f -print -quit)
+          test -f "$asar"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a -s '-screen 0 1920x1440x24' npm run smoke -- "$asar"
+          else
+            npm run smoke -- "$asar"
+          fi
+      - if: runner.os == 'Windows'
+        run: npm run smoke:update
+      - if: runner.os == 'macOS'
+        name: Verify the disk image and ad hoc signature
+        run: |
+          hdiutil verify out/*.dmg
+          codesign --verify --deep --strict out/mac*/*.app
+      - if: runner.os == 'Linux'
+        name: Verify the AppImage
+        run: |
+          out/*.AppImage --appimage-extract >/dev/null
+          test -x squashfs-root/AppRun
+          test -x squashfs-root/openvault-cs2
+          cmp out/linux-unpacked/resources/app.asar squashfs-root/resources/app.asar

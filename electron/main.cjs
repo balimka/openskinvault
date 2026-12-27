@@ -5,19 +5,19 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { createUpdates } = require('./updates.cjs');
 
-const backgroundFlag = '--start-in-tray';
+const { macStartup, linuxStartup, launchMode, backgroundFlag } = require('./desktop.cjs');
 const title = 'OpenVault CS2';
 const page = path.join(__dirname, '../dist/index.html');
 const pageURL = pathToFileURL(page).href;
-const icon = path.join(__dirname, '../dist/vault.ico');
+const icon = path.join(__dirname, '../dist', process.platform === 'win32' ? 'vault.ico' : 'vault.png');
 const interval = 15 * 60 * 1000;
 
-function localSession(dir, safeStorage) {
+function localSession(dir, safeStorage, platform = process.platform) {
   const file = path.join(dir, 'steam-login.bin');
   function available() {
     return (
       safeStorage.isEncryptionAvailable() &&
-      (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text')
+      (platform !== 'linux' || !['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend()))
     );
   }
   function load() {
@@ -206,6 +206,8 @@ function createRuntime({ dir, fetch, session, startup, notify, notifyPrices, cre
 function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
   const smoke = !app.isPackaged && process.argv.includes('--smoke');
   const windows = process.platform === 'win32';
+  const mac = process.platform === 'darwin';
+  const linux = process.platform === 'linux';
   if (windows) app.setAppUserModelId('app.openvault.cs2');
   if (!smoke && !app.requestSingleInstanceLock()) {
     app.quit();
@@ -282,6 +284,10 @@ function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
   app.on('second-instance', (_event, args) => {
     if (!args.includes(backgroundFlag)) show();
   });
+  if (mac && !smoke)
+    app.on('activate', () => {
+      if (win && !win.isDestroyed()) show();
+    });
   app.on('before-quit', () => {
     quitting = true;
   });
@@ -315,7 +321,11 @@ function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
           webviewTag: false,
         },
       });
-      win.removeMenu();
+      if (!mac) win.removeMenu();
+      else
+        Menu.setApplicationMenu(
+          Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }])
+        );
       const contents = win.webContents;
       contents.setWindowOpenHandler(() => ({ action: 'deny' }));
       contents.on('will-navigate', (event) => event.preventDefault());
@@ -323,11 +333,12 @@ function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
       contents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
       contents.session.setPermissionCheckHandler(() => false);
       win.on('page-title-updated', (event) => event.preventDefault());
-      if (windows && !smoke) {
+      if ((windows || mac || linux) && !smoke) {
         try {
-          tray = new Tray(icon);
+          const trayIcon = mac ? 'vaultTemplate.png' : linux ? 'tray.png' : 'vault.ico';
+          tray = new Tray(path.join(__dirname, '../dist', trayIcon));
           tray.setToolTip(title);
-          tray.on('click', show);
+          if (!mac) tray.on('click', show);
           tray.setContextMenu(
             Menu.buildFromTemplate([
               { label: 'Show OpenVault', click: show },
@@ -344,16 +355,25 @@ function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
         quitting = true;
       });
       win.on('close', (event) => {
-        if (!quitting && tray && !tray.isDestroyed()) {
+        // A Linux tray can exist even if no desktop indicator host is installed.
+        if (!quitting && !linux && tray && !tray.isDestroyed()) {
           event.preventDefault();
           win.hide();
         }
       });
       win.once('ready-to-show', () => {
-        if (!smoke && (earlyShow || !tray || !process.argv.includes(backgroundFlag))) show();
+        if (smoke) return;
+        const login = mac && app.isPackaged && app.getLoginItemSettings().wasOpenedAtLogin;
+        const mode = launchMode(process.platform, process.argv, !!tray, login);
+        if (earlyShow || mode === 'show') show();
+        else if (mode === 'minimize') {
+          win.showInactive();
+          win.minimize();
+        }
       });
 
-      const enabled = windows && app.isPackaged && fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'));
+      const enabled =
+        windows && app.isPackaged && fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'));
       updates = createUpdates({
         version: require('../package.json').version,
         updater: enabled ? new (require('electron-updater').NsisUpdater)() : null,
@@ -390,7 +410,11 @@ function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
               if (!quitting && !win.isDestroyed()) contents.send('vault:prices', sync);
             },
             session: localSession(dir, safeStorage),
-            startup: windowsStartup(app, windows && !!tray && app.isPackaged),
+            startup: linux
+              ? linuxStartup(app, app.isPackaged)
+              : mac
+              ? macStartup(app, !!tray && app.isPackaged)
+              : windowsStartup(app, windows && !!tray && app.isPackaged),
             createSteam: require('./steam.cjs').createSteam,
             createHistory: require('./history.cjs').createHistory,
           });

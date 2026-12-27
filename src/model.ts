@@ -35,6 +35,7 @@ export type AppUpdate = {
   message?: string;
 };
 export interface Vault {
+  platform: 'win32' | 'darwin' | 'linux';
   onPrices(callback: (sync?: PriceSync) => void): () => void;
   getUpdate(): Promise<AppUpdate>;
   onUpdate(callback: (info: AppUpdate) => void): () => void;

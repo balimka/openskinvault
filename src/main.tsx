@@ -53,6 +53,13 @@ const pages = [
   ['Price history', ChartNoAxesCombined],
 ] as const;
 const api = window.vault;
+const startupName = api?.platform === 'win32' ? 'Start with Windows' : 'Start at login';
+const startupHelp =
+  api?.platform === 'linux'
+    ? 'Start minimized. Use Minimize to keep tracking in the background. Closing the window quits OpenVault.'
+    : api?.platform === 'darwin'
+    ? 'Start in the menu bar. Click the Dock icon to reopen OpenVault.'
+    : 'Launch in the system tray. Remember your Steam login to resume tracking automatically.';
 function PriceProgress({ sync }: { sync: PriceSync }) {
   const total = sync.done + sync.waiting.length;
   const percent = Math.floor((sync.done * 100) / total);
@@ -515,16 +522,14 @@ function App() {
             </Setting>
             <Setting
               icon={<MonitorCog />}
-              name="Start with Windows"
+              name={startupName}
               description={
-                live.canStartup
-                  ? 'Launch in the system tray. Remember your Steam login to resume tracking automatically.'
-                  : 'Available in the packaged Windows app with the system tray enabled.'
+                live.canStartup ? startupHelp : 'Available in the packaged desktop app on supported systems.'
               }
             >
               <button
                 role="switch"
-                aria-label="Start with Windows"
+                aria-label={startupName}
                 aria-checked={live.startup}
                 className="switch"
                 disabled={!live.canStartup || busy}
