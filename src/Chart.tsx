@@ -1,0 +1,206 @@
+import { useId, useState } from 'react';
+import { ArrowDownRight, ArrowUpRight, Eye, EyeOff, Minus } from 'lucide-react';
+import { DAY, delta, euro, ranges, timestamp, type Quote } from './model';
+
+function coordinates(
+  points: Quote[],
+  w: number,
+  h: number,
+  from: number,
+  to: number,
+  low: number,
+  high: number
+) {
+  return points.map((p) => ({
+    x: ((p.at - from) * w) / (to - from || 1),
+    y: h - ((p.value - low) * h) / (high - low || 1),
+    p,
+  }));
+}
+function path(coords: { x: number; y: number }[]) {
+  return coords.map(({ x, y }, i) => (i ? 'L' : 'M') + x.toFixed(2) + ' ' + y.toFixed(2)).join('');
+}
+function thin(list: Quote[], limit: number) {
+  if (list.length <= limit) return list;
+  return Array.from({ length: limit }, (_, i) => list[Math.round((i * (list.length - 1)) / (limit - 1))]);
+}
+export function Spark({ points, up }: { points: Quote[]; up: boolean }) {
+  if (points.length < 2) return <span className="muted">—</span>;
+  const id = points.map((p) => p.value);
+  const low = Math.min(...id),
+    high = Math.max(...id);
+  const coords = coordinates(thin(points, 55), 105, 25, points[0].at, points.at(-1)!.at, low, high);
+  return (
+    <svg className="spark" viewBox="-1 -2 107 29" aria-hidden="true">
+      <path
+        d={path(coords)}
+        fill="none"
+        stroke={up ? '#00a56a' : '#e86661'}
+        strokeWidth="1.85"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+export function Change({ change, large = false }: { change: ReturnType<typeof delta>; large?: boolean }) {
+  if (!change) return <span className="muted">{large ? 'Waiting for a baseline' : '—'}</span>;
+  const { diff, percent } = change;
+  const Icon = diff > 0 ? ArrowUpRight : diff < 0 ? ArrowDownRight : Minus;
+  const sign = diff > 0 ? '+' : diff < 0 ? '−' : '';
+  return (
+    <span
+      className={'change ' + (diff < 0 ? 'neg' : diff === 0 ? 'flat' : 'pos')}
+      title={sign + euro(Math.abs(diff))}
+    >
+      <Icon size={large ? 17 : 15} strokeWidth={2.25} />
+      {large || percent === undefined ? sign + euro(Math.abs(diff)) : ''}
+      {percent !== undefined &&
+        (large ? ' (' + Math.abs(percent).toFixed(2) + '%)' : sign + Math.abs(percent).toFixed(2) + '%')}
+    </span>
+  );
+}
+export function Trend({
+  points,
+  days,
+  select,
+  value,
+  title,
+  now,
+}: {
+  points: Quote[];
+  days: number;
+  select: (d: number) => void;
+  value?: number;
+  title: string;
+  now: number;
+}) {
+  const [cursor, setCursor] = useState<number>();
+  const [mask, setMask] = useState(false);
+  const id = useId();
+  const from = now - days * DAY;
+  const filtered = thin(
+    points.filter((p) => p.at >= from && p.at <= now),
+    225
+  );
+  const vals = filtered.map((p) => p.value);
+  const min = Math.min(...vals),
+    max = Math.max(...vals);
+  const gap = max - min || Math.max(1, min * 0.03);
+  const low = Math.max(0, min - gap * 0.12),
+    high = max + gap * 0.12;
+  const coords = coordinates(filtered, 700, 160, from, now, low, high);
+  const focus =
+    cursor !== undefined && coords.length > 0
+      ? coords.reduce((best, c) => (Math.abs(c.x - cursor) < Math.abs(best.x - cursor) ? c : best))
+      : undefined;
+  const point = focus || coords.at(-1);
+  const d = path(coords);
+  const stamp = (at: number) =>
+    new Date(at).toLocaleString(
+      'en-GB',
+      days === 1 ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short' }
+    );
+  const baseline = delta(points, days, value, now);
+  return (
+    <section className="trend panel">
+      <div className="trend-top">
+        <div>
+          <div className="eyeline">
+            {title}
+            <button
+              className="eye"
+              aria-label={mask ? 'Show chart values' : 'Hide chart values'}
+              onClick={() => setMask(!mask)}
+            >
+              {mask ? <EyeOff size={16} /> : <Eye size={16} />}
+            </button>
+          </div>
+          <div className="hero-value">{mask ? '••••••' : euro(value)}</div>
+          <div className="gain">
+            {!mask && <Change large change={baseline} />}
+            <span>{days === 1 ? 'Past 24 hours' : 'Past ' + days + ' days'}</span>
+          </div>
+        </div>
+        <div className="segments" aria-label="Time range">
+          {ranges.map((r) => (
+            <button
+              key={r}
+              onClick={() => {
+                select(r);
+                setCursor(undefined);
+              }}
+              aria-pressed={days === r}
+            >
+              {r === 1 ? '24H' : r + 'D'}
+            </button>
+          ))}
+        </div>
+      </div>
+      {point && coords.length > 1 ? (
+        <div className="graph">
+          <div
+            className="plot"
+            onPointerLeave={() => setCursor(undefined)}
+            onPointerMove={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              setCursor(((e.clientX - rect.x) * 700) / rect.width);
+            }}
+          >
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="gridline" style={{ top: (i * 100) / 3 + '%' }}>
+                <span>
+                  {mask
+                    ? '•••'
+                    : '€' +
+                      (high - ((high - low) * i) / 3).toLocaleString('en-US', { maximumFractionDigits: 0 })}
+                </span>
+              </div>
+            ))}
+            <svg viewBox="0 0 700 160" preserveAspectRatio="none" aria-label="Portfolio value over time">
+              <defs>
+                <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
+                  <stop stopColor="#b4ff00" stopOpacity=".33" />
+                  <stop offset="1" stopColor="#b4ff00" stopOpacity=".008" />
+                </linearGradient>
+              </defs>
+              <path
+                d={d + ' L' + coords.at(-1)!.x + ' 160 L' + coords[0].x + ' 160 Z'}
+                fill={'url(#' + id + ')'}
+              />
+              <path
+                vectorEffect="non-scaling-stroke"
+                d={d}
+                stroke="#b4ff00"
+                strokeWidth="2.8"
+                fill="none"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              />
+            </svg>
+            <div className="plot-dot" style={{ left: point.x / 7 + '%', top: point.y / 1.6 + '%' }} />
+            {focus && (
+              <div
+                className="plot-tip"
+                style={{
+                  left: 'clamp(72px,' + focus.x / 7 + '%, calc(100% - 72px))',
+                  top: 'clamp(5px,' + focus.y / 1.6 + '%, 100%)',
+                }}
+              >
+                {timestamp(focus.p.at)}
+                <strong>{mask ? '••••' : euro(focus.p.value)}</strong>
+              </div>
+            )}
+            <div className="ticks">
+              {Array.from({ length: 6 }, (_, i) => (
+                <span key={i}>{stamp(from + (days * DAY * i) / 5)}</span>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="graph-empty">The chart appears after two recorded values.</div>
+      )}
+    </section>
+  );
+}

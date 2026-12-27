@@ -1,0 +1,382 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+const backgroundFlag = '--start-in-tray';
+const title = 'OpenVault CS2';
+const page = path.join(__dirname, '../dist/index.html');
+const pageURL = pathToFileURL(page).href;
+const icon = path.join(__dirname, '../dist/vault.ico');
+const interval = 15 * 60 * 1000;
+
+function localSession(dir, safeStorage) {
+  const file = path.join(dir, 'steam-login.bin');
+  function available() {
+    return (
+      safeStorage.isEncryptionAvailable() &&
+      (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text')
+    );
+  }
+  function load() {
+    if (!fs.existsSync(file)) return null;
+    if (!available()) throw Error('Secure storage unavailable. Sign in again.');
+    return safeStorage.decryptString(fs.readFileSync(file));
+  }
+  function save(token) {
+    if (token === null) {
+      fs.rmSync(file, { force: true });
+      return;
+    }
+    if (!available()) throw Error('Secure storage unavailable. Disable Remember and try again.');
+    const temp = file + '.tmp';
+    const encrypted = safeStorage.encryptString(token);
+    try {
+      fs.writeFileSync(temp, encrypted, { mode: 0o600 });
+      fs.renameSync(temp, file);
+    } finally {
+      fs.rmSync(temp, { force: true });
+    }
+  }
+  return { load, save, exists: () => fs.existsSync(file) };
+}
+
+function windowsStartup(app, supported) {
+  const launch = { path: app.getPath('exe'), args: [backgroundFlag] };
+  function enabled() {
+    if (!supported) return false;
+    const state = app.getLoginItemSettings(launch);
+    return state.openAtLogin && state.executableWillLaunchAtLogin;
+  }
+  function set(value) {
+    if (!supported || typeof value !== 'boolean') throw Error('Windows startup is unavailable.');
+    app.setLoginItemSettings({ ...launch, openAtLogin: value, enabled: value });
+    if (enabled() !== value) throw Error('Check Startup Apps in Windows Settings.');
+  }
+  return { supported, enabled, set };
+}
+
+function createRuntime({ dir, fetch, session, startup, notify, createSteam, createHistory }) {
+  const state = {
+    status: 'offline',
+    units: [],
+    items: [],
+    startup: startup.enabled(),
+    canStartup: startup.supported,
+    remembered: session.exists(),
+  };
+  let closed = false;
+  let checking = false;
+  let moving = false;
+  let media = {};
+  let dirty = true;
+  let refreshTimer;
+  const history = createHistory({
+    dir,
+    fetch,
+    emit: () => {
+      dirty = true;
+      if (!closed) notify();
+    },
+  });
+
+  function read() {
+    if (dirty) {
+      media = state.account ? history.get(state.account.id) : { prices: {}, history: {} };
+      dirty = false;
+    }
+    return { ...state, ...media };
+  }
+  function updateTimer() {
+    clearInterval(refreshTimer);
+    if (state.status !== 'connected') {
+      history.pause();
+      return;
+    }
+    refreshTimer = setInterval(() => {
+      refresh(false).catch(() => {
+        if (!closed && state.status === 'connected') {
+          state.message = 'Inventory refresh failed. Retrying automatically.';
+          notify();
+        }
+      });
+    }, interval);
+  }
+  function event(message) {
+    if (closed) return;
+    if (message.type === 'status') {
+      state.status = message.status;
+      state.message = message.message;
+      if (state.status !== 'connecting') delete state.qr;
+      if (state.status === 'offline' || state.status === 'error') {
+        delete state.account;
+        state.units = [];
+        state.items = [];
+        dirty = true;
+      }
+      updateTimer();
+    } else if (message.type === 'qr') {
+      state.qr = message.url;
+    } else if (message.type === 'inventory' && state.status === 'connected') {
+      const { account, items, units } = message;
+      Object.assign(state, { account, items, units });
+      dirty = true;
+      history.update({ account, items, units });
+    }
+    notify();
+  }
+  function save(token) {
+    session.save(token);
+    state.remembered = session.exists();
+    if (!closed) notify();
+  }
+  const steam = createSteam({ dir, fetch, load: session.load, save, emit: event });
+  async function refresh(manual = true) {
+    if (closed || checking || moving || state.status !== 'connected') return;
+    checking = true;
+    try {
+      await steam.refresh();
+      if (manual && !closed && state.status === 'connected') history.refresh();
+    } finally {
+      checking = false;
+    }
+  }
+  async function move(unitId, itemId, direction) {
+    if (closed || moving || checking || state.status !== 'connected')
+      throw Error('Wait for a live inventory.');
+    const unit = state.units.find((entry) => entry.id === unitId);
+    if (!unit || !unit.loaded || !['in', 'out'].includes(direction))
+      throw Error('Select a loaded storage unit.');
+    const source = direction === 'in' ? state.items : unit.items;
+    if (!source.some((item) => item.id === itemId)) throw Error('Item is no longer available.');
+    if (direction === 'in' && unit.count >= 1000) throw Error('Storage unit is full.');
+    // History resumes only with the inventory sent after Steam reconciles a move.
+    history.pause();
+    moving = true;
+    try {
+      await steam.move(unitId, itemId, direction);
+    } catch (error) {
+      if (!closed && state.status === 'connected') await steam.refresh().catch(() => {});
+      throw error;
+    } finally {
+      moving = false;
+    }
+  }
+  return {
+    read,
+    refresh,
+    move,
+    async login(remember) {
+      if (typeof remember !== 'boolean' || !['offline', 'error'].includes(state.status)) {
+        throw Error('Cancel the current session first.');
+      }
+      await steam.login(remember);
+    },
+    async resume() {
+      if (state.remembered) await steam.resume();
+    },
+    async logout() {
+      if (moving) throw Error('Wait for the move to finish.');
+      await steam.logout();
+    },
+    setStartup(enabled) {
+      startup.set(enabled);
+      state.startup = enabled;
+      notify();
+    },
+    close() {
+      closed = true;
+      clearInterval(refreshTimer);
+      try {
+        steam.close();
+      } finally {
+        history.close();
+      }
+    },
+  };
+}
+
+function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
+  const smoke = !app.isPackaged && process.argv.includes('--smoke');
+  const windows = process.platform === 'win32';
+  if (windows) app.setAppUserModelId('app.openvault.cs2');
+  if (!smoke && !app.requestSingleInstanceLock()) {
+    app.quit();
+    return;
+  }
+  let win, tray, runtime, update;
+  let quitting = false;
+  let earlyShow = false;
+  let fallback = {
+    status: 'offline',
+    units: [],
+    items: [],
+    prices: {},
+    history: {},
+    startup: false,
+    canStartup: false,
+    remembered: false,
+  };
+
+  function show() {
+    if (!win) {
+      earlyShow = true;
+      return;
+    }
+    if (win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  }
+  function state() {
+    return runtime ? runtime.read() : fallback;
+  }
+  function notify() {
+    // Batch progress events when many units are being scanned.
+    if (quitting || update) return;
+    update = setTimeout(() => {
+      update = undefined;
+      if (!win || win.isDestroyed()) return;
+      const snapshot = state();
+      if (tray && !tray.isDestroyed()) {
+        const labels = {
+          paused: 'History paused while playing',
+          offline: 'Sign in to Steam',
+          connecting: 'Connecting',
+          connected: 'Connected',
+          error: 'Check Steam connection',
+        };
+        tray.setToolTip(title + ' · ' + labels[snapshot.status]);
+      }
+      win.webContents.send('vault:changed', snapshot);
+    }, 100);
+  }
+  function api(channel, handler) {
+    ipcMain.handle('vault:' + channel, (_event, ...args) => {
+      const frame = _event.senderFrame;
+      if (
+        !win ||
+        win.isDestroyed() ||
+        win.webContents !== _event.sender ||
+        frame !== win.webContents.mainFrame ||
+        !frame ||
+        frame.url.split('#')[0] !== pageURL
+      ) {
+        throw Error('Invalid window.');
+      }
+      if (!runtime && channel !== 'state') throw Error('Desktop services are unavailable.');
+      return handler(...args);
+    });
+  }
+  app.on('second-instance', (_event, args) => {
+    if (!args.includes(backgroundFlag)) show();
+  });
+  app.on('before-quit', () => {
+    quitting = true;
+  });
+  app.on('will-quit', () => {
+    clearTimeout(update);
+    if (tray && !tray.isDestroyed()) tray.destroy();
+    runtime?.close();
+  });
+  app.on('window-all-closed', () => app.quit());
+
+  app
+    .whenReady()
+    .then(async () => {
+      win = new BrowserWindow({
+        title,
+        icon,
+        width: 1440,
+        height: 935,
+        minWidth: 1024,
+        minHeight: 700,
+        show: false,
+        backgroundColor: '#f1f3f4',
+        autoHideMenuBar: true,
+        webPreferences: {
+          preload: path.join(__dirname, 'preload.cjs'),
+          nodeIntegration: false,
+          contextIsolation: true,
+          sandbox: true,
+          backgroundThrottling: false,
+          webviewTag: false,
+        },
+      });
+      win.removeMenu();
+      const contents = win.webContents;
+      contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      contents.on('will-navigate', (event) => event.preventDefault());
+      contents.on('will-attach-webview', (event) => event.preventDefault());
+      contents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+      contents.session.setPermissionCheckHandler(() => false);
+      win.on('page-title-updated', (event) => event.preventDefault());
+      if (windows && !smoke) {
+        try {
+          tray = new Tray(icon);
+          tray.setToolTip(title);
+          tray.on('click', show);
+          tray.setContextMenu(
+            Menu.buildFromTemplate([
+              { label: 'Show OpenVault', click: show },
+              { type: 'separator' },
+              { label: 'Quit', click: () => app.quit() },
+            ])
+          );
+        } catch {
+          tray?.destroy();
+          tray = undefined;
+        }
+      }
+      win.on('session-end', () => {
+        quitting = true;
+      });
+      win.on('close', (event) => {
+        if (!quitting && tray && !tray.isDestroyed()) {
+          event.preventDefault();
+          win.hide();
+        }
+      });
+      win.once('ready-to-show', () => {
+        if (!smoke && (earlyShow || !tray || !process.argv.includes(backgroundFlag))) show();
+      });
+
+      api('state', state);
+      api('login', (remember) => runtime.login(remember));
+      api('logout', () => runtime.logout());
+      api('refresh', () => runtime.refresh());
+      api('move', (unit, item, direction) => runtime.move(unit, item, direction));
+      api('startup', (enabled) => runtime.setStartup(enabled));
+      if (!smoke) {
+        try {
+          const dir = app.getPath('userData');
+          fs.mkdirSync(dir, { recursive: true });
+          runtime = createRuntime({
+            dir,
+            fetch: (url, options) => net.fetch(url, options),
+            notify,
+            session: localSession(dir, safeStorage),
+            startup: windowsStartup(app, windows && !!tray && app.isPackaged),
+            createSteam: require('./steam.cjs').createSteam,
+            createHistory: require('./history.cjs').createHistory,
+          });
+        } catch {
+          fallback = { ...fallback, status: 'error', message: 'Could not open local desktop services.' };
+        }
+      }
+      await win.loadFile(page);
+      notify();
+      if (runtime) {
+        try {
+          await runtime.resume();
+        } catch {
+          console.warn('Automatic Steam sign-in was unavailable.');
+        }
+      }
+    })
+    .catch(() => app.exit(1));
+}
+
+module.exports = { createRuntime, windowsStartup, localSession };
+if (process.versions.electron && process.type === 'browser') run(require('electron'));

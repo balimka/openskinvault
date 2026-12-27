@@ -1,0 +1,267 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const { createSteam } = require('../electron/steam.cjs');
+const { describeItem } = require('../electron/catalog.cjs');
+
+const catalog = {
+  crates: { 4904: { name: 'Kilowatt Case', marketable: true } },
+  skins: { 7: { 282: { name: 'AK-47 | Redline', marketable: true } } },
+  stickers: { 3: { name: 'Sticker | Test', marketable: true } },
+};
+const unit = { def_index: 1201, id: '90', casket_contained_item_count: 1 };
+
+function setup(t) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const events = [],
+    calls = [];
+  const qr = Object.assign(new EventEmitter(), {
+    startWithQR: async () => ({ qrChallengeUrl: 'fixture' }),
+    cancelLoginAttempt: () => {},
+  });
+  const user = Object.assign(new EventEmitter(), {
+    steamID: { getSteamID64: () => '123' },
+    logOn: () => {},
+    logOff: () => {},
+    gamesPlayed: (...values) => calls.push(values),
+  });
+  const gc = Object.assign(new EventEmitter(), {
+    haveGCSession: true,
+    inventory: [unit, { id: '2', def_index: 4904 }],
+    getCasketContents: (id, reply) => reply(null, [{ id: '3', casket_id: id, def_index: 4904 }]),
+  });
+  const app = createSteam({
+    emit: (event) => events.push(event),
+    save() {},
+    load: () => 'fixture',
+    fetch: async () => ({ ok: true, json: async () => catalog }),
+    makeQR: () => qr,
+    makeClient: () => ({ user, gc }),
+  });
+  t.after(() => app.close());
+  return { user, gc, qr, app, calls, events };
+}
+
+test('resolves wear, stickers and cases without assigning prices to unknown items', () => {
+  const shape = {
+    id: '100000000000000001',
+    def_index: 7,
+    paint_index: 282,
+    paint_wear: 0.21,
+    stickers: [{ sticker_id: 3 }],
+  };
+  assert.equal(describeItem(shape, catalog).marketName, 'AK-47 | Redline (Field-Tested)');
+  assert.equal(
+    describeItem({ ...shape, kill_eater_value: 0 }, catalog).marketName,
+    'StatTrak™ AK-47 | Redline (Field-Tested)'
+  );
+  assert.equal(
+    describeItem({ def_index: 1209, stickers: shape.stickers }, catalog).marketName,
+    'Sticker | Test'
+  );
+  assert.equal(describeItem({ def_index: 4904 }, catalog).marketName, 'Kilowatt Case');
+  assert.equal(describeItem({ def_index: 9999 }, catalog).marketName, undefined);
+});
+
+test('rejects late QR completion after cancellation', async (t) => {
+  const { app, events, qr, user } = setup(t);
+  let count = 0;
+  user.logOn = () => {
+    count++;
+  };
+  await app.login(false);
+  assert.equal(events.at(-1).type, 'qr');
+  app.logout();
+  qr.emit('authenticated');
+  assert.equal(count, 0);
+  assert.equal(events.at(-1).status, 'offline');
+});
+
+test('releases CS2 during play, rejects moves and resumes without force', async (t) => {
+  const { app, user, gc, events, calls } = setup(t);
+  await app.resume();
+  user.emit('loggedOn');
+  user.emit('playingState', true, 730);
+  t.mock.timers.tick(100000);
+  assert.equal(events.at(-1).status, 'paused');
+  assert.ok(calls.every(([games]) => games.length === 0));
+  await assert.rejects(app.move('90', '2', 'in'));
+  user.emit('playingState', false, 0);
+  gc.emit('connectedToGC');
+  assert.equal(events.at(-1).status, 'connecting');
+  t.mock.timers.tick(5000);
+  assert.deepEqual(calls.at(-1), [[730]]);
+  gc.emit('connectedToGC');
+  await app.refresh();
+  const result = events.filter((e) => e.type === 'inventory').at(-1);
+  assert.equal(result.units[0].loaded, true);
+  assert.equal(result.units[0].items[0].marketName, 'Kilowatt Case');
+  assert.equal(result.items.length, 1);
+  user.emit('playingState', true, 730);
+  user.emit('playingState', false, 0);
+  app.logout();
+  const count = calls.length;
+  t.mock.timers.tick(200000);
+  assert.equal(calls.length, count);
+});
+
+test('does not publish an in-flight read after logout', async (t) => {
+  const { app, user, gc, events } = setup(t);
+  let reply;
+  const reading = new Promise((resolve) => {
+    gc.getCasketContents = (_, callback) => {
+      reply = callback;
+      resolve();
+    };
+  });
+  await app.resume();
+  user.emit('loggedOn');
+  t.mock.timers.tick(5000);
+  gc.emit('connectedToGC');
+  const pending = app.refresh();
+  await reading;
+  app.logout();
+  reply(null, []);
+  await pending;
+  assert.equal(events.at(-1).status, 'offline');
+});
+
+test('a fatal coordinator error asks for a fresh sign-in and stops rejoining', async (t) => {
+  const { app, user, gc, events, calls } = setup(t);
+  let logoffs = 0;
+  user.logOff = () => {
+    logoffs++;
+  };
+  app.resume();
+  user.emit('loggedOn');
+  t.mock.timers.tick(5000);
+  const count = calls.length;
+  gc.emit('error', Error('Logon Fatal Error: fixture'));
+  assert.equal(events.at(-1).status, 'error');
+  assert.match(events.at(-1).message, /sign in again/i);
+  gc.emit('connectedToGC');
+  t.mock.timers.tick(180000);
+  assert.equal(calls.length, count);
+  assert.equal(logoffs, 1);
+});
+
+test('accepts automatic coordinator reconnects and reads a new welcome inventory', async (t) => {
+  const { app, user, gc, events, calls } = setup(t);
+  app.resume();
+  user.emit('loggedOn');
+  t.mock.timers.tick(5000);
+  gc.emit('connectedToGC');
+  await app.refresh();
+  const count = calls.length;
+  gc.emit('disconnectedFromGC');
+  gc.inventory = [{ id: '4', def_index: 4904 }];
+  gc.emit('connectedToGC');
+  await app.refresh();
+  assert.deepEqual(
+    events.at(-1).items.map((item) => item.id),
+    ['4']
+  );
+  let reply;
+  const reading = new Promise((resolve) => {
+    gc.getCasketContents = (_, callback) => {
+      reply = callback;
+      resolve();
+    };
+  });
+  gc.inventory = [unit, { id: '6', def_index: 4904 }];
+  gc.emit('connectedToGC');
+  const outdated = app.refresh();
+  await reading;
+  gc.inventory = [{ id: '5', def_index: 4904 }];
+  gc.emit('connectedToGC');
+  await app.refresh();
+  reply(null, []);
+  await outdated;
+  assert.deepEqual(
+    events.at(-1).items.map((item) => item.id),
+    ['5']
+  );
+  t.mock.timers.tick(180000);
+  assert.equal(calls.length, count);
+});
+
+test('refreshes again after an inventory change during a casket read', async (t) => {
+  const { app, user, gc, events } = setup(t);
+  const loaded = { id: '3', casket_id: '90', def_index: 4904 };
+  let reply,
+    reads = 0;
+  const reading = new Promise((resolve) => {
+    gc.getCasketContents = (_, callback) => {
+      reads++;
+      if (reads > 1) return callback(null, [loaded]);
+      reply = callback;
+      resolve();
+    };
+  });
+  app.resume();
+  user.emit('loggedOn');
+  t.mock.timers.tick(5000);
+  gc.emit('connectedToGC');
+  const pending = app.refresh();
+  await reading;
+  gc.emit('itemAcquired', loaded);
+  gc.inventory = [unit, { id: '4', def_index: 4904 }];
+  gc.emit('itemAcquired', gc.inventory[1]);
+  t.mock.timers.tick(700);
+  reply(null, [loaded]);
+  await pending;
+  assert.equal(events.filter((event) => event.type === 'inventory').length, 0);
+  t.mock.timers.tick(700);
+  await new Promise(setImmediate);
+  assert.deepEqual(
+    events.at(-1).items.map((item) => item.id),
+    ['4']
+  );
+  gc.emit('itemAcquired', loaded);
+  t.mock.timers.tick(700);
+  await new Promise(setImmediate);
+  assert.equal(reads, 2);
+});
+
+test('validates moves and matches unit and notification before confirming', async (t) => {
+  const { app, user, gc } = setup(t);
+  await app.resume();
+  user.emit('loggedOn');
+  t.mock.timers.tick(5000);
+  gc.emit('connectedToGC');
+  await app.refresh();
+  const requests = [];
+  gc.addToCasket = (...args) => requests.push(args);
+  await assert.rejects(app.move('90', '3', 'in'));
+  await assert.rejects(app.move('90', '2', 'invalid'));
+  const move = app.move('90', '2', 'in');
+  await assert.rejects(app.move('90', '2', 'in'));
+  gc.emit('itemCustomizationNotification', ['91'], 1013);
+  gc.emit('itemCustomizationNotification', ['90'], 1014);
+  assert.equal(gc.listenerCount('itemCustomizationNotification'), 1);
+  gc.emit('itemCustomizationNotification', ['90'], 1013);
+  assert.equal(gc.listenerCount('itemCustomizationNotification'), 0);
+  await Promise.resolve();
+  t.mock.timers.tick(500);
+  await move;
+  assert.deepEqual(requests, [['90', '2']]);
+});
+
+test('a transfer timeout never repeats the request', async (t) => {
+  const { app, user, gc } = setup(t);
+  await app.resume();
+  user.emit('loggedOn');
+  t.mock.timers.tick(5000);
+  gc.emit('connectedToGC');
+  await app.refresh();
+  let requests = 0;
+  gc.removeFromCasket = () => {
+    requests++;
+  };
+  const result = app.move('90', '3', 'out');
+  t.mock.timers.tick(15000);
+  await assert.rejects(result, /not confirmed/);
+  assert.equal(gc.listenerCount('itemCustomizationNotification'), 0);
+  t.mock.timers.tick(120000);
+  assert.equal(requests, 1);
+});

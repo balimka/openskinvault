@@ -1,0 +1,100 @@
+<div align="center">
+  <img src="public/vault.svg" alt="" width="80" height="80">
+  <h1>OpenVault CS2</h1>
+  <p>Find items across your Counter-Strike 2 storage units, see what each unit is worth,<br>and track how the total changes over time.</p>
+  <p>
+    <a href="https://github.com/balimka/openvault-cs2/releases/download/v0.1.0-alpha.1/OpenVault-CS2-v0.1.0-alpha.1-win-x64.zip"><strong>Download for Windows x64</strong></a>
+    &nbsp; · &nbsp; <a href="https://github.com/balimka/openvault-cs2/releases/tag/v0.1.0-alpha.1">Release notes</a>
+    &nbsp; · &nbsp; <a href="docs/README.bg.md">Български</a>
+  </p>
+  <p><strong>v0.1.0-alpha.1</strong> &nbsp; · &nbsp; Windows x64 &nbsp; · &nbsp; <a href="LICENSE">MIT license</a></p>
+</div>
+
+![OpenVault overview showing total storage value, item categories and performance by unit](docs/overview.png)
+
+*All screenshots show the built-in demo portfolio. You can explore it without a Steam account.*
+
+## Try it on Windows
+
+1. Download the [Windows ZIP](https://github.com/balimka/openvault-cs2/releases/download/v0.1.0-alpha.1/OpenVault-CS2-v0.1.0-alpha.1-win-x64.zip) and extract the entire folder.
+2. Run **OpenVault CS2.exe**. Keep the executable alongside its supporting files. The Windows build is unsigned.
+3. In **Storage units**, search for `Prisma` to find a case across the demo portfolio. Open a unit to see its contents, then switch between **24H**, **7D** and **30D**.
+
+> [!IMPORTANT]
+> This first alpha has been tested with simulated inventories. Live transfers and reconnecting after a real game still need verification. Demo mode disables transfers. In a live account, **Confirm transfer** sends a real request to CS2.
+
+## Connect your inventory
+
+Close CS2 and quit any other inventory managers, including those in the system tray. Select **Connect Steam → Get Steam QR code**, then scan it with Steam Mobile. Approve only the sign-in you just requested. OpenVault never asks you to type a Steam password.
+
+Choose **Remember me on this PC** before requesting a code if you want to reconnect on launch. **Settings → Start with Windows** launches OpenVault in the tray when you sign in to Windows. Both options are off by default.
+
+| What you want to do | Where to go |
+| --- | --- |
+| Find space for a new collection | **Storage units** shows occupied slots, free space and the value of each unit. |
+| Find a specific item | Search across storage units by item name. Inside a unit, filter by name or asset ID. |
+| Move one item | Choose **Move in** from **Inventory** or **Move out** from a unit. Check the asset ID and destination before confirming. |
+| Compare performance | In **Price history**, select one storage unit or all units, then hover over the chart for exact times and values. |
+
+If a transfer times out, refresh and check both inventories before trying again. OpenVault never retries a move automatically.
+
+## Screenshots
+
+| [Storage units](docs/storage.png) | [Inside a unit](docs/unit.png) |
+| --- | --- |
+| [![Six storage units with their capacity, value and weekly change](docs/storage.png)](docs/storage.png) | [![A unit with grouped items, price timestamps and Move out controls](docs/unit.png)](docs/unit.png) |
+| [**Inventory**](docs/inventory.png) | [**Price history**](docs/history.png) |
+| [![Loose items and available storage slots](docs/inventory.png)](docs/inventory.png) | [![Seven-day chart and individual unit changes](docs/history.png)](docs/history.png) |
+
+## How to read the numbers
+
+- **Storage value** includes the contents of storage units. The **Inventory** view lists loose items separately.
+- **Prices** use the lowest listing on the Steam Community Market in EUR, before fees. Each item shows when its quote was collected. The first scan can take several minutes.
+- **A dash** means the app lacks enough data. A missing quote or an incomplete unit can prevent a total from being recorded. Empty units can have a real zero value.
+- **Changes** include both price movements and changes in item quantities. History starts with your first complete valuation. A 7-day comparison needs a recorded value from about a week ago.
+
+<details>
+<summary>Refresh intervals and Steam rate limits</summary>
+
+OpenVault requests each distinct market name at most once per queue pass, leaving at least four seconds between requests. It backs off when Steam limits requests. A manual refresh respects the same limits.
+
+Quotes are due for refresh after 15 minutes. For more than 225 distinct market names, the valuation window expands to 1.5 times the minimum request cycle, capped at two hours. OpenVault records complete valuations when they change and samples unchanged values about every 15 minutes while quotes are usable.
+
+</details>
+
+## Background tracking and local data
+
+Closing the window with **X** keeps OpenVault running in the Windows tray. Click the tray icon to restore the window or right-click and choose **Quit** to stop tracking.
+
+When Steam reports a game running on the same account, OpenVault releases its CS2 connection and pauses tracking. It attempts to reconnect five seconds after Steam clears the session. A session that has expired or a fatal coordinator error may require a new sign-in.
+
+OpenVault keeps its data under `%APPDATA%\OpenVault CS2\` on Windows. The SQLite database stores quotes and account-specific value history. Optional remembered sign-in uses Electron's `safeStorage`. **Settings → Sign out** clears the remembered login and keeps your history.
+
+The app contacts Steam for sign-in, inventory and public market prices. It fetches item metadata from [ByMykel/CSGO-API](https://github.com/ByMykel/CSGO-API) and artwork from Steam's content servers. No OpenVault cloud account is required.
+
+## Build from source
+
+Use **Node.js 24**, npm and Git on Windows. The desktop client uses Electron, React, TypeScript, Vite and SQLite.
+
+```powershell
+git clone https://github.com/balimka/openvault-cs2.git
+cd openvault-cs2
+npm.cmd ci
+npm.cmd test
+npm.cmd start
+```
+
+For a UI-only preview with sample data, run `npm.cmd run dev`. For a Windows build and an isolated check of the packaged app, run the following commands.
+
+```powershell
+npm.cmd run pack:win
+npm.cmd run smoke -- out/win-unpacked/resources/app.asar
+```
+
+The packaged app is in `out/win-unpacked/`. The smoke test uses a temporary profile, exercises the UI without signing in and writes demo screenshots to `screens/`.
+
+## Feedback and license
+
+[Report an issue](https://github.com/balimka/openvault-cs2/issues/new) with your app version, Windows version, steps to reproduce and what you expected. Please keep QR codes, account identifiers, saved sessions and local databases out of public reports.
+
+OpenVault's original code and artwork are available under the [MIT license](LICENSE). Dependencies, catalog content and Steam-hosted assets retain their respective licenses and ownership. OpenVault is an independent community project and is not affiliated with Valve.

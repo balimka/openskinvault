@@ -1,0 +1,107 @@
+const { app } = require('electron');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'openvault-smoke-'));
+app.setPath('userData', temp);
+app.commandLine.appendSwitch('force-device-scale-factor', '1');
+if (!process.argv.includes('--smoke')) throw Error('Missing isolated smoke flag');
+const base = process.argv.find((arg) => arg.endsWith('.asar'));
+const folder = path.resolve('screens');
+fs.mkdirSync(folder, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const fail = (error) => {
+  console.error(error);
+  app.exit(1);
+};
+process.on('uncaughtException', fail);
+process.on('unhandledRejection', fail);
+setTimeout(() => fail(Error('Timeout')), 45000);
+app.on('browser-window-created', (_, win) => {
+  const web = win.webContents;
+  web.on('preload-error', (_e, _path, error) => fail(error));
+  web.on('console-message', (event) => {
+    if (event.level === 'error') fail(Error(event.message));
+  });
+  const js = (source) => web.executeJavaScript(source);
+  const capture = async (name) => {
+    await web.capturePage();
+    await sleep(650);
+    assert(await js('document.documentElement.scrollWidth <= innerWidth'), 'horizontal overflow at ' + name);
+    fs.writeFileSync(path.join(folder, name + '.png'), (await web.capturePage()).toPNG());
+  };
+  const click = async (sel) => {
+    await js('document.querySelector(' + JSON.stringify(sel) + ').click()');
+    await sleep(130);
+  };
+  const check = async (text) =>
+    assert(await js('document.body.innerText.includes(' + JSON.stringify(text) + ')'), text);
+  web.once('did-finish-load', async () => {
+    await sleep(700);
+    await js('document.fonts.ready.then(()=>true)');
+    assert.equal(await js('window.vault.getState().then(s=>s.status)'), 'offline');
+    await check('Demo mode');
+    // Let GitHub previews show the entire table without scrollbars or mid-transition frames.
+    await web.insertCSS('* { transition: none !important; animation: none !important }');
+    win.setContentSize(1440, 1060);
+    await capture('overview');
+    await click('.segments button:nth-child(2)');
+    await check('Past 7 days');
+    await click('.unit-row');
+    await check('Stored items');
+    win.setContentSize(1440, 940);
+    await capture('unit');
+    await click('.item-row button');
+    await check('Transfers are disabled');
+    await click('dialog .icon-btn');
+    await click('nav button:nth-child(2)');
+    await capture('storage');
+    await js(
+      "const el=document.querySelector('input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'Prisma');el.dispatchEvent(new Event('input',{bubbles:true}));true"
+    );
+    await sleep(220);
+    assert.equal(await js("document.querySelectorAll('.unit-row').length"), 1);
+    await click('nav button:nth-child(3)');
+    await check('Loose items');
+    await capture('inventory');
+    await click('nav button:nth-child(4)');
+    await check('Unit performance');
+    win.setContentSize(1440, 1270);
+    await capture('history');
+    await click('nav.lower button');
+    await check('Start with Windows');
+    await click('header .primary');
+    await check('Get Steam QR code');
+    await click('dialog .icon-btn');
+    await click('nav button:first-child');
+    await click('.segments button:nth-child(3)');
+    win.setContentSize(1024, 700);
+    await capture('compact');
+    const root = base ? path.resolve(base) : path.resolve(__dirname, '..');
+    const { createHistory } = require(path.join(root, 'electron/history.cjs'));
+    const { createSteam } = require(path.join(root, 'electron/steam.cjs'));
+    const offline = createSteam({ dir: temp, emit: () => {}, load: () => null, save: () => {} });
+    assert.equal(offline.resume(), false);
+    offline.close();
+    const data = createHistory({ dir: temp, fetch: () => assert.fail('Unexpected network request') });
+    const account = { id: 'fixture', name: 'Test profile' };
+    const units = [{ id: '100', name: 'New unit', count: 0, loaded: true, items: [] }];
+    data.update({ account, units, items: [] });
+    const live = { ...await js('window.vault.getState()'), account, units, status: 'connected', ...data.get(account.id) };
+    assert.equal(live.history.total[0].value, 0);
+    web.send('vault:changed', live);
+    await sleep(250);
+    await check('New unit');
+    await check('€0.00');
+    web.send('vault:changed', { ...live, status: 'paused' });
+    await sleep(250);
+    await check('History paused');
+    data.close();
+    console.log(
+      'PASS offline bridge, overview, ranges, unit view, transfer guard, search, inventory, history, settings, Steam dialog, compact layout'
+    );
+    app.quit();
+  });
+});
+require(base ? path.join(path.resolve(base), 'electron/main.cjs') : '../electron/main.cjs');

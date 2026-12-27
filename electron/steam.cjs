@@ -1,0 +1,332 @@
+'use strict';
+const { LoginSession, EAuthTokenPlatformType } = require('steam-session');
+const SteamUser = require('steam-user');
+const GlobalOffensive = require('globaloffensive');
+const { catalogReader, describeItem } = require('./catalog.cjs');
+
+const notices = GlobalOffensive.ItemCustomizationNotification;
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const defaultQR = () => new LoginSession(EAuthTokenPlatformType.SteamClient);
+function defaultClient() {
+  const user = new SteamUser({ renewRefreshTokens: true, dataDirectory: null });
+  return { user, gc: new GlobalOffensive(user) };
+}
+
+function contents(gc, id) {
+  return new Promise((resolve) => {
+    gc.getCasketContents(id, (err, list) => resolve(err || !Array.isArray(list) ? [] : list));
+  });
+}
+
+// Wait for the GC acknowledgement for this unit. Never automatically repeat a move.
+function transfer(gc, unit, item, deposit, signal) {
+  return new Promise((resolve, reject) => {
+    const expected = deposit ? notices.CasketAdded : notices.CasketRemoved;
+    function finish(reason) {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', uncertain);
+      gc.off('itemCustomizationNotification', onNotice);
+      if (reason) reject(Error(reason));
+      else resolve();
+    }
+    function uncertain() {
+      finish('Move not confirmed. Refresh and check both inventories before retrying.');
+    }
+    function onNotice(ids, code) {
+      if (String(ids[0]) !== unit) return;
+      if (code === expected) finish();
+      else if ([notices.CasketInvFull, notices.CasketTooFull].includes(code)) finish('Destination is full.');
+    }
+    const timer = setTimeout(uncertain, 14000);
+    gc.on('itemCustomizationNotification', onNotice);
+    signal.addEventListener('abort', uncertain, { once: true });
+    try {
+      if (deposit) gc.addToCasket(unit, item);
+      else gc.removeFromCasket(unit, item);
+    } catch {
+      uncertain();
+    }
+  });
+}
+
+function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeClient = defaultClient }) {
+  const catalog = catalogReader(fetch, dir);
+  let challenge, active;
+  const status = (status, message) => emit({ type: 'status', status, message });
+
+  function close() {
+    const qr = challenge;
+    challenge = undefined;
+    qr?.cancelLoginAttempt();
+    const previous = active;
+    active = undefined;
+    if (previous) {
+      previous.stop();
+      previous.user.logOff();
+    }
+  }
+
+  function fail(message) {
+    close();
+    status('error', message);
+  }
+
+  function connect(token, remember) {
+    const { user, gc } = makeClient();
+    const live = () => active?.user === user;
+    let timer, scanTimer, scan, controller, snapshot;
+    let blocked = false,
+      online = false,
+      moving = false,
+      requested = false;
+    let attempt = 0,
+      inventoryRevision = 0;
+    function clearInventory() {
+      clearTimeout(scanTimer);
+      controller?.abort();
+      controller = snapshot = scan = undefined;
+    }
+    function stop() {
+      clearTimeout(timer);
+      requested = false;
+      clearInventory();
+    }
+    active = { user, stop, refresh, move };
+
+    function scheduleJoin(delay) {
+      clearTimeout(timer);
+      if (!online || blocked || !live()) return;
+      timer = setTimeout(() => {
+        if (!live() || !online || blocked) return;
+        requested = false;
+        user.gamesPlayed([]);
+        scheduleJoin(Math.min(180000, 45000 * 2 ** attempt++));
+        requested = true;
+        user.gamesPlayed([730]);
+      }, delay);
+    }
+
+    function store(value) {
+      if (!remember || !live()) return;
+      try {
+        save(value);
+      } catch {
+        fail('Unable to remember this account. Sign in without remembering it.');
+      }
+    }
+    user.on('refreshToken', (value) => {
+      token = value;
+      store(value);
+    });
+    user.on('loggedOn', () => {
+      if (!live()) return;
+      online = true;
+      store(token);
+      scheduleJoin(3000);
+    });
+    user.on('playingState', (busy) => {
+      if (!live() || !!busy === blocked) return;
+      blocked = !!busy;
+      if (blocked) {
+        stop();
+        status('paused', 'A game is running. History will resume automatically.');
+        if (online) user.gamesPlayed([]);
+      } else {
+        status('connecting', 'Reconnecting to CS2…');
+        scheduleJoin(5000);
+      }
+    });
+    user.on('disconnected', () => {
+      if (!live()) return;
+      online = blocked = false;
+      stop();
+      status('connecting', 'Waiting for Steam…');
+    });
+    user.on('error', () => {
+      if (live()) fail('Steam sign-in failed. Check your connection and sign in again.');
+    });
+    gc.on('disconnectedFromGC', () => {
+      if (!live() || blocked || !online || !requested) return;
+      clearInventory();
+      status('connecting', 'Waiting for CS2…');
+      scheduleJoin(45000);
+    });
+    gc.on('error', () => {
+      // Fatal logon errors stop the library's hello loop until a new client is created.
+      if (live()) fail('CS2 could not connect. Please sign in again.');
+    });
+    gc.on('connectedToGC', () => {
+      if (!live() || !online || !requested || blocked) return;
+      const reconnecting = !controller;
+      clearTimeout(timer);
+      // The coordinator can replace its inventory with a new welcome without disconnecting.
+      clearInventory();
+      attempt = 0;
+      controller = new AbortController();
+      if (reconnecting) status('connected');
+      backgroundRefresh();
+    });
+
+    function backgroundRefresh() {
+      const current = controller;
+      const revision = inventoryRevision;
+      refresh().catch(() => {
+        if (live() && current === controller && revision === inventoryRevision) queue(30000);
+      });
+    }
+    function queue(delay) {
+      clearTimeout(scanTimer);
+      scanTimer = setTimeout(backgroundRefresh, delay);
+    }
+    function changed(before, after) {
+      // Ignore the per-item notifications generated by loading a casket.
+      if (!live() || !controller || moving) return;
+      if (![before, after].some((item) => item && item.casket_id == null)) return;
+      inventoryRevision++;
+      snapshot = undefined;
+      if (!scan) queue(700);
+    }
+    for (const event of ['itemChanged', 'itemAcquired', 'itemRemoved']) gc.on(event, changed);
+
+    async function read(isCurrent) {
+      const data = await catalog();
+      if (!isCurrent()) return;
+      const id = user.steamID.getSteamID64();
+      const account = {
+        id,
+        name: user.accountInfo?.name || 'Steam user',
+        avatar: user.users?.[id]?.avatar_url_medium,
+      };
+      const loose = gc.inventory.filter((item) => item.casket_id == null);
+      const items = loose.filter((item) => item.def_index !== 1201).map((item) => describeItem(item, data));
+      const units = [];
+      for (const raw of loose) {
+        if (raw.def_index !== 1201) continue;
+        const key = String(raw.id);
+        const count = raw.casket_contained_item_count ?? 0;
+        const list = count ? await contents(gc, key) : [];
+        if (!isCurrent()) return;
+        const loaded = list.length === count && list.every((x) => String(x.casket_id) === key);
+        units.push({
+          id: key,
+          name: raw.custom_name || 'Storage Unit ' + (units.length + 1),
+          count,
+          loaded,
+          items: loaded ? list.map((item) => describeItem(item, data)) : [],
+        });
+      }
+      snapshot = { type: 'inventory', account, units, items };
+      emit(snapshot);
+      if (isCurrent() && units.some((unit) => !unit.loaded)) queue(60000);
+    }
+    async function refresh() {
+      if (!controller || moving || !live()) return;
+      if (scan) return scan;
+      clearTimeout(scanTimer);
+      const current = controller;
+      const revision = inventoryRevision;
+      try {
+        scan = read(() => !current.signal.aborted && revision === inventoryRevision);
+        await scan;
+      } finally {
+        if (current === controller) {
+          scan = undefined;
+          if (revision !== inventoryRevision) queue(700);
+        }
+      }
+    }
+
+    async function move(unitId, itemId, direction) {
+      if (!controller || !live() || moving || scan || !gc.haveGCSession)
+        throw Error('Wait for a live inventory.');
+      const unit = snapshot?.units.find((row) => row.id === unitId);
+      const deposit = direction === 'in';
+      if (!unit?.loaded || (!deposit && direction !== 'out')) throw Error('Invalid storage selection.');
+      if (deposit && unit.count >= 1000) throw Error('Storage unit is full.');
+      if (!(deposit ? snapshot.items : unit.items).some((row) => row.id === itemId))
+        throw Error('Refresh your inventory.');
+      const current = controller;
+      moving = true;
+      snapshot = undefined;
+      try {
+        await transfer(gc, unitId, itemId, deposit, current.signal);
+        await wait(400);
+      } finally {
+        moving = false;
+        if (controller) queue(500);
+      }
+      if (!current.signal.aborted)
+        await refresh().catch(() => {
+          if (current === controller) queue(5000);
+        });
+    }
+    try {
+      user.logOn({ refreshToken: token });
+    } catch {
+      fail('Steam sign-in failed. Request a new QR code.');
+    }
+  }
+
+  async function login(remember = false) {
+    close();
+    status('connecting', 'Requesting a Steam QR code…');
+    const qr = (challenge = makeQR());
+    qr.once('authenticated', () => {
+      if (challenge !== qr) return;
+      challenge = undefined;
+      emit({ type: 'qr', url: '' });
+      status('connecting', 'Connecting to Steam…');
+      try {
+        if (!remember) save(null);
+        connect(qr.refreshToken, remember);
+      } catch {
+        fail('Steam sign-in could not be completed. Please try again.');
+      }
+    });
+    const issue = () => {
+      if (challenge === qr) fail('Steam QR code unavailable or expired. Please try again.');
+    };
+    qr.once('timeout', issue);
+    qr.on('error', issue);
+    try {
+      const result = await qr.startWithQR();
+      if (challenge === qr) emit({ type: 'qr', url: result.qrChallengeUrl });
+      else qr.cancelLoginAttempt();
+    } catch {
+      issue();
+    }
+  }
+  function resume() {
+    if (active || challenge) return false;
+    let token;
+    try {
+      token = load();
+    } catch {
+      status('error', 'Saved sign-in is unavailable. Please sign in again.');
+      return false;
+    }
+    if (!token) return false;
+    status('connecting', 'Connecting to Steam…');
+    connect(token, true);
+    return true;
+  }
+  return {
+    login,
+    resume,
+    close,
+    logout() {
+      close();
+      save(null);
+      status('offline');
+    },
+    async refresh() {
+      await active?.refresh();
+    },
+    async move(...args) {
+      if (!active) throw Error('Sign in before moving items.');
+      await active.move(...args);
+    },
+  };
+}
+
+module.exports = { createSteam };

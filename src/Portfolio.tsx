@@ -1,0 +1,337 @@
+import { useState, type ReactNode } from 'react';
+import {
+  ArrowRight,
+  ArrowUpDown,
+  ChevronRight,
+  ChevronLeft,
+  Search,
+  X,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  PieChart,
+  PackageOpen,
+} from 'lucide-react';
+import {
+  category,
+  count,
+  DAY,
+  delta,
+  euro,
+  group,
+  key,
+  timestamp,
+  type Item,
+  type Row,
+  type State,
+} from './model';
+import { Spark, Change } from './Chart';
+import { Crate } from './Crate';
+
+const colors = ['#b4ff00', '#002340', '#40c9b0', '#9299fa', '#ffbf62'];
+export function Breakdown({ rows }: { rows: Row[] }) {
+  const [active, setActive] = useState<number>();
+  const sums = new Map<string, number>();
+  for (const u of rows)
+    for (const item of u.items) {
+      const type = category(item);
+      sums.set(type, (sums.get(type) ?? 0) + 1);
+    }
+  const sorted = Array.from(sums).sort((a, b) => b[1] - a[1]);
+  const total = sorted.reduce((n, [, qty]) => n + qty, 0);
+  let pos = 0;
+  return (
+    <section className="panel breakdown">
+      <h2>Item breakdown</h2>
+      {!total ? (
+        <div className="empty">
+          <PieChart />
+          No stored items yet
+        </div>
+      ) : (
+        <>
+          <div className="ring">
+            <svg viewBox="0 0 124 124" role="img" aria-label="Items in storage by category">
+              {sorted.map(([name, qty], i) => {
+                const length = (qty / total) * 100;
+                const offset = pos;
+                pos += length;
+                return (
+                  <circle
+                    key={name}
+                    cx="62"
+                    cy="62"
+                    r="52"
+                    pathLength="100"
+                    fill="none"
+                    stroke={colors[i]}
+                    strokeWidth={active === i ? 17 : 14}
+                    transform="rotate(-90 62 62)"
+                    strokeDasharray={
+                      Math.max(0.06, length - (length === 100 ? 0 : Math.min(0.8, length * 0.2))) + ' 100'
+                    }
+                    strokeDashoffset={-offset}
+                    onMouseEnter={() => setActive(i)}
+                    onMouseLeave={() => setActive(undefined)}
+                  />
+                );
+              })}
+            </svg>
+            <div className="ring-label">
+              <strong>{count(active !== undefined && sorted[active] ? sorted[active][1] : total)}</strong>
+              <span>{active !== undefined && sorted[active] ? sorted[active][0] : 'Total items'}</span>
+            </div>
+          </div>
+          <div className="legend">
+            {sorted.map(([name, qty], i) => (
+              <div key={name} onMouseEnter={() => setActive(i)} onMouseLeave={() => setActive(undefined)}>
+                <i style={{ background: colors[i] }} />
+                {name}
+                <b>{((qty * 100) / total).toFixed(1)}%</b>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+export function SearchBox({
+  value,
+  set,
+  placeholder,
+}: {
+  value: string;
+  set: (v: string) => void;
+  placeholder: string;
+}) {
+  return (
+    <div className="search">
+      <Search size={17} />
+      <input
+        aria-label={placeholder}
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => set(e.target.value)}
+      />
+      {value && (
+        <button aria-label="Clear search" onClick={() => set('')}>
+          <X size={15} />
+        </button>
+      )}
+    </div>
+  );
+}
+export function Art({ index, item }: { index: number; item?: Item }) {
+  const [missing, setMissing] = useState(false);
+  return (
+    <span className="art">
+      {item?.image && !missing ? (
+        <img loading="lazy" src={item.image} onError={() => setMissing(true)} alt="" />
+      ) : (
+        <Crate index={index} />
+      )}
+    </span>
+  );
+}
+const match = (s: string, q: string) => s.toLowerCase().includes(q.trim().toLowerCase());
+export function UnitTable({
+  rows,
+  days,
+  now,
+  open,
+  all,
+  compare = false,
+}: {
+  rows: Row[];
+  days: number;
+  now: number;
+  open: (r: Row) => void;
+  all?: () => void;
+  compare?: boolean;
+}) {
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<'value' | 'count' | 'name' | 'change'>('value');
+  const [asc, setAsc] = useState(false);
+  const data = rows
+    .map((r, index) => ({ ...r, index, change: delta(r.series, days, r.value, now) }))
+    .filter((r) => match(r.name + ' ' + r.id, query) || r.items.some((item) => match(item.name, query)));
+  const metric = (row: (typeof data)[number]) =>
+    sort === 'change' ? row.change?.percent : sort === 'name' ? 0 : row[sort];
+  data.sort((a, b) => {
+    const x = metric(a),
+      y = metric(b);
+    if (x === undefined || y === undefined) return Number(x === undefined) - Number(y === undefined);
+    return (asc ? 1 : -1) * (sort === 'name' ? a.name.localeCompare(b.name) : x - y);
+  });
+  function header(id: typeof sort, label: string) {
+    return (
+      <button
+        className="sort"
+        onClick={() => {
+          setAsc(sort === id ? !asc : id === 'name');
+          setSort(id);
+        }}
+      >
+        {label}
+        {sort === id ? <span>{asc ? '↑' : '↓'}</span> : <ArrowUpDown size={12} />}
+      </button>
+    );
+  }
+  return (
+    <section className="panel list">
+      <div className="section-title">
+        <h2>
+          {compare ? 'Unit performance' : 'Storage units'}
+          <small>{rows.length}</small>
+        </h2>
+        {all ? (
+          <button className="link" onClick={all}>
+            View all <ArrowRight size={16} />
+          </button>
+        ) : (
+          <SearchBox placeholder="Find a unit or item" value={query} set={setQuery} />
+        )}
+      </div>
+      <div className="unit-grid columns">
+        <span>{header('name', 'Unit name')}</span>
+        <span>{header('count', 'Capacity')}</span>
+        <span>{header('value', 'Market value')}</span>
+        <span>{header('change', days === 1 ? '24h change' : days + 'd change')}</span>
+        <span>Trend</span>
+        <span />
+      </div>
+      {data.slice(0, all ? 5 : undefined).map((r) => (
+        <button key={r.id} className="unit-grid unit-row" onClick={() => open(r)}>
+          <span className="unit-title">
+            <Art index={r.index} />
+            <span>
+              {r.name}
+              {!r.loaded && <em>Awaiting contents</em>}
+            </span>
+          </span>
+          <span className="capacity">
+            <span>
+              {count(r.count)} <i>/ 1,000</i>
+            </span>
+            <i className="meter">
+              <i style={{ width: Math.min(100, r.count / 10) + '%' }} />
+            </i>
+          </span>
+          <strong>{euro(r.value)}</strong>
+          <span>
+            <Change change={r.change} />
+          </span>
+          <span>
+            <Spark
+              points={r.series.filter((p) => p.at >= now - days * DAY)}
+              up={(r.change?.diff ?? 0) >= 0}
+            />
+          </span>
+          <ChevronRight className="chev" size={18} />
+        </button>
+      ))}
+      {!data.length && (
+        <div className="empty">
+          <PackageOpen />
+          {query ? 'No units match your search.' : 'No storage units found.'}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export type Transfer = { item: Item; unit?: Row };
+export function InventoryList({
+  items,
+  prices,
+  unit,
+  transfer,
+  extras,
+}: {
+  items: Item[];
+  prices: State['prices'];
+  unit?: Row;
+  transfer: (v: Transfer) => void;
+  extras?: ReactNode;
+}) {
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(0);
+  const results = group(items)
+    .filter((g) => match(key(g[0]), query) || g.some((i) => match(i.id, query)))
+    .sort((a, b) => (prices[key(b[0])]?.value || 0) * b.length - (prices[key(a[0])]?.value || 0) * a.length);
+  const pages = Math.max(1, Math.ceil(results.length / 25));
+  const current = Math.min(pages - 1, page);
+  return (
+    <section className="panel list">
+      <div className="section-title">
+        <h2>
+          {unit ? 'Stored items' : 'Loose items'}
+          <small>{count(items.length)}</small>
+        </h2>
+        {extras}
+        <SearchBox
+          placeholder="Search items or ID"
+          value={query}
+          set={(s) => {
+            setQuery(s);
+            setPage(0);
+          }}
+        />
+      </div>
+      <div className="item-grid columns">
+        <span>Item</span>
+        <span>Quantity</span>
+        <span>Unit price</span>
+        <span>Market value</span>
+        <span>Transfer</span>
+      </div>
+      {results.slice(current * 25, current * 25 + 25).map((g, index) => {
+        const item = g.find((i) => query && match(i.id, query)) || g[0];
+        const q = item.marketName ? prices[item.marketName] : undefined;
+        return (
+          <div className="item-grid item-row" key={key(item)}>
+            <span className="unit-title">
+              <Art item={item} index={index} />
+              <span>
+                {key(item)}
+                <em>
+                  {q
+                    ? (q.unavailable || Date.now() - q.at >= 900000 ? 'Last known · ' : 'Updated · ') +
+                      timestamp(q.at)
+                    : item.marketName
+                    ? 'Awaiting Steam price'
+                    : 'No market listing matched'}
+                </em>
+              </span>
+            </span>
+            <span>{count(g.length)}</span>
+            <span>{euro(q?.value)}</span>
+            <strong>{euro(q && q.value * g.length)}</strong>
+            <button className="soft" onClick={() => transfer({ item, unit })}>
+              {unit ? <ArrowUpFromLine size={15} /> : <ArrowDownToLine size={15} />}
+              {unit ? 'Move out' : 'Move in'}
+            </button>
+          </div>
+        );
+      })}
+      {!results.length && (
+        <div className="empty">
+          <PackageOpen />
+          {query ? 'No items found.' : 'No items here yet.'}
+        </div>
+      )}
+      {pages > 1 && (
+        <div className="pagination">
+          <button aria-label="Previous page" disabled={!current} onClick={() => setPage(current - 1)}>
+            <ChevronLeft />
+          </button>
+          {current + 1} / {pages}
+          <button aria-label="Next page" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}>
+            <ChevronRight />
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}

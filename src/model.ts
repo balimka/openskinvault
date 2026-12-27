@@ -1,0 +1,101 @@
+export type Item = { id: string; name: string; marketName?: string; image?: string; category?: string };
+export type Unit = { id: string; name: string; count: number; loaded: boolean; items: Item[] };
+export type Quote = { value: number; at: number; unavailable?: boolean };
+export type State = {
+  status: 'offline' | 'connecting' | 'paused' | 'connected' | 'error';
+  message?: string;
+  qr?: string;
+  account?: { id: string; name: string; avatar?: string };
+  units: Unit[];
+  items: Item[];
+  prices: Record<string, Quote>;
+  history: Record<string, Quote[]>;
+  retryAt?: number;
+  startup: boolean;
+  canStartup: boolean;
+  remembered: boolean;
+  valuationAge?: number;
+};
+export type Direction = 'in' | 'out';
+export interface Vault {
+  getState(): Promise<State>;
+  onState(callback: (s: State) => void): () => void;
+  login(remember: boolean): Promise<void>;
+  logout(): Promise<void>;
+  refresh(): Promise<void>;
+  move(unit: string, item: string, direction: Direction): Promise<void>;
+  setStartup(enabled: boolean): Promise<void>;
+}
+declare global {
+  interface Window {
+    vault?: Vault;
+  }
+}
+export const empty: State = {
+  status: 'offline',
+  units: [],
+  items: [],
+  prices: {},
+  history: {},
+  startup: false,
+  canStartup: false,
+  remembered: false,
+};
+export const DAY = 86400000;
+export const ranges = [1, 7, 30] as const;
+const fmt = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' });
+export const euro = (v?: number) => (v === undefined ? '—' : fmt.format(v));
+export const count = (v: number) => v.toLocaleString('en-US');
+export const timestamp = (v: number) =>
+  new Date(v).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+export const key = (i: Item) => i.marketName || i.name;
+export function value(items: Item[], prices: State['prices']): number | undefined {
+  let sum = 0;
+  for (const item of items) {
+    const q = item.marketName && prices[item.marketName];
+    if (!q) return undefined;
+    sum += Math.round(q.value * 100);
+  }
+  return sum / 100;
+}
+export function delta(points: Quote[], days: number, current: number | undefined, now: number) {
+  const cutoff = now - days * DAY;
+  const base = points.findLast((p) => p.at <= cutoff);
+  if (!base || cutoff - base.at > Math.min((days * DAY) / 6, DAY) || current === undefined) return;
+  const diff = current - base.value;
+  return { diff, percent: base.value ? (diff * 100) / base.value : undefined };
+}
+export function summarize(s: State, now: number) {
+  const prices = Object.fromEntries(
+    Object.entries(s.prices).filter(
+      ([, q]) => !q.unavailable && q.at <= now && now - q.at < (s.valuationAge ?? 900000)
+    )
+  );
+  const rows = s.units.map((unit) => ({
+    ...unit,
+    value: unit.loaded && unit.count === unit.items.length ? value(unit.items, prices) : undefined,
+    series: s.history[unit.id] || [],
+  }));
+  const total = rows.some((u) => u.value === undefined)
+    ? undefined
+    : rows.reduce((n, u) => n + Math.round((u.value ?? 0) * 100), 0) / 100;
+  return { rows, total, quantity: rows.reduce((n, u) => n + u.count, 0) };
+}
+export type Row = ReturnType<typeof summarize>['rows'][number];
+export function group(items: Item[]) {
+  const map = new Map<string, Item[]>();
+  for (const i of items) {
+    const k = key(i);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k)!.push(i);
+  }
+  return Array.from(map.values());
+}
+export function category(i: Item) {
+  const n = (i.category + ' ' + i.name).toLowerCase();
+  if (/capsule/.test(n)) return 'Capsules';
+  if (/sticker|patch/.test(n)) return 'Stickers';
+  if (/case|crate|package|container/.test(n)) return 'Cases';
+  if (/skin|rifle|pistol|knife|glove|\|/.test(n)) return 'Skins';
+  return 'Other';
+}

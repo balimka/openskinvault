@@ -1,0 +1,622 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { QRCodeSVG } from 'qrcode.react';
+import {
+  Activity,
+  ArrowLeft,
+  ArrowLeftRight,
+  Box,
+  Boxes,
+  ChartNoAxesCombined,
+  Check,
+  ChevronRight,
+  CircleAlert,
+  CircleHelp,
+  Database,
+  Eye,
+  Layers3,
+  LayoutGrid,
+  LoaderCircle,
+  LockKeyhole,
+  LogOut,
+  MonitorCog,
+  PackageOpen,
+  RefreshCw,
+  Settings2,
+  UserRound,
+  X,
+} from 'lucide-react';
+import { sample } from './demo';
+import { count, empty, euro, key, summarize, timestamp, value, type State, type Row } from './model';
+import { Trend } from './Chart';
+import { Breakdown, InventoryList, UnitTable, type Transfer, Art } from './Portfolio';
+import '@fontsource-variable/dm-sans';
+import './app.css';
+
+type Page = 'Overview' | 'Storage units' | 'Inventory' | 'Price history' | 'Settings';
+const pages = [
+  ['Overview', LayoutGrid],
+  ['Storage units', Boxes],
+  ['Inventory', Box],
+  ['Price history', ChartNoAxesCombined],
+] as const;
+const api = window.vault;
+function SteamIcon() {
+  return (
+    <svg viewBox="0 0 32 32" width={21} height={21} aria-hidden="true" fill="none" stroke="currentColor">
+      <circle cx="16" cy="16" r="15" fill="currentColor" />
+      <g fill="#002340" stroke="#002340">
+        <path d="M1 16 11 20 21 9 23 13 14 25 1 19Z" />
+        <circle cx="22" cy="11" r="6" />
+        <circle cx="11" cy="22" r="4.3" />
+      </g>
+      <circle cx="22" cy="11" r="3.9" strokeWidth="1.6" />
+      <circle cx="11" cy="22" r="3.2" strokeWidth="1.1" />
+    </svg>
+  );
+}
+function Dialog({ close, title, children }: { close: () => void; title: string; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const el = ref.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
+      onClick={(e) => {
+        if (e.target === ref.current) close();
+      }}
+      aria-label={title}
+    >
+      <div className="dialog-inner">
+        <div className="section-title">
+          <h2>{title}</h2>
+          <button className="icon-btn" onClick={close} aria-label="Close dialog">
+            <X size={20} />
+          </button>
+        </div>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+function App() {
+  const [live, setLive] = useState<State>(empty);
+  const [page, setPage] = useState<Page>('Overview');
+  const [unitID, setUnit] = useState('');
+  const [days, setDays] = useState(30);
+  const [series, setSeries] = useState('total');
+  const [login, setLogin] = useState(false);
+  const [remember, setRemember] = useState(false);
+  const [transfer, setTransfer] = useState<Transfer>();
+  const [dest, setDest] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [time, setTime] = useState(Date.now);
+  const [demoAt] = useState(Date.now);
+  const preview = useMemo(() => sample(demoAt), [demoAt]);
+  const isDemo = !live.account;
+  const s = isDemo ? preview : live;
+  const now = isDemo ? demoAt : time;
+  const { rows, total, quantity } = useMemo(() => summarize(s, now), [s, now]);
+  const unit = rows.find((u) => u.id === unitID);
+  const selected = rows.find((r) => r.id === series);
+  const qtimes = Object.values(s.prices).map((q) => q.at);
+  const latest = Math.max(0, ...qtimes);
+  const stale = qtimes.some((at) => now - at >= 900000);
+  const oldest = Math.min(...qtimes);
+  const quoteWarning = stale ? 'Last known prices · Oldest quote ' + timestamp(oldest) + '.' : '';
+  const connected = live.status === 'connected';
+  const pending = live.status === 'connecting' || (connected && isDemo) || live.status === 'paused';
+  const paused = live.status === 'paused';
+  const canMove = !isDemo && connected;
+  const unseen = rows.filter((u) => u.value === undefined).length;
+  const selectedUnit = transfer?.unit
+    ? rows.find((u) => u.id === transfer.unit?.id)
+    : rows.find((u) => u.id === dest);
+  useEffect(() => {
+    if (!api) return;
+    let received = false;
+    const off = api.onState((state) => {
+      received = true;
+      setLive(state);
+      setTime(Date.now());
+    });
+    api
+      .getState()
+      .then((state) => {
+        if (!received) setLive(state);
+      })
+      .catch(() => setNotice('Desktop connection unavailable.'));
+    return off;
+  }, []);
+  useEffect(() => {
+    if (live.account) {
+      setLogin(false);
+      setRemember(false);
+    }
+  }, [live.account]);
+  useEffect(() => {
+    setUnit('');
+    setSeries('total');
+    setTransfer(undefined);
+    setPage('Overview');
+  }, [live.account?.id]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(''), 5500);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  useEffect(() => {
+    if (isDemo) return;
+    const t = setInterval(() => setTime(Date.now()), 30000);
+    return () => clearInterval(t);
+  }, [isDemo]);
+  function go(p: Page, r?: Row) {
+    setPage(p);
+    setUnit(r?.id || '');
+    window.scrollTo(0, 0);
+  }
+  function open(r: Row) {
+    go('Storage units', r);
+  }
+  async function act(run: () => Promise<void>, success?: string) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await run();
+      if (success) setNotice(success);
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'Could not finish the request.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  function showLogin() {
+    setRemember(false);
+    setLogin(true);
+  }
+  function closeLogin() {
+    setLogin(false);
+    if (pending && !live.account && api) void act(() => api.logout());
+  }
+  function move(t: Transfer) {
+    setDest('');
+    setTransfer(t);
+  }
+  function confirm() {
+    if (!transfer || !selectedUnit || !api || !canMove) return;
+    const direction = transfer.unit ? 'out' : 'in';
+    void act(async () => {
+      setTransfer(undefined);
+      await api.move(selectedUnit.id, transfer.item.id, direction);
+    }, 'Transfer confirmed by CS2.');
+  }
+  const status = paused
+    ? 'History paused'
+    : live.status === 'error'
+    ? 'Connection failed'
+    : pending
+    ? 'Connecting…'
+    : isDemo
+    ? 'Demo mode'
+    : 'Connected';
+  const chart = (r?: Row) => (
+    <Trend
+      points={r ? r.series : s.history.total || []}
+      title={r ? r.name + ' value' : 'Total storage value'}
+      value={r ? r.value : total}
+      now={now}
+      days={days}
+      select={setDays}
+    />
+  );
+  const brand = (
+    <span className="brand">
+      <img src="./vault.svg" alt="" />
+      OpenVault
+    </span>
+  );
+  return (
+    <div className="shell">
+      <aside>
+        {brand}
+        <div className="nav-label">CS2 workspace</div>
+        <nav>
+          {pages.map(([name, Icon]) => (
+            <button key={name} onClick={() => go(name)} aria-current={page === name ? 'page' : undefined}>
+              <Icon />
+              {name}
+              {name === 'Storage units' && <small>{rows.length}</small>}
+            </button>
+          ))}
+        </nav>
+        <div className="rail-gap" />
+        <div className="rail-status">
+          <div>
+            <i className={paused || live.status === 'error' ? 'dot warning' : 'dot'} />
+            {status === 'Demo mode' ? 'Local storage' : status}
+          </div>
+          <span>
+            {status === 'Demo mode'
+              ? 'On this device'
+              : connected
+              ? 'Steam Market · EUR'
+              : 'Waiting for Steam'}
+          </span>
+        </div>
+        <nav className="lower">
+          <button aria-current={page === 'Settings' ? 'page' : undefined} onClick={() => go('Settings')}>
+            <Settings2 />
+            Settings
+          </button>
+        </nav>
+        <div className="rail-account">
+          <span className="avatar">
+            {live.account?.avatar ? <img src={live.account.avatar} /> : <UserRound size={20} />}
+          </span>
+          <div>
+            <strong>{live.account?.name || 'Guest'}</strong>
+            <span>{live.account ? 'Steam account' : 'Not signed in'}</span>
+          </div>
+          <button onClick={() => (isDemo ? showLogin() : go('Settings'))} aria-label="Account options">
+            <ChevronRight size={17} />
+          </button>
+        </div>
+      </aside>
+      <main>
+        <header>
+          <div>
+            {unit && (
+              <button className="link crumbs" onClick={() => go('Storage units')}>
+                <ArrowLeft size={15} />
+                Storage units
+              </button>
+            )}
+            <h1>{unit?.name || page}</h1>
+            <div className="subtitle">
+              {page === 'Overview' && (
+                <>
+                  {count(rows.length)} storage units <i /> {count(quantity)} stored items
+                </>
+              )}
+              {page === 'Storage units' &&
+                (unit
+                  ? count(unit.count) + ' of 1,000 slots used'
+                  : count(quantity) + ' items across ' + count(rows.length) + ' units')}
+              {page === 'Inventory' && count(s.items.length) + ' items outside storage'}
+              {page === 'Price history' && 'Recorded storage values in EUR'}
+              {page === 'Settings' && 'Account, startup and local data'}
+            </div>
+          </div>
+          <div className="actions">
+            {isDemo ? (
+              <>
+                <span className="demo">
+                  <Eye size={16} />
+                  Demo mode
+                </span>
+                <button className="primary" onClick={showLogin}>
+                  <SteamIcon />
+                  {pending ? 'Steam connection' : 'Connect Steam'}
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="last">{latest ? 'Updated ' + timestamp(latest) : status}</span>
+                <button
+                  className="primary"
+                  disabled={busy || !connected}
+                  onClick={() =>
+                    void act(() => api!.refresh(), 'Inventory refreshed. Prices update in the background.')
+                  }
+                >
+                  <RefreshCw size={17} className={busy ? 'spin' : ''} />
+                  Refresh
+                </button>
+              </>
+            )}
+          </div>
+        </header>
+        {(live.message || (live.retryAt && live.retryAt > now) || (!isDemo && (unseen || stale))) && (
+          <div className="banner">
+            <CircleAlert size={18} />
+            <span>
+              {live.message ||
+                (live.retryAt && live.retryAt > now
+                  ? 'Steam Market is cooling down. Next attempt ' + timestamp(live.retryAt) + '.'
+                  : unseen
+                  ? unseen +
+                    ' ' +
+                    (unseen === 1 ? 'unit needs' : 'units need') +
+                    ' complete prices or contents before the total can be shown. ' +
+                    quoteWarning
+                  : quoteWarning)}
+            </span>
+          </div>
+        )}
+        {page === 'Overview' && (
+          <>
+            <div className="pair">
+              {chart()}
+              <Breakdown rows={rows} />
+            </div>
+            <UnitTable rows={rows} now={now} days={days} open={open} all={() => go('Storage units')} />
+          </>
+        )}
+        {page === 'Storage units' && !unit && (
+          <>
+            <div className="stats">
+              <Metric label="Storage value" text={euro(total)} icon={<Layers3 />} />
+              <Metric label="Free slots" text={count(rows.length * 1000 - quantity)} icon={<PackageOpen />} />
+              <Metric
+                label="Capacity used"
+                text={(quantity / (rows.length * 10 || 1)).toFixed(1) + '%'}
+                icon={<Activity />}
+              />
+            </div>
+            <UnitTable rows={rows} now={now} days={days} open={open} />
+          </>
+        )}
+        {page === 'Storage units' && unit && (
+          <>
+            <div className="pair">
+              {chart(unit)}
+              <Breakdown rows={[unit]} />
+            </div>
+            <InventoryList key={unit.id} items={unit.items} prices={s.prices} transfer={move} unit={unit} />
+          </>
+        )}
+        {page === 'Inventory' && (
+          <>
+            <div className="stats">
+              <Metric label="Inventory value" text={euro(value(s.items, s.prices))} icon={<Box />} />
+              <Metric label="Unique items" text={count(new Set(s.items.map(key)).size)} icon={<Boxes />} />
+              <Metric
+                label="Available storage slots"
+                text={count(1000 * rows.length - quantity)}
+                icon={<PackageOpen />}
+              />
+            </div>
+            <InventoryList items={s.items} prices={s.prices} transfer={move} />
+          </>
+        )}
+        {page === 'Price history' && (
+          <>
+            <div className="filterline">
+              <label>
+                Viewing{' '}
+                <select
+                  value={selected?.id || 'total'}
+                  onChange={(e) => setSeries(e.target.value)}
+                  aria-label="History scope"
+                >
+                  <option value="total">All storage units</option>
+                  {rows.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <span>Includes changes in item quantities</span>
+            </div>
+            {chart(selected)}
+            <UnitTable rows={rows} now={now} days={days} open={open} compare />
+          </>
+        )}
+        {page === 'Settings' && (
+          <section className="panel settings">
+            <Setting
+              icon={<UserRound />}
+              name="Steam account"
+              description={
+                isDemo
+                  ? 'Connect to load your own inventory and start local history.'
+                  : live.account!.name + ' · ' + (live.remembered ? 'Remembered on this PC' : 'Session only')
+              }
+            >
+              {isDemo ? (
+                <button className="primary" onClick={showLogin}>
+                  Connect Steam
+                </button>
+              ) : (
+                <button
+                  className="soft"
+                  disabled={busy}
+                  onClick={() =>
+                    void act(() => api!.logout(), 'Signed out. Your stored history stays on this PC.')
+                  }
+                >
+                  <LogOut size={15} />
+                  Sign out
+                </button>
+              )}
+            </Setting>
+            <Setting
+              icon={<MonitorCog />}
+              name="Start with Windows"
+              description={
+                live.canStartup
+                  ? 'Launch in the system tray. Remember your Steam login to resume tracking automatically.'
+                  : 'Available in the packaged Windows app with the system tray enabled.'
+              }
+            >
+              <button
+                role="switch"
+                aria-label="Start with Windows"
+                aria-checked={live.startup}
+                className="switch"
+                disabled={!live.canStartup || busy}
+                onClick={() => void act(() => api!.setStartup(!live.startup))}
+              >
+                <span />
+              </button>
+            </Setting>
+            <Setting
+              icon={<Activity />}
+              name="Pause during gameplay"
+              description="Steam automatically pauses monitoring while you play on this account. Tracking resumes after the session is free."
+            >
+              <span className="ok">
+                <Check size={16} />
+                Automatic
+              </span>
+            </Setting>
+            <Setting
+              icon={<Database />}
+              name="Price history"
+              description="Steam Market prices in EUR and storage valuations are stored on this device. Sample data is never recorded."
+            >
+              <span className="ok">Local only</span>
+            </Setting>
+            <Setting
+              icon={<CircleHelp />}
+              name="OpenVault CS2"
+              description="Independent community app · MIT license · Not affiliated with Valve."
+            >
+              <span>0.1.0 alpha</span>
+            </Setting>
+          </section>
+        )}
+      </main>
+      {login && (
+        <Dialog close={closeLogin} title="Connect Steam">
+          {live.qr ? (
+            <>
+              <div className="qr">
+                <QRCodeSVG size={224} value={live.qr} marginSize={3} />
+              </div>
+              <p>Scan this code in Steam Mobile. Approve only the sign-in you just requested.</p>
+            </>
+          ) : pending ? (
+            <div className="waiting">
+              <LoaderCircle className="spin" />
+              {live.message || 'Loading your inventory…'}
+            </div>
+          ) : (
+            <>
+              <p>
+                Use Steam Mobile to scan a QR code. OpenVault will load your inventory and track the value of
+                your storage units on this PC.
+              </p>
+              {live.status === 'error' && <p role="alert">{live.message}</p>}
+              <label className="remember">
+                <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+                Remember me on this PC
+              </label>
+              {api ? (
+                <button
+                  disabled={busy}
+                  className="primary full"
+                  onClick={() => void act(() => api.login(remember))}
+                >
+                  <SteamIcon />
+                  Get Steam QR code
+                </button>
+              ) : (
+                <p>Open the desktop app to sign in.</p>
+              )}
+            </>
+          )}
+          <div className="safe">
+            <LockKeyhole size={15} />
+            Never enter a Steam password in OpenVault.
+          </div>
+        </Dialog>
+      )}
+      {transfer && (
+        <Dialog title="Move one item" close={() => setTransfer(undefined)}>
+          <div className="move-item">
+            <Art item={transfer.item} index={0} />
+            <div>
+              <strong>{key(transfer.item)}</strong>
+              <small>Asset ID {transfer.item.id}</small>
+            </div>
+          </div>
+          {isDemo ? (
+            <>
+              <p>Transfers are disabled in demo mode. Connect your Steam account to manage your items.</p>
+              <button
+                className="primary full"
+                onClick={() => {
+                  setTransfer(undefined);
+                  showLogin();
+                }}
+              >
+                Connect Steam
+              </button>
+            </>
+          ) : (
+            <>
+              <p>
+                {transfer.unit
+                  ? 'Move this item from ' + transfer.unit.name + ' to your inventory?'
+                  : 'Choose a destination for this inventory item.'}
+              </p>
+              {!transfer.unit && (
+                <select aria-label="Destination" value={dest} onChange={(e) => setDest(e.target.value)}>
+                  <option value="">Select a storage unit</option>
+                  {rows.map((u) => (
+                    <option key={u.id} disabled={u.count >= 1000 || !u.loaded} value={u.id}>
+                      {u.name} · {u.count}/1,000
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button disabled={busy || !canMove || !selectedUnit} className="primary full" onClick={confirm}>
+                <ArrowLeftRight size={17} />
+                Confirm transfer
+              </button>
+            </>
+          )}
+        </Dialog>
+      )}
+      {notice && (
+        <div role="status" className="notice" onClick={() => setNotice('')}>
+          {notice}
+        </div>
+      )}
+    </div>
+  );
+}
+function Metric({ icon, label, text }: { icon: ReactNode; label: string; text: string }) {
+  return (
+    <div className="panel metric">
+      <span>{icon}</span>
+      <div>
+        <small>{label}</small>
+        <strong>{text}</strong>
+      </div>
+    </div>
+  );
+}
+function Setting({
+  icon,
+  name,
+  description,
+  children,
+}: {
+  icon: ReactNode;
+  name: string;
+  description: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="setting">
+      {icon}
+      <div>
+        <strong>{name}</strong>
+        <p>{description}</p>
+      </div>
+      {children}
+    </div>
+  );
+}
+createRoot(document.getElementById('root')!).render(<App />);

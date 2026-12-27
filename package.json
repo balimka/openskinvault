@@ -1,0 +1,63 @@
+{
+  "name": "openvault-cs2",
+  "productName": "OpenVault CS2",
+  "version": "0.1.0-alpha.1",
+  "description": "A local CS2 inventory and storage portfolio",
+  "license": "MIT",
+  "author": "OpenVault contributors",
+  "private": true,
+  "main": "electron/main.cjs",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "postinstall": "install-electron",
+    "icon": "node scripts/icon.cjs",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node scripts/notices.cjs",
+    "start": "npm run build && electron .",
+    "test": "node --test test/*.test.cjs",
+    "pack:win": "npm run build && electron-builder --win --dir --publish never",
+    "smoke": "electron scripts/smoke.cjs --smoke"
+  },
+  "dependencies": {
+    "globaloffensive": "3.3.0",
+    "steam-session": "1.9.4",
+    "steam-user": "5.3.0"
+  },
+  "devDependencies": {
+    "@fontsource-variable/dm-sans": "^5.2.0",
+    "@resvg/resvg-js": "^2.6.2",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "lucide-react": "^0.562.0",
+    "qrcode.react": "^4.2.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.0"
+  },
+  "build": {
+    "appId": "app.openvault.cs2",
+    "asar": true,
+    "npmRebuild": false,
+    "electronDist": "node_modules/electron/dist",
+    "directories": {
+      "output": "out"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "LICENSE",
+      "package.json"
+    ],
+    "win": {
+      "executableName": "OpenVault CS2",
+      "icon": "dist/vault.ico",
+      "target": "dir",
+      "signExecutable": false
+    }
+  }
+}
