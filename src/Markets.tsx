@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ChevronRight, LoaderCircle } from 'lucide-react';
 import { count, group, key, timestamp, valuation, type Catalog, type Item, type State } from './model';
 import './markets.css';
@@ -41,11 +41,7 @@ export function Markets({
   const [scope, setScope] = useState('all');
   const [shared, setShared] = useState(false);
   const [query, setQuery] = useState('');
-  const [error, setError] = useState(false);
   const connected = !demo && state.status === 'connected';
-  useEffect(() => {
-    if (connected && window.vault) void window.vault.loadMarkets().catch(() => setError(true));
-  }, [connected]);
   const feeds = [state.markets?.csfloat, state.markets?.buff163].map((f) =>
     f && now >= f.expires ? null : f
   );
@@ -73,7 +69,7 @@ export function Markets({
   function cell(s: (typeof totals)[number], i: number, n: number) {
     const feed = feeds[i - 1];
     if (i && !feed)
-      return feed === undefined && connected && !error ? (
+      return feed === undefined && connected ? (
         <span className="market-loading">
           <LoaderCircle className="spin" size={14} />
           Loading

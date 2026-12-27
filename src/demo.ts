@@ -103,5 +103,37 @@ export function sample(now: number): State {
     ...make('Revolution Case', 43, 0.64),
     ...make('Prisma Case', 21, 2.32),
   ];
-  return { ...empty, prices, history, units, items };
+  // Illustrative prices for the offline demo only. Never sent to SQLite.
+  function exampleMarket(factor: number) {
+    const quotes = Object.fromEntries(
+      Object.entries(prices).map(([name, q]) => [name, Math.round(q.value * factor * 100) / 100])
+    );
+    const series: State['history'] = {};
+    for (const u of units) {
+      const current = u.items.reduce((a, i) => a + Math.round(quotes[i.marketName!] * 100), 0) / 100;
+      const ratio = current / history[u.id].at(-1)!.value;
+      series[u.id] = history[u.id].map((p) => ({
+        at: p.at,
+        value: Math.round(p.value * ratio * 100) / 100,
+        quantity: u.count,
+        priced: u.count,
+      }));
+    }
+    series.total = history.total.map(({ at }, i) => ({
+      at,
+      value: units.reduce((a, u) => a + Math.round(series[u.id][i].value * 100), 0) / 100,
+    }));
+    return { feed: { at: now, expires: now + DAY, prices: quotes }, series };
+  }
+  const cs = exampleMarket(0.82),
+    buff = exampleMarket(0.75);
+  return {
+    ...empty,
+    prices,
+    history,
+    units,
+    items,
+    markets: { csfloat: cs.feed, buff163: buff.feed },
+    marketHistory: { csfloat: cs.series, buff163: buff.series },
+  };
 }

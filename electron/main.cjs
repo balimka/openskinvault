@@ -105,11 +105,11 @@ function createRuntime({
         emit(snapshot) {
           if (closed || !state.account || state.status !== 'connected') return;
           state.markets = { ...state.markets, [market]: snapshot ?? null };
+          if (history.recordMarket?.(market,snapshot)) dirty = true;
           notify();
         },
       });
       comparisons.push(service);
-      void service.update({ items: state.items, units: state.units });
     }
   }
   function pauseFeeds() {
@@ -183,6 +183,7 @@ function createRuntime({
       dirty = true;
       history.update({ account, items, units }, !!bulk);
       void bulk?.update({ items, units });
+      loadMarkets();
       for (const service of comparisons) void service.update({ items, units });
     }
     notify();
@@ -226,7 +227,6 @@ function createRuntime({
   }
   return {
     read,
-    loadMarkets,
     isMoving: () => moving,
     prioritize: (names) => history.prioritize(names),
     refresh,
@@ -335,7 +335,7 @@ function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
       ) {
         throw Error('Invalid window.');
       }
-      if (!runtime && (channel === 'prioritize' || channel === 'markets')) return;
+      if (!runtime && channel === 'prioritize') return;
       if (!runtime && channel !== 'state' && !channel.startsWith('updates:'))
         throw Error('Desktop services are unavailable.');
       return handler(...args);
@@ -454,7 +454,6 @@ function run({ app, ipcMain, BrowserWindow, net, safeStorage, Tray, Menu }) {
       api('logout', () => runtime.logout());
       api('refresh', () => runtime.refresh());
       api('prioritize', (names) => runtime.prioritize(names));
-      api('markets', () => runtime.loadMarkets());
       api('move', (unit, item, direction) => {
         if (updates.read().status === 'installing') throw Error('Restarting to install an update.');
         return runtime.move(unit, item, direction);

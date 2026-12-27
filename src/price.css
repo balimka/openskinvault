@@ -1,0 +1,100 @@
+.price-target {
+  display: inline-block;
+  cursor: help;
+  white-space: nowrap;
+  outline-offset: 3px;
+}
+.price-target:focus-visible {
+  outline: 2px solid #23aa93;
+  border-radius: 4px;
+}
+.price-target sup {
+  font-size: 0.64em;
+  vertical-align: super;
+}
+.market-tip {
+  position: fixed;
+  pointer-events: none;
+  width: 280px;
+  background: #002340;
+  color: white;
+  z-index: 2000;
+  border: 1px solid #38536a;
+  box-shadow: 0 12px 30px #00234033;
+  border-radius: 16px;
+  padding: 8px 14px;
+  line-height: 1.2;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: normal;
+}
+.market-tip > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 0;
+}
+.market-tip > div + div {
+  border-top: 1px solid #ffffff20;
+}
+.market-tip b {
+  font-size: 15px;
+}
+.market-tip .tip-active {
+  color: var(--lime);
+}
+.market-tip small,
+.market-tip .tip-heading span {
+  color: #bbceda;
+  font-weight: 500;
+  font-size: 11px;
+}
+.market-tip small {
+  display: block;
+  margin-top: 2px;
+}
+.market-tip .tip-heading {
+  font-size: 12px;
+  padding: 4px 0 8px;
+}
+.market-badge {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ink);
+  background: #dff7bb;
+  border-radius: 7px;
+  padding: 3px 8px;
+  margin-left: 10px;
+  vertical-align: middle;
+}
+.market-caption {
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0 0 16px;
+  color: #46637a;
+}
+.market-caption b {
+  color: var(--ink);
+}
+.unit-row .price-cell small {
+  font-size: 11px;
+  color: #536c80;
+  font-weight: 500;
+}
+.unit-row .price-cell.with-coverage {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+}
+.filterline {
+  flex-wrap: wrap;
+}
+@media (max-width: 1100px) {
+  .filterline select {
+    max-width: 210px;
+  }
+  .filterline > span {
+    display: none;
+  }
+}

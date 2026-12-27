@@ -1,6 +1,18 @@
 export type Item = { id: string; name: string; marketName?: string; image?: string; category?: string };
 export type Unit = { id: string; name: string; count: number; loaded: boolean; items: Item[] };
-export type Quote = { value: number; at: number; unavailable?: boolean; estimated?: boolean };
+export const marketNames = { steam: 'Steam', csfloat: 'CSFloat', buff163: 'BUFF163' } as const;
+export type Market = keyof typeof marketNames;
+export const marketIds = Object.keys(marketNames) as Market[];
+export type Coverage = { priced: number; quantity: number };
+export type Quote = {
+  priced?: number;
+  quantity?: number;
+  sourceAt?: number;
+  value: number;
+  at: number;
+  unavailable?: boolean;
+  estimated?: boolean;
+};
 export type Catalog = { prices: Record<string, number>; at: number; expires: number };
 export type PriceSync = {
   gapMs?: number;
@@ -29,6 +41,7 @@ export type State = {
   prices: Record<string, Quote>;
   estimates?: Catalog;
   markets?: Partial<Record<'csfloat' | 'buff163', Catalog | null>>;
+  marketHistory?: Partial<Record<'csfloat' | 'buff163', Record<string, Quote[]>>>;
   priceSync?: PriceSync;
   history: Record<string, Quote[]>;
   retryAt?: number;
@@ -70,7 +83,6 @@ export interface Vault {
   logout(): Promise<void>;
   refresh(): Promise<void>;
   prioritize(names: string[]): Promise<void>;
-  loadMarkets(): Promise<void>;
   move(unit: string, item: string, direction: Direction): Promise<void>;
   setStartup(enabled: boolean): Promise<void>;
 }
@@ -115,23 +127,47 @@ export const count = (v: number) => v.toLocaleString('en-US');
 export const timestamp = (v: number) =>
   new Date(v).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 export const key = (i: Item) => i.marketName || i.name;
-export function value(items: Item[], prices: State['prices']): number | undefined {
-  let sum = 0;
+export function priceSum(items: Item[], prices: State['prices'], quantity = items.length) {
+  let cents = 0,
+    priced = 0,
+    estimated = false;
   for (const item of items) {
     const q = item.marketName && prices[item.marketName];
-    if (!q) return undefined;
-    sum += Math.round(q.value * 100);
+    if (!q || !Number.isFinite(q.value)) continue;
+    priced++;
+    cents += Math.round(q.value * 100);
+    if (q.estimated) estimated = true;
   }
-  return sum / 100;
+  return {
+    value: priced || !quantity ? cents / 100 : undefined,
+    priced,
+    quantity,
+    estimated,
+    partial: priced < quantity,
+  };
 }
-export function delta(points: Quote[], days: number, current: number | undefined, now: number) {
+export function delta(
+  points: Quote[],
+  days: number,
+  current: number | undefined,
+  now: number,
+  coverage?: Coverage
+) {
   const cutoff = now - days * DAY;
   const base = points.findLast((p) => p.at <= cutoff);
   if (!base || cutoff - base.at > Math.min((days * DAY) / 6, DAY) || current === undefined) return;
+  if (
+    coverage &&
+    base.priced !== undefined &&
+    base.quantity !== undefined &&
+    (coverage.priced < coverage.quantity || base.priced < base.quantity) &&
+    (coverage.priced !== base.priced || coverage.quantity !== base.quantity)
+  )
+    return;
   const diff = current - base.value;
   return { diff, percent: base.value ? (diff * 100) / base.value : undefined };
 }
-export function summarize(s: State, now: number) {
+export function summarize(s: State, now: number, market: Market = 'steam') {
   // Keep the source maps separate. A confirmed Steam quote wins even if
   // the public snapshot finishes downloading after the direct request.
   const prices = Object.fromEntries(
@@ -151,31 +187,54 @@ export function summarize(s: State, now: number) {
       estimateCount++;
     }
   }
-  const displayPrices = estimateCount ? { ...s.prices, ...prices } : s.prices;
-  const includesEstimate = (items: Item[]) =>
-    estimateCount > 0 && items.some((i) => i.marketName && prices[i.marketName]?.estimated);
-  const waiting = new Set(s.priceSync?.waiting);
+  function catalogPrices(name: 'csfloat' | 'buff163'): State['prices'] {
+    const feed = s.markets?.[name];
+    if (!feed || now >= feed.expires) return {};
+    return Object.fromEntries(
+      Object.entries(feed.prices)
+        .filter(([, v]) => Number.isFinite(v) && v > 0)
+        .map(([n, value]) => [n, { value, at: feed.at }])
+    );
+  }
+  const books = { steam: prices, csfloat: catalogPrices('csfloat'), buff163: catalogPrices('buff163') };
+  const isSteam = market === 'steam';
+  const displayPrices = isSteam ? (estimateCount ? { ...s.prices, ...prices } : s.prices) : books[market];
+  const history = isSteam ? s.history : s.marketHistory?.[market] ?? {};
+  const waiting = new Set(isSteam ? s.priceSync?.waiting : []);
+  const sum = (items: Item[], quantity = items.length, loaded = true) => {
+    const result = priceSum(items, books[market], quantity);
+    if (!loaded || (isSteam && result.partial)) result.value = undefined;
+    return result;
+  };
   const rows = s.units.map((unit) => ({
     ...unit,
+    ...sum(unit.items, unit.count, unit.loaded && unit.count === unit.items.length),
     pricing: waiting.size > 0 && unit.items.some((i) => i.marketName && waiting.has(i.marketName)),
     pricingPaused: !!s.priceSync?.retryAt,
-    estimated: includesEstimate(unit.items),
-    value: unit.loaded && unit.count === unit.items.length ? value(unit.items, prices) : undefined,
-    series: s.history[unit.id] || [],
+    series: history[unit.id] || [],
   }));
-  const total = rows.some((u) => u.value === undefined)
-    ? undefined
-    : rows.reduce((n, u) => n + Math.round((u.value ?? 0) * 100), 0) / 100;
+  const stored = s.units.flatMap((u) => u.items);
+  const overall = sum(
+    stored,
+    rows.reduce((n, u) => n + u.count, 0),
+    rows.every((u) => u.loaded && u.count === u.items.length)
+  );
+  const inventory = sum(s.items);
   return {
     rows,
-    total,
-    quantity: rows.reduce((n, u) => n + u.count, 0),
+    overall,
+    inventory,
+    stored,
+    history,
+    books,
     displayPrices,
     usablePrices: prices,
+    total: overall.value,
+    quantity: overall.quantity,
+    totalEstimated: overall.estimated,
+    inventoryValue: inventory.value,
+    inventoryEstimated: inventory.estimated,
     estimateCount,
-    totalEstimated: rows.some((r) => r.estimated),
-    inventoryEstimated: includesEstimate(s.items),
-    inventoryValue: value(s.items, prices),
   };
 }
 export type Row = ReturnType<typeof summarize>['rows'][number];

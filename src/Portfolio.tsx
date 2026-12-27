@@ -19,6 +19,8 @@ import {
   DAY,
   delta,
   valuation,
+  marketNames,
+  type Market,
   group,
   key,
   timestamp,
@@ -28,6 +30,7 @@ import {
   type State,
 } from './model';
 import { Spark, Change } from './Chart';
+import { Price } from './Price';
 import { Crate } from './Crate';
 
 const colors = ['#b4ff00', '#002340', '#40c9b0', '#9299fa', '#ffbf62'];
@@ -160,7 +163,7 @@ export function UnitTable({
     .map((r, index) => ({
       ...r,
       index,
-      change: r.estimated ? undefined : delta(r.series, days, r.value, now),
+      change: r.estimated ? undefined : delta(r.series, days, r.value, now, r),
     }))
     .filter((r) => match(r.name + ' ' + r.id, query) || r.items.some((item) => match(item.name, query)));
   const metric = (row: (typeof data)[number]) =>
@@ -225,14 +228,21 @@ export function UnitTable({
               <i style={{ width: Math.min(100, r.count / 10) + '%' }} />
             </i>
           </span>
-          <strong className="price-cell">
+          <strong className={'price-cell' + (r.partial && r.value !== undefined ? ' with-coverage' : '')}>
             {r.pricing &&
               (r.pricingPaused ? (
                 <PauseCircle size={15} aria-label="Price checks paused" />
               ) : (
                 <LoaderCircle size={15} className="spin" aria-label="Checking item prices" />
               ))}
-            {valuation(r.value, r.estimated)}
+            <Price items={r.items} quantity={r.count} partial={r.partial && r.value !== undefined}>
+              {valuation(r.value, r.estimated)}
+            </Price>
+            {r.partial && r.value !== undefined && (
+              <small>
+                {r.priced} / {r.count} priced
+              </small>
+            )}
           </strong>
           <span>
             <Change change={r.change} />
@@ -260,6 +270,7 @@ export type Transfer = { item: Item; unit?: Row };
 export function InventoryList({
   items,
   prices,
+  market,
   sync,
   unit,
   transfer,
@@ -267,6 +278,7 @@ export function InventoryList({
 }: {
   items: Item[];
   prices: State['prices'];
+  market: Market;
   sync?: PriceSync;
   unit?: Row;
   transfer: (v: Transfer) => void;
@@ -359,7 +371,9 @@ export function InventoryList({
               <span>
                 {key(item)}
                 <em>
-                  {q?.estimated
+                  {market !== 'steam'
+                    ? marketNames[market] + (q ? '' : ' · No listing')
+                    : q?.estimated
                     ? 'CSGO Trader · 24h sales'
                     : action ||
                       stamp ||
@@ -369,11 +383,13 @@ export function InventoryList({
               </span>
             </span>
             <span>{count(g.length)}</span>
-            <span className={'price-cell' + (active ? ' fetching' : '')} aria-busy={loading} title={action}>
+            <span className={'price-cell' + (active ? ' fetching' : '')} aria-busy={loading}>
               {paused ? <PauseCircle size={15} /> : loading && <LoaderCircle size={15} className="spin" />}
-              {(!loading || q) && valuation(q?.value, q?.estimated)}
+              {(!loading || q) && <Price items={[item]}>{valuation(q?.value, q?.estimated)}</Price>}
             </span>
-            <strong>{valuation(q && q.value * g.length, q?.estimated)}</strong>
+            <strong>
+              <Price items={g}>{valuation(q && q.value * g.length, q?.estimated)}</Price>
+            </strong>
             <button className="soft" onClick={() => transfer({ item, unit })}>
               {unit ? <ArrowUpFromLine size={15} /> : <ArrowDownToLine size={15} />}
               {unit ? 'Move out' : 'Move in'}

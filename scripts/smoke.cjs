@@ -155,8 +155,42 @@ app.on('browser-window-created', (_, win) => {
       csfloat: { ...mixed.estimates, prices: { [names[3]]: 0.41, [names[4]]: 1.65 } },
       buff163: { ...mixed.estimates, prices: { [names[4]]: 1.74 } },
     };
-    web.send('vault:changed', { ...mixed, markets });
+    const series = value => [2,1].map(n=>({at:Date.now()-n*3600000,value:value+n/100,priced:2,quantity:2}));
+    const marketHistory={csfloat:{total:series(2.06),'100':series(2.06)},buff163:{}};
+    web.send('vault:changed', { ...mixed, markets, marketHistory });
     await sleep(220);
+    const choose = async (label,id) => {
+      await js(`(() => {const sel=document.querySelector('select[aria-label="${label}"]');sel.value='${id}';sel.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+      await sleep(150);
+    };
+    await click('nav.lower button');
+    await choose('Primary market','csfloat');
+    assert.equal(await js("localStorage.getItem('openvault.primaryMarket')"),'csfloat');
+    await capture('primary-market');
+    await click('nav button:first-child');
+    assert.equal(await hero(),'€2.06');
+    await click('.unit-row');
+    assert.equal(await hero(),'€2.06');
+    await js("document.querySelector('.item-row .price-cell .price-target').dispatchEvent(new MouseEvent('mouseover',{bubbles:true}))");
+    await sleep(150);
+    const tip = await js("document.querySelector('[role=tooltip]')?.innerText");
+    assert.ok(tip,'Price hover must show all markets');
+    for (const text of ['Steam','CSFloat','BUFF163','€2.44','€1.65','€1.74']) assert(tip.includes(text),text);
+    await capture('market-hover');
+    await js("document.querySelector('.item-row .price-cell .price-target').dispatchEvent(new MouseEvent('mouseout',{bubbles:true}))");
+    await click('nav button:nth-child(4)');
+    assert.equal(await hero(),'€2.06');
+    assert.equal(await js("document.querySelectorAll('svg[aria-label=\"Portfolio value over time\"]').length"),1);
+    await choose('History market','buff163');
+    await check('1 / 2 priced');
+    assert((await hero()).includes('€1.74'));
+    assert.equal(await js("document.querySelectorAll('svg[aria-label=\"Portfolio value over time\"]').length"),0);
+    await choose('History market','steam');
+    assert.equal(await hero(),'≈ €3.00');
+    await click('nav button:first-child');
+    assert.equal(await hero(),'€2.06');
+    await click('nav.lower button');
+    await choose('Primary market','steam');
     await click('nav button:nth-child(5)');
     const totals = () => js("Array.from(document.querySelectorAll('.market-totals b'), el => el.innerText)");
     assert.deepEqual(await totals(), ['≈ €3.00', '€2.06', '€1.74']);

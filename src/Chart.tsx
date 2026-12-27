@@ -1,6 +1,18 @@
 import { useId, useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, Eye, EyeOff, Minus } from 'lucide-react';
-import { DAY, delta, euro, ranges, timestamp, valuation, type Quote } from './model';
+import {
+  DAY,
+  delta,
+  euro,
+  ranges,
+  timestamp,
+  valuation,
+  type Quote,
+  type Item,
+  type Coverage,
+} from './model';
+
+import { Price } from './Price';
 
 function coordinates(
   points: Quote[],
@@ -66,6 +78,8 @@ export function Trend({
   select,
   value,
   estimated,
+  items,
+  coverage,
   title,
   now,
 }: {
@@ -74,6 +88,8 @@ export function Trend({
   select: (d: number) => void;
   value?: number;
   estimated?: boolean;
+  items: Item[];
+  coverage: Coverage;
   title: string;
   now: number;
 }) {
@@ -89,8 +105,10 @@ export function Trend({
   const min = Math.min(...vals),
     max = Math.max(...vals);
   const gap = max - min || Math.max(1, min * 0.03);
-  const low = Math.max(0, min - gap * 0.12),
-    high = max + gap * 0.12;
+  const padding = Math.max(0.03, gap * 0.12);
+  const low = Math.max(0, min - padding),
+    high = max + padding;
+  const decimals = high - low < 0.3 ? 2 : high - low < 3 ? 1 : 0;
   const coords = coordinates(filtered, 700, 160, from, now, low, high);
   const focus =
     cursor !== undefined && coords.length > 0
@@ -103,7 +121,7 @@ export function Trend({
       'en-GB',
       days === 1 ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short' }
     );
-  const baseline = estimated ? undefined : delta(points, days, value, now);
+  const baseline = estimated ? undefined : delta(points, days, value, now, coverage);
   return (
     <section className="trend panel">
       <div className="trend-top">
@@ -118,7 +136,19 @@ export function Trend({
               {mask ? <EyeOff size={16} /> : <Eye size={16} />}
             </button>
           </div>
-          <div className="hero-value">{mask ? '••••••' : valuation(value, estimated)}</div>
+          <div className="hero-value">
+            {mask ? (
+              '••••••'
+            ) : (
+              <Price
+                items={items}
+                quantity={coverage.quantity}
+                partial={value !== undefined && coverage.priced < coverage.quantity}
+              >
+                {valuation(value, estimated)}
+              </Price>
+            )}
+          </div>
           <div className="gain">
             {!mask && (estimated ? <span>Awaiting Steam prices</span> : <Change large change={baseline} />)}
             <span>{days === 1 ? 'Past 24 hours' : 'Past ' + days + ' days'}</span>
@@ -155,7 +185,10 @@ export function Trend({
                   {mask
                     ? '•••'
                     : '€' +
-                      (high - ((high - low) * i) / 3).toLocaleString('en-US', { maximumFractionDigits: 0 })}
+                      (high - ((high - low) * i) / 3).toLocaleString('en-US', {
+                        minimumFractionDigits: decimals,
+                        maximumFractionDigits: decimals,
+                      })}
                 </span>
               </div>
             ))}
@@ -190,6 +223,11 @@ export function Trend({
                 }}
               >
                 {timestamp(focus.p.at)}
+                {!mask && focus.p.priced !== undefined && (
+                  <div>
+                    {focus.p.priced} / {focus.p.quantity} priced
+                  </div>
+                )}
                 <strong>{mask ? '••••' : euro(focus.p.value)}</strong>
               </div>
             )}

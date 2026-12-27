@@ -56,7 +56,7 @@ function setup(t, createBulkPrices) {
   return { runtime, calls, emit, status };
 }
 
-test('opening Markets starts each alternative once and keeps them isolated from Steam', (t) => {
+test('inventory starts both alternative feeds in the background without opening Markets', (t) => {
   const feeds = [],
     stopped = [];
   const { runtime, emit, status } = setup(t, ({ market, emit: notify }) => ({
@@ -68,12 +68,8 @@ test('opening Markets starts each alternative once and keeps them isolated from 
       stopped.push(market);
     },
   }));
-  runtime.loadMarkets();
   status('connected');
   emit(snapshot);
-  assert.equal(feeds.length, 1);
-  runtime.loadMarkets();
-  runtime.loadMarkets();
   assert.deepEqual(feeds, [undefined, 'csfloat', 'buff163']);
   const s = runtime.read();
   assert.equal(s.markets.csfloat.prices.Crate, 2);
@@ -91,6 +87,7 @@ test('bulk estimates stay separate from confirmed Steam quotes and stop with the
   let push;
   const events = [];
   const { runtime, status, emit } = setup(t, (options) => {
+    if (options.market) return { update() {}, pause() {} };
     push = options.emit;
     return {
       update(inventory) {

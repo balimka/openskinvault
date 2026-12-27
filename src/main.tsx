@@ -31,6 +31,8 @@ import { sample } from './demo';
 import { UpdateSetting, useUpdates } from './Updates';
 import {
   applyPrices,
+  marketNames,
+  type Market,
   count,
   empty,
   key,
@@ -42,6 +44,7 @@ import {
   type Row,
 } from './model';
 import { Trend } from './Chart';
+import { Price, PriceContext, MarketSelect, saveMarket, savedMarket } from './Price';
 import { Markets } from './Markets';
 import { Breakdown, InventoryList, UnitTable, type Transfer, Art } from './Portfolio';
 import '@fontsource-variable/dm-sans';
@@ -143,6 +146,9 @@ function App() {
   const [unitID, setUnit] = useState('');
   const update = useUpdates();
   const [days, setDays] = useState(30);
+  const [primary, setPrimary] = useState<Market>(savedMarket);
+  const [historyMarket, setHistoryMarket] = useState<Market>();
+  const market = page === 'Price history' ? historyMarket ?? primary : primary;
   const [series, setSeries] = useState('total');
   const [login, setLogin] = useState(false);
   const [remember, setRemember] = useState(false);
@@ -162,11 +168,25 @@ function App() {
     quantity,
     displayPrices,
     usablePrices,
+    history,
+    books,
+    overall,
+    inventory,
+    stored,
     estimateCount,
     totalEstimated,
     inventoryValue,
     inventoryEstimated,
-  } = useMemo(() => summarize(s, now), [s, now]);
+  } = useMemo(() => summarize(s, now, market), [s, now, market]);
+  const steamView = market === 'steam' || page === 'Markets';
+  const feed = market === 'steam' ? undefined : s.markets?.[market];
+  const coverage =
+    page === 'Inventory'
+      ? inventory
+      : page === 'Price history'
+      ? rows.find((r) => r.id === series) ?? overall
+      : rows.find((r) => r.id === unitID) ?? overall;
+  const itemSync = market === 'steam' && !isDemo && live.status === 'connected' ? live.priceSync : undefined;
   const estimateNote =
     estimateCount && s.estimates
       ? '≈ CSGO Trader · 24h sales · ' +
@@ -177,7 +197,7 @@ function App() {
       : '';
   const unit = rows.find((u) => u.id === unitID);
   const selected = rows.find((r) => r.id === series);
-  const qtimes = Object.values(s.prices).map((q) => q.at);
+  const qtimes = Object.values(steamView ? s.prices : displayPrices).map((q) => q.at);
   const latest = Math.max(0, ...qtimes);
   const stale = qtimes.some((at) => now - at >= (s.valuationAge ?? 900000));
   const oldest = Math.min(...qtimes);
@@ -223,6 +243,7 @@ function App() {
   }, [live.account]);
   useEffect(() => {
     setUnit('');
+    setHistoryMarket(undefined);
     setSeries('total');
     setTransfer(undefined);
     setPage('Overview');
@@ -238,6 +259,7 @@ function App() {
     return () => clearInterval(t);
   }, [isDemo]);
   function go(p: Page, r?: Row) {
+    if (p !== 'Price history') setHistoryMarket(undefined);
     setPage(p);
     setUnit(r?.id || '');
     window.scrollTo(0, 0);
@@ -288,7 +310,9 @@ function App() {
     : 'Connected';
   const chart = (r?: Row) => (
     <Trend
-      points={r ? r.series : s.history.total || []}
+      points={r ? r.series : history.total || []}
+      items={r?.items ?? stored}
+      coverage={r ?? overall}
       title={r ? r.name + ' value' : 'Total storage value'}
       value={r ? r.value : total}
       estimated={r ? r.estimated : totalEstimated}
@@ -303,7 +327,7 @@ function App() {
       OpenVault
     </span>
   );
-  return (
+  const shell = (
     <div className="shell">
       <aside>
         {brand}
@@ -381,6 +405,9 @@ function App() {
               {page === 'Price history' && 'Recorded storage values in EUR'}
               {page === 'Markets' && 'Compare market prices in EUR before fees'}
               {page === 'Settings' && 'Account, startup and local data'}
+              {page !== 'Settings' && page !== 'Markets' && (
+                <span className="market-badge">{marketNames[market]}</span>
+              )}
             </div>
           </div>
           <div className="actions">
@@ -412,7 +439,22 @@ function App() {
             )}
           </div>
         </header>
-        {pricing && !priceSync.retryAt && !live.message ? (
+        {!steamView && page !== 'Settings' ? (
+          <div className="market-caption">
+            {live.message && <span>{live.message} </span>}
+            <b>{marketNames[market]}</b> ·{' '}
+            {feed && now < feed.expires ? (
+              <>
+                Catalog {timestamp(feed.at)} · {count(coverage.priced)} / {count(coverage.quantity)} priced.{' '}
+                {coverage.partial ? '* Partial value. Missing listings are excluded.' : ''}
+              </>
+            ) : feed === undefined && connected ? (
+              'Loading public catalog…'
+            ) : (
+              'No current catalog available.'
+            )}
+          </div>
+        ) : pricing && !priceSync.retryAt && !live.message ? (
           <div className="banner pricing-banner">
             <LoaderCircle className="spin" size={18} />
             <span>
@@ -465,7 +507,15 @@ function App() {
         {page === 'Storage units' && !unit && (
           <>
             <div className="stats">
-              <Metric label="Storage value" text={valuation(total, totalEstimated)} icon={<Layers3 />} />
+              <Metric
+                label="Storage value"
+                text={
+                  <Price items={stored} quantity={quantity} partial={total !== undefined && overall.partial}>
+                    {valuation(total, totalEstimated)}
+                  </Price>
+                }
+                icon={<Layers3 />}
+              />
               <Metric label="Free slots" text={count(rows.length * 1000 - quantity)} icon={<PackageOpen />} />
               <Metric
                 label="Capacity used"
@@ -486,7 +536,8 @@ function App() {
               key={unit.id}
               items={unit.items}
               prices={displayPrices}
-              sync={priceSync}
+              market={market}
+              sync={itemSync}
               transfer={move}
               unit={unit}
             />
@@ -497,7 +548,11 @@ function App() {
             <div className="stats">
               <Metric
                 label="Inventory value"
-                text={valuation(inventoryValue, inventoryEstimated)}
+                text={
+                  <Price items={s.items} partial={inventoryValue !== undefined && inventory.partial}>
+                    {valuation(inventoryValue, inventoryEstimated)}
+                  </Price>
+                }
                 icon={<Box />}
               />
               <Metric label="Unique items" text={count(new Set(s.items.map(key)).size)} icon={<Boxes />} />
@@ -507,7 +562,13 @@ function App() {
                 icon={<PackageOpen />}
               />
             </div>
-            <InventoryList items={s.items} prices={displayPrices} sync={priceSync} transfer={move} />
+            <InventoryList
+              items={s.items}
+              prices={displayPrices}
+              market={market}
+              sync={itemSync}
+              transfer={move}
+            />
           </>
         )}
         {page === 'Markets' && (
@@ -531,7 +592,10 @@ function App() {
                   ))}
                 </select>
               </label>
-              <span>Includes changes in item quantities</span>
+              <label>
+                Market <MarketSelect label="History market" market={market} change={setHistoryMarket} />
+              </label>
+              <span>Includes quantity changes</span>
             </div>
             {chart(selected)}
             <UnitTable rows={rows} now={now} days={days} open={open} compare />
@@ -540,6 +604,25 @@ function App() {
         {page === 'Settings' && (
           <section className="panel settings">
             <UpdateSetting info={update} />
+            <Setting
+              icon={<Store />}
+              name="Primary market"
+              description="Use this market for item prices, totals and charts. Hover over a price to compare all three."
+            >
+              <MarketSelect
+                label="Primary market"
+                market={primary}
+                change={(id) => {
+                  try {
+                    saveMarket(id);
+                    setPrimary(id);
+                    setHistoryMarket(undefined);
+                  } catch {
+                    setNotice('Could not save your market preference.');
+                  }
+                }}
+              />
+            </Setting>
             <Setting
               icon={<UserRound />}
               name="Steam account"
@@ -597,7 +680,7 @@ function App() {
             <Setting
               icon={<Database />}
               name="Price history"
-              description="History uses confirmed Steam prices only. Items under €1 are checked daily, €1 to under €10 every 12 hours and €10 or more every 6 hours. Steam limits can delay checks."
+              description="Separate history for Steam, CSFloat and BUFF163. Steam history requires confirmed quotes. Catalog history includes coverage and excludes missing listings."
             >
               <span className="ok">Local only</span>
             </Setting>
@@ -710,8 +793,9 @@ function App() {
       )}
     </div>
   );
+  return <PriceContext.Provider value={{ market, books }}>{shell}</PriceContext.Provider>;
 }
-function Metric({ icon, label, text }: { icon: ReactNode; label: string; text: string }) {
+function Metric({ icon, label, text }: { icon: ReactNode; label: string; text: ReactNode }) {
   return (
     <div className="panel metric">
       <span>{icon}</span>

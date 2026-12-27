@@ -35,7 +35,8 @@ function prepareInventory(snapshot) {
   }
   const units = snapshot.units.map((unit) => {
     const quantities = new Map();
-    let valid = unit.loaded && unit.items.length === unit.count;
+    const loaded = unit.loaded && unit.items.length === unit.count;
+    let valid = loaded;
     for (const { marketName } of unit.items) {
       if (!marketName) {
         valid = false;
@@ -45,7 +46,7 @@ function prepareInventory(snapshot) {
       count(marketName);
       quantities.set(marketName, (quantities.get(marketName) || 0) + 1);
     }
-    return { id: unit.id, quantities, valid };
+    return { id: unit.id, quantities, valid, loaded, count: unit.count };
   });
   for (const item of snapshot.items) if (item.marketName) count(item.marketName);
   // An early quote for a stack can price hundreds of items at once.
@@ -142,6 +143,10 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     }
   }
 
+  const catalogs = require('./market-history.cjs').createMarketHistory(db, transaction);
+  function recordMarket(market, snapshot) {
+    return !closed && catalogs.record(active,market,snapshot);
+  }
   function record(now) {
     const { account, units } = active;
     const changes = [];
@@ -471,7 +476,7 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
       if (!Object.hasOwn(history, unit)) history[unit] = [];
       history[unit].push({ value: cents / 100, at });
     }
-    const result = { prices, history };
+    const result = { prices, history, marketHistory: catalogs.get(accountId) };
     if (limits.blocked > Date.now()) result.retryAt = limits.blocked;
     result.valuationAge = DAY;
     return result;
@@ -496,7 +501,7 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     db.close();
     closed = true;
   }
-  return { update, setEstimates, pause, get, progress, prioritize, refresh, close };
+  return { update, setEstimates, recordMarket, pause, get, progress, prioritize, refresh, close };
 }
 
 module.exports = { createHistory };
