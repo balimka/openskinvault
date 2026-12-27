@@ -3,20 +3,34 @@
   <h1>OpenVault CS2</h1>
   <p>Find items across your Counter-Strike 2 storage units, see what each unit is worth,<br>and track how the total changes over time.</p>
   <p>
-    <a href="https://github.com/balimka/openvault-cs2/releases"><strong>Windows x64 downloads and release notes</strong></a>
+    <a href="https://github.com/balimka/openvault-cs2/releases"><strong>Releases</strong></a>
+    &nbsp; · &nbsp; <a href="#desktop-platforms">Desktop platforms</a>
+    &nbsp; · &nbsp; <a href="#support-openvault">Support OpenVault</a>
     &nbsp; · &nbsp; <a href="docs/README.bg.md">Български</a>
   </p>
-  <p><strong>Alpha</strong> &nbsp; · &nbsp; Windows x64 &nbsp; · &nbsp; <a href="LICENSE">MIT license</a></p>
+  <p><strong>Alpha</strong> &nbsp; · &nbsp; Windows · Linux · macOS &nbsp; · &nbsp; <a href="LICENSE">MIT license</a></p>
 </div>
 
 ![OpenVault overview showing total storage value, item categories and performance by unit](docs/overview.png)
 
 *All screenshots show the built-in demo portfolio. You can explore it without a Steam account.*
 
+## Desktop platforms
+
+| Platform | Build on that system | Background tracking |
+| --- | --- | --- |
+| Windows x64 | `npm run pack:win` → NSIS installer | Close to the tray. Choose **Quit** to exit. |
+| Linux x64 · preview | `npm run pack:linux` → AppImage | Minimize to keep tracking. Closing the window exits. Tray menus depend on the desktop. |
+| macOS · Apple Silicon or Intel · preview | `npm run pack:mac` → DMG for the current architecture | Close to the menu bar, reopen from the Dock, or press **⌘Q** to exit. |
+
+This table lists build targets. See [Releases](https://github.com/balimka/openvault-cs2/releases) for published downloads. Linux and macOS builds are experimental. Use [the source instructions](#build-from-source) to test them. Only the Windows installer supports in-app updates.
+
+On Linux, keep the AppImage in a permanent location, mark it executable and open it. On macOS, use a native Node.js installation matching your CPU. Local Mac builds use an ad hoc signature and have no Apple notarization. The application can run in demo mode on all platforms without a Steam login.
+
 ## Try it on Windows
 
-1. Open [GitHub Releases](https://github.com/balimka/openvault-cs2/releases) and look for the Windows x64 setup file under **Assets**. Installer builds start at v0.1.0-alpha.2. The [original portable ZIP](https://github.com/balimka/openvault-cs2/releases/tag/v0.1.0-alpha.1) runs from its extracted folder and has no updater.
-2. Run `OpenVault-CS2-Setup-<version>-x64.exe` once. The Windows build is unsigned. You can compare the output of `Get-FileHash .\OpenVault-CS2-Setup-<version>-x64.exe` with the release's `SHA256SUMS.txt` after substituting the version.
+1. For the [original portable ZIP](https://github.com/balimka/openvault-cs2/releases/tag/v0.1.0-alpha.1), extract the whole folder and open `OpenVault CS2.exe`. This version has no updater.
+2. For installer builds from v0.1.0-alpha.2 onward, run `OpenVault-CS2-Setup-<version>-x64.exe` once. The Windows build is unsigned. Compare the output of `Get-FileHash` for the file with the matching `SHA256SUMS.txt`.
 3. In **Storage units**, search for `Prisma` to find a case across the demo portfolio. Open a unit to see its contents, then switch between **24H**, **7D** and **30D**.
 
 > [!IMPORTANT]
@@ -40,7 +54,7 @@ Choose **Download update**, then **Restart & install** when ready. OpenVault che
 
 Close CS2 and quit any other inventory managers, including those in the system tray. Select **Connect Steam → Get Steam QR code**, then scan it with Steam Mobile. Approve only the sign-in you just requested. OpenVault never asks you to type a Steam password.
 
-Choose **Remember me on this PC** before requesting a code if you want to reconnect on launch. **Settings → Start with Windows** launches OpenVault in the tray when you sign in to Windows. Both options are off by default.
+Choose **Remember me on this PC** before requesting a code if you want to reconnect on launch. Linux requires a secure keyring to remember sign-in. If unavailable, leave this option off. **Settings → Start with Windows** or **Start at login** enables background startup in a packaged build. Both options are off by default. On Linux, re-enable startup after moving or renaming the AppImage.
 
 | What you want to do | Where to go |
 | --- | --- |
@@ -79,27 +93,33 @@ Quotes are due for refresh after 15 minutes. For more than 225 distinct market n
 
 ## Background tracking and local data
 
-Closing the window with **X** keeps OpenVault running in the Windows tray. Click the tray icon to restore the window or right-click and choose **Quit** to stop tracking.
+On Windows, closing the window with **X** keeps OpenVault running in the tray. Click the tray icon to restore the window or right-click and choose **Quit** to stop tracking.
 
 When Steam reports a game running on the same account, OpenVault releases its CS2 connection and pauses tracking. It attempts to reconnect five seconds after Steam clears the session. A session that has expired or a fatal coordinator error may require a new sign-in.
 
-OpenVault keeps its data under `%APPDATA%\OpenVault CS2\` on Windows. The SQLite database stores quotes and account-specific value history. Optional remembered sign-in uses Electron's `safeStorage`. **Settings → Sign out** clears the remembered login and keeps your history.
+The SQLite database stores quotes and account-specific value history. Optional remembered sign-in uses Electron's `safeStorage`. **Settings → Sign out** clears the remembered login and keeps your history.
+
+| System | Default profile folder |
+| --- | --- |
+| Windows | `%APPDATA%\OpenVault CS2` |
+| Linux | `~/.config/OpenVault CS2` or `$XDG_CONFIG_HOME/OpenVault CS2` |
+| macOS | `~/Library/Application Support/OpenVault CS2` |
 
 The app contacts Steam for sign-in, inventory and public market prices. It fetches item metadata from [ByMykel/CSGO-API](https://github.com/ByMykel/CSGO-API) and artwork from Steam's content servers. No OpenVault cloud account is required.
 
 ## Build from source
 
-Use **Node.js 24**, npm and Git on Windows. The desktop client uses Electron, React, TypeScript, Vite and SQLite.
+Use **Node.js 24**, npm and Git on the target operating system. The desktop client uses Electron, React, TypeScript, Vite and SQLite. On Windows PowerShell, use `npm.cmd` if script execution is restricted.
 
 ```powershell
-git clone https://github.com/balimka/openvault-cs2.git
+git clone --branch feature/desktop-platforms https://github.com/balimka/openvault-cs2.git
 cd openvault-cs2
-npm.cmd ci
-npm.cmd test
-npm.cmd start
+npm ci
+npm test
+npm start
 ```
 
-For a UI-only preview with sample data, run `npm.cmd run dev`. For a Windows build and an isolated check of the packaged app, run the following commands.
+For a UI-only preview with sample data, run `npm run dev`. To package a native build, use the matching command in [Desktop platforms](#desktop-platforms). The [desktop checks](.github/workflows/desktop.yml) run the unit tests and exercise the packaged app code with simulated data. For the Windows updater checks, run the following commands.
 
 ```powershell
 npm.cmd run pack:win
@@ -115,8 +135,14 @@ The installer and update metadata are in `out/`. The UI smoke test uses a tempor
 2. Tag that commit as `v<version>` and create a draft GitHub release for the tag. Mark preview versions as prereleases. The app displays the release description as plain text.
 3. Attach the matching `.exe`, `.exe.blockmap`, `latest.yml` and `SHA256SUMS.txt` from the same build. Keep their generated names. Publish once all files have uploaded. The app skips drafts, older versions and releases missing the installer or manifest. The build never publishes by itself.
 
+## Support OpenVault
+
+OpenVault is free and open source. You can help by [starring the repository](https://github.com/balimka/openvault-cs2), testing a preview on your desktop or [reporting a bug](https://github.com/balimka/openvault-cs2/issues/new). For a display issue, a screenshot in demo mode helps us reproduce it without exposing your inventory.
+
+<!-- Add the maintainer's verified support link here and in .github/FUNDING.yml when available. -->
+
 ## Feedback and license
 
-[Report an issue](https://github.com/balimka/openvault-cs2/issues/new) with your app version, Windows version, steps to reproduce and what you expected. Please keep QR codes, account identifiers, saved sessions and local databases out of public reports.
+Please include the app version, operating system, CPU architecture, steps to reproduce and what you expected. Keep QR codes, account identifiers, saved sessions and local databases out of public reports.
 
 OpenVault's original code and artwork are available under the [MIT license](LICENSE). Dependencies, catalog content and Steam-hosted assets retain their respective licenses and ownership. OpenVault is an independent community project and is not affiliated with Valve.
