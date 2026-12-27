@@ -166,7 +166,7 @@ export function UnitTable({
     .map((r, index) => ({
       ...r,
       index,
-      change: r.estimated ? undefined : delta(r.series, days, r.value, now, r),
+      change: r.estimated && !r.sales ? undefined : delta(r.series, days, r.value, now, r),
     }))
     .filter((r) => match(r.name + ' ' + r.id, query) || r.items.some((item) => match(item.name, query)));
   const metric = (row: (typeof data)[number]) =>
@@ -396,7 +396,9 @@ export function InventoryList({
                       {market !== 'steam'
                         ? marketNames[market] + (q ? '' : ' · No listing')
                         : q?.estimated
-                        ? 'CSGO Trader · 24h sales'
+                        ? 'CSGO Trader · ' + q.salesPeriod + ' sales'
+                        : tools.state.steamSource === 'sales'
+                        ? 'No sales price'
                         : action ||
                           stamp ||
                           (item.marketName ? 'Awaiting Steam price' : 'No market listing matched')}

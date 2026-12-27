@@ -250,6 +250,23 @@ app.once('browser-window-created', (_, win) => {
     await check('2 pending');
     await check('Next check in');
     assert(await js("!document.querySelector('.welcome')"));
+    web.send('vault:changed', {
+      ...mixed, steamSource: 'sales', priceSync: undefined,
+      estimates: { ...mixed.estimates, fallback: { [names[4]]: '7d' } },
+      history: {total:[{at:Date.now()-30*86400000-1000,value:100,priced:2,quantity:2}]},
+    });
+    await sleep(220);
+    assert.equal(await hero(), '≈ €101.44');
+    await check('Steam sales');
+    assert(await js("!document.querySelector('.price-progress') && !document.body.innerText.includes('Awaiting Steam prices')"));
+    await click('.unit-row');
+    await check('7d sales');
+    await check('24h sales');
+    await click('nav.lower button');
+    assert.equal(await js("document.querySelector('select[aria-label=\"Steam price source\"]').value"), 'sales');
+    await click('nav button:first-child');
+    web.send('vault:changed', mixed);
+    await sleep(200);
     await click('.unit-row');
     await check('≈ €2.44');
     await check('€0.56');

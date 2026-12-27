@@ -6,6 +6,7 @@ const HOUR = 3600000;
 const MAX_AGE = 36 * HOUR;
 const ROOT = 'https://prices.csgotrader.app/latest/';
 const validCents = (n) => Number.isSafeInteger(n) && n > 0 && n <= 100000000;
+const periods = ['24h', '7d', '30d', '90d'];
 
 async function download(fetch, file, signal, limit) {
   const response = await fetch(ROOT + file, {
@@ -38,14 +39,33 @@ async function fetchSnapshot(fetch, signal, market = 'steam') {
   if (rates.data.USD !== 1 || !Number.isFinite(rate) || rate <= 0 || rate > 10)
     throw Error('Invalid conversion rate');
   const cents = Object.create(null);
+  const fallback = Object.create(null);
   for (const [name, row] of Object.entries(steam.data)) {
-    const usd = market === 'steam' ? row?.last_24h : row?.starting_at?.price;
-    if (!name || name.length > 512 || !Number.isFinite(usd)) continue;
-    const value = Math.round(usd * rate * 100);
-    if (validCents(value)) cents[name] = value;
+    if (!name || name.length > 512) continue;
+    if (market === 'steam') {
+      for (const period of periods) {
+        const usd = row?.['last_' + period];
+        if (!Number.isFinite(usd)) continue;
+        const value = Math.round(usd * rate * 100);
+        if (!validCents(value)) continue;
+        cents[name] = value;
+        if (period !== '24h') fallback[name] = period;
+        break;
+      }
+    } else {
+      const usd = row?.starting_at?.price;
+      const value = Number.isFinite(usd) && Math.round(usd * rate * 100);
+      if (validCents(value)) cents[name] = value;
+    }
   }
   if (!Object.keys(cents).length) throw Error('No prices in catalog');
-  return { cents, at: steam.at, expires: Math.min(steam.at, rates.at) + MAX_AGE, fetched: Date.now() };
+  return {
+    cents,
+    fallback,
+    at: steam.at,
+    expires: Math.min(steam.at, rates.at) + MAX_AGE,
+    fetched: Date.now(),
+  };
 }
 
 function usable(snapshot) {
@@ -67,29 +87,41 @@ function usable(snapshot) {
 // it locally. Neither these quotes nor their timestamps enter the Steam ledger.
 function createBulkPrices({ dir, fetch, emit, market = 'steam' }) {
   if (!['steam', 'csfloat', 'buff163'].includes(market)) throw Error('Unsupported market');
-  const cache = path.join(dir, 'bulk-' + market + '-eur-v1.json');
+  const legacy = path.join(dir, 'bulk-' + market + '-eur-v1.json');
+  const cache = market === 'steam' ? path.join(dir, 'bulk-steam-eur-v2.json') : legacy;
   let snapshot, active, controller, timer, pending;
   let retryAt = 0;
   function show() {
     if (!active) return;
     if (!usable(snapshot)) return emit(undefined);
     const prices = Object.create(null);
+    const fallback = Object.create(null);
     const add = ({ marketName }) => {
-      if (!marketName || !Object.hasOwn(snapshot.cents, marketName)) return;
+      if (!marketName || Object.hasOwn(prices, marketName) || !Object.hasOwn(snapshot.cents, marketName))
+        return;
       const value = snapshot.cents[marketName];
       if (validCents(value)) prices[marketName] = value / 100;
+      const period = snapshot.fallback?.[marketName];
+      if (periods.includes(period)) fallback[marketName] = period;
     };
     for (const item of active.items) add(item);
     for (const unit of active.units) for (const item of unit.items) add(item);
-    emit({ at: snapshot.at, fetched: snapshot.fetched, expires: snapshot.expires, prices });
+    emit({ at: snapshot.at, fetched: snapshot.fetched, expires: snapshot.expires, prices, fallback });
   }
   async function load(ctrl) {
     if (!snapshot) {
       try {
-        const stored = JSON.parse(await fs.readFile(cache, 'utf8'));
+        const stored = JSON.parse(
+          await fs.readFile(cache, 'utf8').catch(async (err) => {
+            if (cache === legacy || err.code !== 'ENOENT') throw err;
+            return fs.readFile(legacy, 'utf8');
+          })
+        );
         if (ctrl.signal.aborted) return;
         if (usable(stored)) {
           snapshot = stored;
+          // A v1 snapshot can cover startup while we fetch the longer sales windows.
+          if (market === 'steam' && !stored.fallback) snapshot.fetched = 0;
           show();
         }
       } catch {
@@ -162,6 +194,10 @@ function createBulkPrices({ dir, fetch, emit, market = 'steam' }) {
     }
     return { prices, at: snapshot.at, fetched: snapshot.fetched, expires: snapshot.expires };
   }
-  return { update, pause, quotes };
+  // Warm the public cache in parallel with the initial storage scan.
+  function preload() {
+    if (!active) return update({ items: [], units: [] });
+  }
+  return { update, preload, pause, quotes };
 }
 module.exports = { createBulkPrices, fetchSnapshot };

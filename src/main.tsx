@@ -37,6 +37,7 @@ import {
   applyPrices,
   marketNames,
   type Market,
+  type SteamSource,
   count,
   empty,
   key,
@@ -208,7 +209,8 @@ function App() {
     inventoryEstimated,
   } = useMemo(() => summarize(s, now, market), [s, now, market]);
   const steamView = market === 'steam' || page === 'Markets';
-  const feed = market === 'steam' ? undefined : s.markets?.[market];
+  const sales = s.steamSource === 'sales';
+  const feed = steamView && sales ? s.estimates : market === 'steam' ? undefined : s.markets?.[market];
   const coverage =
     page === 'Inventory'
       ? inventory
@@ -218,7 +220,7 @@ function App() {
   const itemSync = market === 'steam' && !isDemo && live.status === 'connected' ? live.priceSync : undefined;
   const estimateNote =
     estimateCount && s.estimates
-      ? '≈ CSGO Trader · 24h sales · ' +
+      ? '≈ CSGO Trader · Steam sales · ' +
         timestamp(s.estimates.at) +
         ' · ' +
         count(estimateCount) +
@@ -226,7 +228,7 @@ function App() {
       : '';
   const unit = rows.find((u) => u.id === unitID);
   const selected = rows.find((r) => r.id === series);
-  const qtimes = Object.values(steamView ? s.prices : displayPrices).map((q) => q.at);
+  const qtimes = Object.values(steamView && !sales ? s.prices : displayPrices).map((q) => q.at);
   const latest = Math.max(0, ...qtimes);
   const stale = qtimes.some((at) => now - at >= (s.valuationAge ?? 900000));
   const oldest = Math.min(...qtimes);
@@ -359,6 +361,7 @@ function App() {
       title={r ? r.name + ' value' : 'Total storage value'}
       value={r ? r.value : total}
       estimated={r ? r.estimated : totalEstimated}
+      sales={sales}
       now={now}
       days={days}
       select={setDays}
@@ -397,7 +400,9 @@ function App() {
               {status === 'Demo mode'
                 ? 'On this device'
                 : connected
-                ? 'Steam Market · EUR'
+                ? sales
+                  ? 'Steam sales · EUR'
+                  : 'Steam Market · EUR'
                 : 'Waiting for Steam'}
             </span>
           </div>
@@ -473,7 +478,10 @@ function App() {
                   className="primary"
                   disabled={busy || !connected}
                   onClick={() =>
-                    void act(() => api!.refresh(), 'Inventory refreshed. Prices update in the background.')
+                    void act(
+                      () => api!.refresh(),
+                      sales ? 'Inventory refreshed.' : 'Inventory refreshed. Prices update in the background.'
+                    )
                   }
                 >
                   <RefreshCw size={17} className={busy ? 'spin' : ''} />
@@ -486,6 +494,28 @@ function App() {
         {page === 'Trade Ups' ? (
           !isDemo &&
           !connected && <div className="banner">{live.message || 'Reconnect to CS2 before trading up.'}</div>
+        ) : sales && steamView ? (
+          <div className="market-caption">
+            {live.message && <span>{live.message} </span>}
+            <b>Steam sales</b> ·{' '}
+            {feed && now < feed.expires ? (
+              <>
+                CSGO Trader · {timestamp(feed.at)} · {count(estimateCount)} estimated prices
+                {market === 'steam' &&
+                  page !== 'Markets' &&
+                  coverage.partial &&
+                  ' · ' +
+                    count(coverage.priced) +
+                    ' / ' +
+                    count(coverage.quantity) +
+                    ' items priced. Missing prices excluded.'}
+              </>
+            ) : feed === undefined && connected ? (
+              'Loading sales catalog…'
+            ) : (
+              'No current sales catalog available.'
+            )}
+          </div>
         ) : !steamView && page !== 'Settings' ? (
           <div className="market-caption">
             {live.message && <span>{live.message} </span>}
@@ -706,6 +736,24 @@ function App() {
               />
             </Setting>
             <Setting
+              icon={<Activity />}
+              name="Steam price source"
+              description="Use a single sales catalog for all items or check lowest listings individually. Each source has its own history."
+            >
+              <select
+                aria-label="Steam price source"
+                value={live.steamSource ?? 'sales'}
+                disabled={!api || busy}
+                onChange={(e) => {
+                  const source = e.target.value as SteamSource;
+                  void act(() => api!.setSteamSource(source));
+                }}
+              >
+                <option value="sales">Bulk sales (fast)</option>
+                <option value="listings">Lowest listings</option>
+              </select>
+            </Setting>
+            <Setting
               icon={<UserRound />}
               name="Steam account"
               description={
@@ -762,7 +810,7 @@ function App() {
             <Setting
               icon={<Database />}
               name="Price history"
-              description="Separate history for Steam, CSFloat and BUFF163. Steam history requires confirmed quotes. Catalog history includes coverage and excludes missing listings."
+              description="Steam sales, confirmed Steam listings, CSFloat and BUFF163 have separate histories. Missing catalog prices are excluded."
             >
               <span className="ok">Local only</span>
             </Setting>

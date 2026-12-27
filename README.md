@@ -112,16 +112,16 @@ The tab caches public [CSGO-API](https://github.com/ByMykel/CSGO-API) collection
 - **Settings → Primary market** sets the default for item prices, storage totals and charts on this device. Choose Steam, CSFloat or BUFF163. Hover over or focus a price to compare offers. The values are before fees and may differ from cash proceeds.
 - **Price history → Market** switches the chart independently of the default. Each account, market and storage unit has a separate time series. Each market also has its own total across all units. Tracking runs in the background while connected. A new series starts with local observations, with no backfilled prices.
 - **Storage value** includes the contents of storage units. The **Inventory** view lists loose items separately.
-- **≈** marks an estimate. OpenVault uses [CSGO Trader](https://csgotrader.app/faq/) sales data for the past 24 hours, converted from USD to EUR. A single estimated item marks the entire unit and its combined total as estimated.
-- **Confirmed prices** use the lowest listing on the Steam Community Market in EUR, before fees. Steam checks run in the background and replace estimates item by item. Steam history and Steam changes over 24 hours, 7 days and 30 days use only confirmed prices.
+- **Settings → Steam price source → Bulk sales (fast)** is the default. OpenVault loads a public [CSGO Trader catalog](https://prices.csgotrader.app/latest/steam.json) during the initial inventory scan and matches all items locally. It uses 24-hour sales first, then 7, 30 or 90 days if needed. Item rows show the period. **≈** marks sale-based estimates in EUR. This mode sends no individual Steam price requests.
+- **Lowest listings** checks the lowest Steam Community Market offer in EUR before fees. Direct quotes replace estimates item by item. The confirmed listing history remains available in this mode. Bulk sales have their own history starting from the first observation. Changing modes keeps both histories intact.
 - **A dash** means the app lacks enough data. A missing quote or an incomplete unit can prevent a total from being recorded. Empty units can have a real zero value.
 - **Markets** lets you compare Steam, [CSFloat](https://prices.csgotrader.app/latest/csfloat.json) and [BUFF163](https://prices.csgotrader.app/latest/buff163.json) for all storage units, one unit or loose items. OpenVault downloads public lowest-listing snapshots via CSGO Trader in the background. No market sign-in or API key is needed. The data is matched locally and converted from USD to EUR. Coverage varies, so use **Only items priced on all three markets** for comparable totals. Alternative listings never enter Steam history.
-- **Changes** include both price movements and changes in item quantities. An asterisk (*) marks a partial CSFloat or BUFF163 total. The app records the number of items priced with each observation. It skips comparisons between partial valuations with different coverage counts. A 7-day comparison needs a recorded value from about a week ago.
+- **Changes** include both price movements and changes in item quantities. An asterisk (*) marks a partial catalog total. The app records the number of items priced with each observation. It skips comparisons between partial valuations with different coverage counts. A 7-day comparison needs a recorded value from about a week ago.
 
 <details>
 <summary>Refresh intervals and Steam rate limits</summary>
 
-OpenVault checks the public [sales catalog](https://prices.csgotrader.app/latest/steam.json) and [exchange rates](https://prices.csgotrader.app/latest/exchange_rates.json) once an hour while connected. The timestamp next to an estimate is the catalog modification time. If either file is more than 36 hours old, estimates expire. Steam checks continue independently, even if the catalog is unavailable.
+OpenVault checks the public [sales catalog](https://prices.csgotrader.app/latest/steam.json) and [exchange rates](https://prices.csgotrader.app/latest/exchange_rates.json) once an hour while connected. The timestamp next to an estimate is the catalog modification time. If either file is more than 36 hours old, estimates expire. Only **Lowest listings** uses the following queue.
 
 Steam checks start eight seconds apart. After 20 quick, valid responses the interval can gradually fall to six seconds. Slow responses and failures increase it. HTTP 429 or 403 doubles the current interval up to two minutes and pauses the queue. OpenVault respects longer Retry-After headers, saves the interval and cooldown across restarts, and shows the reason for new pauses when available. These are local settings. Valve may still limit requests.
 
@@ -135,7 +135,7 @@ The queue uses the value of all copies of an item across storage and inventory. 
 
 **Refresh** reloads holdings and respects these intervals. Missing listings use the estimated price tier or a daily retry when the price is unknown. The progress bar above Settings counts distinct names in the current batch. A gray spinner marks a queued price, and a lime spinner marks the current request. The last known price stays visible while it refreshes. An estimate can replace an expired quote.
 
-Steam history accepts confirmed prices less than 24 hours old. OpenVault records complete valuations when they change and samples unchanged values about every 15 minutes while quotes are usable.
+Steam listing history accepts confirmed prices less than 24 hours old. OpenVault records complete valuations when they change and samples unchanged values about every 15 minutes while quotes are usable.
 
 </details>
 

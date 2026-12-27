@@ -72,7 +72,7 @@ export function inventoryCsv(
       numeric(item.float),
       numeric(item.seed),
       text(stickerList(item.stickers)),
-      text(marketLabels[market]),
+      text(usable?.salesPeriod ? 'Steam sales ' + usable.salesPeriod : marketLabels[market]),
       quote(usable ? usable.value.toFixed(2) : ''),
       text(status),
       text(isoTime(price?.at)),

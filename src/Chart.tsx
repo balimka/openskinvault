@@ -78,6 +78,7 @@ export function Trend({
   select,
   value,
   estimated,
+  sales,
   items,
   coverage,
   title,
@@ -88,6 +89,7 @@ export function Trend({
   select: (d: number) => void;
   value?: number;
   estimated?: boolean;
+  sales?: boolean;
   items: Item[];
   coverage: Coverage;
   title: string;
@@ -121,7 +123,7 @@ export function Trend({
       'en-GB',
       days === 1 ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short' }
     );
-  const baseline = estimated ? undefined : delta(points, days, value, now, coverage);
+  const baseline = estimated && !sales ? undefined : delta(points, days, value, now, coverage);
   return (
     <section className="trend panel">
       <div className="trend-top">
@@ -150,7 +152,8 @@ export function Trend({
             )}
           </div>
           <div className="gain">
-            {!mask && (estimated ? <span>Awaiting Steam prices</span> : <Change large change={baseline} />)}
+            {!mask &&
+              (estimated && !sales ? <span>Awaiting Steam prices</span> : <Change large change={baseline} />)}
             <span>{days === 1 ? 'Past 24 hours' : 'Past ' + days + ' days'}</span>
           </div>
         </div>

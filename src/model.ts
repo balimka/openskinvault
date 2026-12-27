@@ -19,6 +19,8 @@ export type Item = {
 export type Unit = { id: string; name: string; count: number; loaded: boolean; items: Item[] };
 export const marketNames = { steam: 'Steam', csfloat: 'CSFloat', buff163: 'BUFF163' } as const;
 export type Market = keyof typeof marketNames;
+export type SteamSource = 'sales' | 'listings';
+type SalesPeriod = '24h' | '7d' | '30d' | '90d';
 export const marketIds = Object.keys(marketNames) as Market[];
 export type Coverage = { priced: number; quantity: number };
 export type Quote = {
@@ -29,8 +31,15 @@ export type Quote = {
   at: number;
   unavailable?: boolean;
   estimated?: boolean;
+  salesPeriod?: SalesPeriod;
 };
-export type Catalog = { fetched?: number; prices: Record<string, number>; at: number; expires: number };
+export type Catalog = {
+  fetched?: number;
+  prices: Record<string, number>;
+  at: number;
+  expires: number;
+  fallback?: Record<string, SalesPeriod>;
+};
 export type PriceSync = {
   nextAt?: number;
   gapMs?: number;
@@ -58,7 +67,8 @@ export type State = {
   units: Unit[];
   items: Item[];
   prices: Record<string, Quote>;
-  estimates?: Catalog;
+  estimates?: Catalog | null;
+  steamSource?: SteamSource;
   markets?: Partial<Record<'csfloat' | 'buff163', Catalog | null>>;
   marketHistory?: Partial<Record<'csfloat' | 'buff163', Record<string, Quote[]>>>;
   priceSync?: PriceSync;
@@ -120,6 +130,7 @@ export interface Vault {
   ): Promise<{ cancelled?: boolean; id?: string; name?: string }>;
   move(unit: string, item: string, direction: Direction): Promise<void>;
   setStartup(enabled: boolean): Promise<void>;
+  setSteamSource(source: SteamSource): Promise<void>;
 }
 declare global {
   interface Window {
@@ -203,20 +214,28 @@ export function delta(
   return { diff, percent: base.value ? (diff * 100) / base.value : undefined };
 }
 export function summarize(s: State, now: number, market: Market = 'steam') {
+  const sales = s.steamSource === 'sales';
   // Keep the source maps separate. A confirmed Steam quote wins even if
   // the public snapshot finishes downloading after the direct request.
-  const prices = Object.fromEntries(
-    Object.entries(s.prices).filter(
-      ([, q]) => !q.unavailable && q.at <= now && now - q.at < (s.valuationAge ?? 900000)
-    )
-  );
+  const prices: State['prices'] = sales
+    ? {}
+    : Object.fromEntries(
+        Object.entries(s.prices).filter(
+          ([, q]) => !q.unavailable && q.at <= now && now - q.at < (s.valuationAge ?? 900000)
+        )
+      );
   const estimates = s.estimates;
   let estimateCount = 0;
   if (estimates && now < estimates.expires) {
     for (const [name, amount] of Object.entries(estimates.prices)) {
       if (Object.hasOwn(prices, name) || !Number.isFinite(amount) || amount <= 0) continue;
       Object.defineProperty(prices, name, {
-        value: { value: amount, at: estimates.at, estimated: true },
+        value: {
+          value: amount,
+          at: estimates.at,
+          estimated: true,
+          salesPeriod: estimates.fallback?.[name] ?? '24h',
+        },
         enumerable: true,
       });
       estimateCount++;
@@ -233,16 +252,18 @@ export function summarize(s: State, now: number, market: Market = 'steam') {
   }
   const books = { steam: prices, csfloat: catalogPrices('csfloat'), buff163: catalogPrices('buff163') };
   const isSteam = market === 'steam';
-  const displayPrices = isSteam ? (estimateCount ? { ...s.prices, ...prices } : s.prices) : books[market];
+  const displayPrices =
+    isSteam && !sales ? (estimateCount ? { ...s.prices, ...prices } : s.prices) : books[market];
   const history = isSteam ? s.history : s.marketHistory?.[market] ?? {};
   const waiting = new Set(isSteam ? s.priceSync?.waiting : []);
   const sum = (items: Item[], quantity = items.length, loaded = true) => {
     const result = priceSum(items, books[market], quantity);
-    if (!loaded || (isSteam && result.partial)) result.value = undefined;
+    if (!loaded || (isSteam && !sales && result.partial)) result.value = undefined;
     return result;
   };
   const rows = s.units.map((unit) => ({
     ...unit,
+    sales,
     ...sum(unit.items, unit.count, unit.loaded && unit.count === unit.items.length),
     pricing: waiting.size > 0 && unit.items.some((i) => i.marketName && waiting.has(i.marketName)),
     pricingPaused: !!s.priceSync?.retryAt,

@@ -58,7 +58,13 @@ function quoteLifetime(cents) {
   return cents >= 1000 ? DAY / 4 : cents >= 100 ? DAY / 2 : DAY;
 }
 
-function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
+function createHistory({
+  dir,
+  fetch,
+  emit = () => {},
+  onProgress = () => {},
+  defaultSteamSource = 'listings',
+}) {
   const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
   mkdirSync(dir, { recursive: true });
   const db = new DatabaseSync(join(dir, 'openvault.sqlite'));
@@ -68,6 +74,9 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     CREATE TABLE IF NOT EXISTS quotes (
       name TEXT, at INTEGER, cents INTEGER NOT NULL, PRIMARY KEY (name, at)
     ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS steam_source (
+      id INTEGER PRIMARY KEY CHECK(id=1), source TEXT NOT NULL CHECK(source IN ('sales','listings'))
+    );
     CREATE TABLE IF NOT EXISTS tracked (
       account TEXT, name TEXT, PRIMARY KEY (account, name)
     ) WITHOUT ROWID;
@@ -102,6 +111,7 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     miss: db.prepare('INSERT OR REPLACE INTO unlisted VALUES (?,?)'),
     listed: db.prepare('DELETE FROM unlisted WHERE name=?'),
   };
+  let source = db.prepare('SELECT source FROM steam_source WHERE id=1').get()?.source ?? defaultSteamSource;
   const limits = db.prepare('SELECT * FROM limits WHERE id=1').get();
   db.prepare('DELETE FROM unlisted WHERE retry<=?').run(Date.now());
   const defer = new Map(
@@ -145,9 +155,10 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
 
   const catalogs = require('./market-history.cjs').createMarketHistory(db, transaction);
   function recordMarket(market, snapshot) {
-    return !closed && catalogs.record(active,market,snapshot);
+    return !closed && catalogs.record(active, market, snapshot);
   }
   function record(now) {
+    if (source === 'sales') return [];
     const { account, units } = active;
     const changes = [];
     function consider(id, cents) {
@@ -266,7 +277,7 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
   }
 
   function progress(account) {
-    if (!active || active.account !== account) return;
+    if (source === 'sales' || !active || active.account !== account) return;
     const now = Date.now();
     const waiting = [];
     const unavailable = [];
@@ -283,9 +294,10 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
       unavailable,
       done: waiting.length ? checked.size : 0,
       gapMs: gap,
-      nextAt: !current && waiting.length
-        ? Math.max(now, firstDue, limits.next, limits.blocked, waitForHints)
-        : undefined,
+      nextAt:
+        !current && waiting.length
+          ? Math.max(now, firstDue, limits.next, limits.blocked, waitForHints)
+          : undefined,
       pauseReason: limits.blocked > now ? reason : undefined,
       remainingMs: Math.max(0, limits.next - now) + Math.max(0, waiting.length - 1) * gap,
       current: queue.has(current) ? current : undefined,
@@ -389,7 +401,7 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
 
   function schedule() {
     clearTimeout(timer);
-    if (!active) return;
+    if (source === 'sales' || !active) return;
     const now = Date.now();
     // Close a batch when every outstanding name has been checked once.
     // Items can expire again before a very large inventory finishes.
@@ -418,29 +430,38 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     timer.unref?.();
   }
 
+  function loadListings(next) {
+    transaction(() => {
+      queries.clearNames.run(next.account);
+      for (const name of next.names) queries.addName.run(next.account, name);
+    });
+    quotes.clear();
+    for (const q of queries.latest.all(next.account)) quotes.set(q.name, q);
+    for (const name of queue) {
+      if (next.names.has(name)) continue;
+      queue.delete(name);
+      failed.delete(name);
+      checked.delete(name);
+    }
+    for (const name of next.names) queue.add(name);
+  }
+
   function update(snapshot, awaitEstimates = false) {
     if (closed) return;
     const next = prepareInventory(snapshot);
     if (active && active.account !== next.account) pause();
+    if (source === 'sales') {
+      // Only direct listing checks need a persistent set of tracked Steam names.
+      active = next;
+      return;
+    }
     if (!active && awaitEstimates) waitForHints = Date.now() + 2000;
     if (
       !active ||
       next.names.size !== active.names.size ||
       [...next.names].some((name) => !active.names.has(name))
     ) {
-      transaction(() => {
-        queries.clearNames.run(next.account);
-        for (const name of next.names) queries.addName.run(next.account, name);
-      });
-      quotes.clear();
-      for (const q of queries.latest.all(next.account)) quotes.set(q.name, q);
-      for (const name of queue) {
-        if (next.names.has(name)) continue;
-        queue.delete(name);
-        failed.delete(name);
-        checked.delete(name);
-      }
-      for (const name of next.names) queue.add(name);
+      loadListings(next);
     }
     active = next;
     const changed = record(Date.now());
@@ -448,8 +469,7 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     if (changed.length) emit();
   }
 
-  function pause() {
-    active = null;
+  function stopChecks() {
     clearTimeout(timer);
     const stop = pending;
     pending = null;
@@ -457,6 +477,29 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     checked.clear();
     batchUntil = 0;
     stop?.abort();
+  }
+
+  function setSteamSource(value) {
+    if (value !== 'sales' && value !== 'listings') throw Error('Invalid Steam price source.');
+    if (source === value) return;
+    db.prepare('INSERT OR REPLACE INTO steam_source VALUES(1,?)').run(value);
+    source = value;
+    stopChecks();
+    failed.clear();
+    queue.clear();
+    quotes.clear();
+    visible.clear();
+    waitForHints = 0;
+    if (active && source === 'listings') {
+      loadListings(active);
+      record(Date.now());
+      schedule();
+    }
+  }
+
+  function pause() {
+    active = null;
+    stopChecks();
     last.clear();
     failed.clear();
     hints = undefined;
@@ -473,6 +516,8 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     const prices = {};
     const history = {};
     if (!accountId || closed) return { prices, history };
+    const { sales, ...marketHistory } = catalogs.get(accountId);
+    if (source === 'sales') return { prices, history: sales || {}, marketHistory };
     for (const { name, cents, at } of queries.latest.all(accountId)) {
       const quote = { value: cents / 100, at };
       if (defer.has(name)) quote.unavailable = true;
@@ -482,7 +527,7 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
       if (!Object.hasOwn(history, unit)) history[unit] = [];
       history[unit].push({ value: cents / 100, at });
     }
-    const result = { prices, history, marketHistory: catalogs.get(accountId) };
+    const result = { prices, history, marketHistory };
     if (limits.blocked > Date.now()) result.retryAt = limits.blocked;
     result.valuationAge = DAY;
     return result;
@@ -507,7 +552,21 @@ function createHistory({ dir, fetch, emit = () => {}, onProgress = () => {} }) {
     db.close();
     closed = true;
   }
-  return { update, setEstimates, recordMarket, pause, get, progress, prioritize, refresh, close };
+  return {
+    update,
+    setEstimates,
+    recordMarket,
+    pause,
+    get,
+    progress,
+    prioritize,
+    refresh,
+    close,
+    setSteamSource,
+    get steamSource() {
+      return source;
+    },
+  };
 }
 
 module.exports = { createHistory };

@@ -90,8 +90,9 @@ function createRuntime({
     fetch,
     emit(estimates) {
       if (closed || !state.account || state.status !== 'connected') return;
-      state.estimates = estimates;
+      state.estimates = estimates ?? null;
       history.setEstimates?.(estimates);
+      if (history.recordMarket?.('sales', estimates)) dirty = true;
       notify();
     },
   });
@@ -121,6 +122,7 @@ function createRuntime({
   const history = createHistory({
     dir,
     fetch,
+    defaultSteamSource: bulk ? 'sales' : 'listings',
     onProgress: () => {
       // Starting a request doesn't change the SQLite history or inventory.
       if (!closed) notifyPrices?.(history.progress(state.account?.id));
@@ -139,7 +141,7 @@ function createRuntime({
       media = state.account ? history.get(state.account.id) : { prices: {}, history: {} };
       dirty = false;
     }
-    return { ...state, ...media, priceSync: history.progress?.(state.account?.id) };
+    return { ...state, ...media, steamSource: history.steamSource, priceSync: history.progress?.(state.account?.id) };
   }
   function updateTimer() {
     clearInterval(refreshTimer);
@@ -148,6 +150,7 @@ function createRuntime({
       history.pause();
       return;
     }
+    if (!state.account) void bulk?.preload?.();
     refreshTimer = setInterval(() => {
       refresh(false).catch(() => {
         if (!closed && state.status === 'connected') {
@@ -297,6 +300,12 @@ function createRuntime({
     },
     isMoving: () => moving,
     prioritize: (names) => history.prioritize(names),
+    setSteamSource(value) {
+      if (closed || !bulk) throw Error('Market data unavailable.');
+      history.setSteamSource(value);
+      dirty = true;
+      notify();
+    },
     refresh,
     move,
     async login(remember) {
@@ -535,6 +544,7 @@ function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu
       api('logout', () => runtime.logout());
       api('refresh', () => runtime.refresh());
       api('prioritize', (names) => runtime.prioritize(names));
+      api('steamSource', (source) => runtime.setSteamSource(source));
       api('saveCsv', async (content) => {
         if (
           typeof content !== 'string' ||

@@ -28,6 +28,59 @@ function response(data, at = Date.now() - HOUR) {
 }
 const feed = (url) => response(url.endsWith('/steam.json') ? prices : rates);
 
+test('Steam chooses the shortest usable sales window and rejects invalid placeholders', async () => {
+  const rows = {
+    A: { last_24h: 2, last_7d: 4, last_30d: 8 },
+    B: { last_24h: 0, last_7d: 4, last_30d: 8 },
+    C: { last_24h: Number.MAX_VALUE, last_7d: -1, last_30d: 8, last_90d: 12 },
+    D: { last_24h: '2', last_90d: 12 },
+    E: { last_24h: null, last_90d: Number.MAX_VALUE, starting_at: { price: 99 } },
+  };
+  const result = await fetchSnapshot((url) =>
+    response(url.endsWith('/steam.json') ? rows : { USD: 1, EUR: 0.9 })
+  );
+  assert.deepEqual({ ...result.cents }, { A: 180, B: 360, C: 720, D: 1080 });
+  assert.deepEqual({ ...result.fallback }, { B: '7d', C: '30d', D: '90d' });
+});
+
+test('the initial scan warms one catalog and prices 707 distinct names without individual requests', async (t) => {
+  const { create } = setup(t);
+  const items = Array.from({ length: 707 }, (_, i) => ({ marketName: 'Case ' + i }));
+  const rows = Object.fromEntries(items.map(({ marketName }) => [marketName, { last_30d: 1 }]));
+  const calls = [];
+  let latest;
+  const service = create(
+    (url) => {
+      calls.push(url);
+      return response(url.endsWith('/steam.json') ? rows : rates);
+    },
+    (data) => (latest = data)
+  );
+  await service.preload();
+  await service.update({ items, units: [{ items }] });
+  assert.equal(Object.keys(latest.prices).length, 707);
+  assert.equal(latest.fallback['Case 706'], '30d');
+  assert.equal(calls.length, 2);
+});
+
+test('upgrading keeps the fresh 24h cache visible while the full feed loads', async (t) => {
+  const { create, cache } = setup(t);
+  const now = Date.now();
+  fs.writeFileSync(
+    cache.replace('v2.json', 'v1.json'),
+    JSON.stringify({
+      at: now - HOUR,
+      expires: now + HOUR,
+      fetched: now - 1000,
+      cents: { Case: 124 },
+    })
+  );
+  const seen = [];
+  const service = create(feed, (result) => seen.push(result.prices.Case));
+  await service.update(inventory);
+  assert.deepEqual(seen, [1.24, 1.2]);
+});
+
 function setup(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-bulk-'));
   const services = [];
@@ -40,7 +93,7 @@ function setup(t) {
     services.push(service);
     return service;
   };
-  return { create, cache: path.join(dir, 'bulk-steam-eur-v1.json') };
+  return { create, cache: path.join(dir, 'bulk-steam-eur-v2.json') };
 }
 
 test('two fixed requests serve changing inventories, with a reusable public-only cache', async (t) => {
@@ -67,11 +120,11 @@ test('two fixed requests serve changing inventories, with a reusable public-only
     )
   );
   assert.deepEqual({ ...result.prices }, { Case: 1.2, Sticker: 0.03 });
-  assert.deepEqual(service.quotes(['Other', 'Missing']).prices, { Other: 0.93 });
+  assert.deepEqual(service.quotes(['Other', 'Missing']).prices, { Other: 0.93, Missing: 2.8 });
   assert.equal(calls.length, 2);
   assert.equal(result.expires, result.at + 36 * HOUR);
   const stored = JSON.parse(fs.readFileSync(cache, 'utf8'));
-  assert.deepEqual(stored.cents, { Case: 120, Sticker: 3, Other: 93 });
+  assert.deepEqual(stored.cents, { Case: 120, Sticker: 3, Other: 93, Missing: 280 });
   service.pause();
   let requests = 0;
   const restarted = create(
@@ -109,7 +162,7 @@ test('rejects stale or undated inputs, invalid exchange rates and empty sales', 
     [() => response(prices), () => response(rates, Date.now() - 37 * HOUR)],
     [() => response(prices, null), () => response(rates)],
     [() => response(prices), () => response({ USD: 1, EUR: 0 })],
-    [() => response({ Case: { last_7d: 3 } }), () => response(rates)],
+    [() => response({ Case: { last_7d: 0, last_90d: Number.MAX_VALUE } }), () => response(rates)],
     [() => new Response('unavailable', { status: 503 }), () => response(rates)],
   ])
     await assert.rejects(fetchSnapshot((url) => (url.endsWith('steam.json') ? market() : fx())));

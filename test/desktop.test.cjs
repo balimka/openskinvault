@@ -228,6 +228,7 @@ test('real desktop modules start offline without a remembered account', async (t
   await runtime.resume();
   assert.deepEqual(runtime.read(), {
     status: 'offline',
+    steamSource: 'listings',
     units: [],
     items: [],
     prices: {},
@@ -237,4 +238,48 @@ test('real desktop modules start offline without a remembered account', async (t
     startup: false,
     remembered: false,
   });
+});
+
+test('desktop defaults to parallel catalog loading and no Steam price queue, with an opt-in switch', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openvault-fast-'));
+  let send;
+  const calls = [];
+  const runtime = createRuntime({
+    dir,
+    notify() {},
+    fetch: () => assert.fail('Unexpected individual price check'),
+    session: { exists: () => false },
+    startup: { enabled: () => false },
+    createSteam: ({ emit }) => {
+      send = emit;
+      return { close() {} };
+    },
+    createHistory: require('../electron/history.cjs').createHistory,
+    createBulkPrices: ({ market, emit }) => ({
+      preload() {
+        calls.push('preload');
+      },
+      update() {
+        calls.push(market || 'steam');
+        emit({ prices: { Case: 2.5 }, at: Date.now(), expires: Date.now() + minute });
+      },
+      pause() {},
+    }),
+  });
+  t.after(() => {
+    runtime.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  assert.equal(runtime.read().steamSource, 'sales');
+  send({ type: 'status', status: 'connected' });
+  assert.deepEqual(calls, ['preload']);
+  send({ ...snapshot, items: [], units: [{ ...unit, items: [{ marketName: 'Case' }] }] });
+  assert.equal(runtime.read().history.total[0].value, 2.5);
+  assert.equal(runtime.read().priceSync, undefined);
+  runtime.setSteamSource('listings');
+  assert.deepEqual(runtime.read().priceSync.waiting, ['Case']);
+  assert.deepEqual(runtime.read().history, {});
+  runtime.setSteamSource('sales');
+  assert.equal(runtime.read().history.total[0].priced, 1);
+  assert.equal(runtime.read().priceSync, undefined);
 });

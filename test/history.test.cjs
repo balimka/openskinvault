@@ -463,3 +463,42 @@ test('pause aborts requests, ignores late replies and allows a different account
   assert.equal(h.get('B').history.total[0].value, 4);
   assert.deepEqual(h.get('A').history, {});
 });
+
+test('bulk sales stop in-flight listing checks and preserve independent histories after restart', async (t) => {
+  const late = Promise.withResolvers();
+  const { h, open, calls, tick } = setup(t, (n) => (n === 1 ? late.promise : price('2,00€')));
+  h.update(snapshot);
+  await tick(0);
+  assert.equal(calls.length, 1);
+  h.setSteamSource('sales');
+  assert.equal(calls[0].options.signal.aborted, true);
+  late.resolve(price('9,00€'));
+  await tick(10000);
+  assert.equal(h.progress('A'), undefined);
+  const feed = { at: start, expires: start + day, prices: { [crate.marketName]: 1.25 } };
+  h.recordMarket('sales', feed);
+  h.refresh();
+  await tick(quarter);
+  assert.equal(calls.length, 1);
+  assert.equal(h.get('A').history.total[0].value, 2.5);
+  assert.equal(h.get('A').history['5'][0].value, 2.5);
+  assert.deepEqual(h.get('A').prices, {});
+  assert.throws(() => h.setSteamSource('bad'));
+  h.setSteamSource('listings');
+  assert.deepEqual(h.get('A').history, {});
+  await tick(0);
+  assert.equal(calls.length, 2);
+  assert.equal(h.get('A').history.total[0].value, 4);
+  h.setSteamSource('sales');
+  h.close();
+  const restored = open();
+  try {
+    assert.equal(restored.steamSource, 'sales');
+    restored.update(snapshot);
+    assert.equal(restored.get('A').history.total[0].value, 2.5);
+    restored.setSteamSource('listings');
+    assert.equal(restored.get('A').history.total[0].value, 4);
+  } finally {
+    restored.close();
+  }
+});

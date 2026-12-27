@@ -129,7 +129,9 @@ export function Markets({
             <div>{cell(totals[i], i, size)}</div>
             <small>
               {!i
-                ? 'Steam + 24h estimates (≈)'
+                ? state.steamSource === 'sales'
+                  ? 'Steam sales (≈)'
+                  : 'Steam + sales estimates (≈)'
                 : feeds[i - 1]
                 ? 'Catalog · ' + timestamp(feeds[i - 1]!.at)
                 : 'Public catalog'}

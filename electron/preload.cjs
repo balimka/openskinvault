@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('vault', {
   logout: () => ipcRenderer.invoke('vault:logout'),
   refresh: () => ipcRenderer.invoke('vault:refresh'),
   prioritize: (names) => ipcRenderer.invoke('vault:prioritize', names),
+  setSteamSource: (source) => ipcRenderer.invoke('vault:steamSource', source),
   manage: (account, action) => ipcRenderer.invoke('vault:manage', account, action),
   stopBatch: () => ipcRenderer.invoke('vault:stopBatch'),
   onBatch(callback) {

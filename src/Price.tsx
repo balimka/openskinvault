@@ -123,7 +123,11 @@ export function Price({
                   <div>
                     {marketNames[m]}
                     <small>
-                      {sum.estimated ? 'Estimate · ' : ''}
+                      {quote?.salesPeriod
+                        ? quote.salesPeriod + ' sales · '
+                        : sum.estimated
+                        ? 'Estimate · '
+                        : ''}
                       {caption}
                     </small>
                   </div>

@@ -2,7 +2,7 @@
 
 // Steam keeps its existing balances table. Catalog observations are denominated in
 // EUR cents and include coverage because missing listings are not worth zero.
-const markets = ['csfloat', 'buff163'];
+const markets = ['csfloat', 'buff163', 'sales'];
 const sampleInterval = 15 * 60000;
 const windowMs = 32 * 86400000;
 
@@ -78,7 +78,7 @@ function createMarketHistory(db, transaction) {
     const series = { csfloat: {}, buff163: {} };
     for (const row of read.all(account, Date.now() - windowMs)) {
       if (!markets.includes(row.market)) continue;
-      const market = series[row.market];
+      const market = (series[row.market] ??= {});
       if (!Object.hasOwn(market, row.unit))
         Object.defineProperty(market, row.unit, { value: [], enumerable: true });
       market[row.unit].push({
