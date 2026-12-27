@@ -35,6 +35,7 @@ export function UpdateSetting({ info }: { info: AppUpdate }) {
   const ready = status === 'ready';
   const downloading = status === 'downloading';
   const installing = status === 'installing';
+  const mac = api?.platform === 'darwin';
   const text = {
     idle: 'Checks GitHub automatically every 4 hours.',
     current: 'You’re up to date.',
@@ -45,8 +46,10 @@ export function UpdateSetting({ info }: { info: AppUpdate }) {
     checking: 'Checking GitHub for updates…',
     available: 'Version ' + next + ' is available.',
     downloading: 'Downloading ' + next + ' · ' + percent + '%',
-    ready: 'Version ' + next + ' is ready. Restarting will disconnect Steam.',
-    installing: 'Verifying the installer and restarting…',
+    ready: mac
+      ? 'Open the disk image, quit OpenVault and drag the new app into Applications.'
+      : 'Version ' + next + ' is ready. Restarting will disconnect Steam.',
+    installing: mac ? 'Verifying the disk image…' : 'Verifying the installer and restarting…',
     error: 'Could not update OpenVault.',
   }[status];
   async function run() {
@@ -87,7 +90,9 @@ export function UpdateSetting({ info }: { info: AppUpdate }) {
             <RefreshCw size={15} />
           )}
           {ready
-            ? 'Restart & install'
+            ? mac
+              ? 'Open disk image'
+              : 'Restart & install'
             : available
             ? 'Download update'
             : checking

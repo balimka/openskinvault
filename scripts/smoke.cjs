@@ -156,7 +156,7 @@ app.once('browser-window-created', (_, win) => {
     await check('42%');
     web.send('vault:updates', { ...release, status: 'ready', notes: '<b>Plain text</b>' });
     await sleep(150);
-    await check('Restart & install');
+    await check(process.platform === 'darwin' ? 'Open disk image' : 'Restart & install');
     await check('<b>Plain text</b>');
     await click('.app-update summary');
     win.setContentSize(1024, 700);

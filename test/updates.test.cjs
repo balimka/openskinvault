@@ -160,3 +160,79 @@ test('check on launch and every four hours until closed, even without Steam', as
   t.mock.timers.tick(4 * 3600000);
   assert.equal(count, 2);
 });
+
+test('only the matching architecture and update files qualify for each platform', () => {
+  const linuxName = 'OpenVault-CS2-' + next + '-linux-x86_64.AppImage';
+  const macName = 'OpenVault-CS2-' + next + '-mac-arm64.dmg';
+  const entry = release();
+  const candidates = [entry];
+  const linux = () => selectRelease(candidates, current, 'linux');
+  const mac = (arch) => selectRelease(candidates, current, 'darwin', arch);
+  assert.equal(linux(), undefined);
+  entry.assets.push({ name: linuxName, size: 123, state: 'uploaded' });
+  assert.equal(linux(), undefined);
+  entry.assets.push({ name: 'latest-linux.yml', size: 123, state: 'uploaded' });
+  assert.equal(linux().name, linuxName);
+  validateManifest({ version: next, files: [{ ...file, url: linuxName }] }, next, 123, 'linux');
+  assert.throws(() => validateManifest({ version: next, files: [file] }, next, 123, 'linux'));
+  const disk = { name: macName, size: 123, state: 'uploaded' };
+  entry.assets.push(disk);
+  assert.equal(mac('arm64'), undefined);
+  disk.digest = 'sha256:' + 'a'.repeat(64);
+  assert.equal(mac('arm64').name, macName);
+  assert.equal(mac('x64'), undefined);
+  assert.equal(selectRelease(candidates, current).name, file.url);
+});
+
+test('macOS refuses a modified disk image before opening it', async () => {
+  const entry = release();
+  const digest = 'a'.repeat(64);
+  entry.assets.push({
+    name: installerName(next, 'darwin'),
+    size: 123,
+    state: 'uploaded',
+    digest: 'sha256:' + digest,
+  });
+  let value = digest;
+  const { updates, updater } = fixture({
+    platform: 'darwin',
+    hash: async () => value,
+    fetch: async () => ({ ok: true, json: async () => [entry] }),
+  });
+  let opened = false;
+  updater.select = (base, selected) => assert.equal(selected.name, entry.assets[2].name);
+  updater.openImage = async () => {
+    opened = true;
+  };
+  await updates.check();
+  await updates.download();
+  assert.equal(updates.read().status, 'ready');
+  value = '0'.repeat(64);
+  await updates.install();
+  assert.equal(updates.read().status, 'error');
+  assert.equal(opened, false);
+});
+
+test(
+  'Linux keeps the old AppImage when verification fails or the app closes',
+  { skip: process.platform !== 'linux' },
+  async (t) => {
+    const fs = require('node:fs/promises');
+    const path = require('node:path');
+    const { installAppImage } = require('../electron/desktop-updates.cjs');
+    const dir = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'vault-image-'));
+    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    const image = path.join(dir, 'vault.AppImage');
+    const old = Buffer.concat([Buffer.alloc(8), Buffer.from([65, 73, 2])]);
+    await fs.writeFile(image, old);
+    const next = path.join(dir, 'new');
+    await fs.writeFile(next, 'next');
+    await assert.rejects(
+      installAppImage({}, image, next, 'wrong', () => true),
+      /changed/
+    );
+    const expected = await require('../electron/updates.cjs').hashFile(next);
+    await installAppImage({}, image, next, expected, () => false);
+    assert.deepEqual(await fs.readFile(image), old);
+  }
+);

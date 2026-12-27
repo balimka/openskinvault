@@ -6,9 +6,19 @@ const { createReadStream } = require('node:fs');
 
 const repo = 'balimka/openvault-cs2';
 const interval = 4 * 60 * 60 * 1000;
-const installerName = (version) => 'OpenVault-CS2-Setup-' + version + '-x64.exe';
+function installerName(version, platform = 'win32', arch = 'x64') {
+  if (platform === 'darwin' && ['arm64', 'x64'].includes(arch))
+    return 'OpenVault-CS2-' + version + '-mac-' + arch + '.dmg';
+  if (platform === 'linux' && arch === 'x64') return 'OpenVault-CS2-' + version + '-linux-x86_64.AppImage';
+  if (platform === 'win32' && arch === 'x64') return 'OpenVault-CS2-Setup-' + version + '-x64.exe';
+  throw Error('Unsupported update target');
+}
 
-function selectRelease(releases, current) {
+function manifestName(platform) {
+  return platform === 'linux' ? 'latest-linux.yml' : 'latest.yml';
+}
+
+function selectRelease(releases, current, platform = 'win32', arch = 'x64') {
   const preview = !!semver.prerelease(current);
   if (!Array.isArray(releases)) throw Error('Invalid release list');
   let chosen;
@@ -19,35 +29,58 @@ function selectRelease(releases, current) {
     if (!preview && (release.prerelease || semver.prerelease(version))) continue;
     if (chosen && !semver.gt(version, chosen.version)) continue;
     const asset = (name) => release.assets?.find((a) => a.name === name && a.state === 'uploaded');
-    const setup = asset(installerName(version));
-    if (!setup?.size || !asset('latest.yml')?.size) continue;
-    chosen = { version, size: setup.size, notes: (release.body || '').trim().slice(0, 3000) };
+    const name = installerName(version, platform, arch);
+    const setup = asset(name);
+    if (!Number.isSafeInteger(setup?.size) || setup.size <= 0) continue;
+    if (
+      platform === 'darwin'
+        ? !/^sha256:[a-f0-9]{64}$/.test(setup.digest)
+        : !asset(manifestName(platform))?.size
+    )
+      continue;
+    chosen = {
+      version,
+      name,
+      size: setup.size,
+      digest: setup.digest,
+      notes: (release.body || '').trim().slice(0, 3000),
+    };
   }
   return chosen;
 }
 
-function validateManifest(info, version, size) {
+function validateManifest(info, version, size, platform = 'win32') {
   const file = info?.files?.[0];
   if (
     info?.version !== version ||
     info.packages ||
     info.files?.length !== 1 ||
-    file?.url !== installerName(version) ||
+    file?.url !== installerName(version, platform) ||
     file.size !== size ||
     !/^[A-Za-z0-9+/]{86}==$/.test(file.sha512) ||
     file.isAdminRightsRequired
   ) {
-    throw Error('Unexpected Windows update metadata');
+    throw Error('Unexpected update metadata');
   }
 }
 
-async function hashFile(path) {
-  const hash = createHash('sha512');
+async function hashFile(path, algorithm = 'sha512') {
+  const hash = createHash(algorithm);
   for await (const chunk of createReadStream(path)) hash.update(chunk);
-  return hash.digest('base64');
+  return hash.digest(algorithm === 'sha256' ? 'hex' : 'base64');
 }
 
-function createUpdates({ version, updater, fetch, notify, isMoving, hash = hashFile }) {
+function createUpdates({
+  version,
+  updater,
+  fetch,
+  notify,
+  isMoving,
+  hash = hashFile,
+  platform = 'win32',
+  arch = 'x64',
+  installImage,
+}) {
   let state = { version, status: updater ? 'idle' : 'disabled' };
   const read = () => state;
   if (!updater) return { read, start() {}, close() {} };
@@ -87,18 +120,20 @@ function createUpdates({ version, updater, fetch, notify, isMoving, hash = hashF
         signal: AbortSignal.timeout(20000),
       });
       if (!res.ok) throw Error('Release check failed');
-      const release = selectRelease(await res.json(), version);
+      const release = selectRelease(await res.json(), version, platform, arch);
       if (closed) return;
       if (!release) return set('current', { checkedAt: Date.now() });
-      updater.setFeedURL({
-        provider: 'generic',
-        url: 'https://github.com/' + repo + '/releases/download/v' + release.version + '/',
-        useMultipleRangeRequest: false,
-      });
-      const result = await updater.checkForUpdates();
-      if (!result?.isUpdateAvailable) throw Error('Update unavailable');
-      validateManifest(result.updateInfo, release.version, release.size);
-      expectedHash = result.updateInfo.files[0].sha512;
+      const url = 'https://github.com/' + repo + '/releases/download/v' + release.version + '/';
+      if (platform === 'darwin') {
+        updater.select(url, release);
+        expectedHash = release.digest.slice(7);
+      } else {
+        updater.setFeedURL({ provider: 'generic', url, useMultipleRangeRequest: false });
+        const result = await updater.checkForUpdates();
+        if (!result?.isUpdateAvailable) throw Error('Update unavailable');
+        validateManifest(result.updateInfo, release.version, release.size, platform);
+        expectedHash = result.updateInfo.files[0].sha512;
+      }
       set('available', { next: release.version, notes: release.notes, checkedAt: Date.now() });
     } catch {
       set('error', { message: 'Could not check GitHub for updates. Try again later.' });
@@ -109,7 +144,8 @@ function createUpdates({ version, updater, fetch, notify, isMoving, hash = hashF
     set('downloading', { percent: 0 });
     try {
       [installer] = await updater.downloadUpdate();
-      if (!installer) throw Error('No installer');
+      if (!installer || (platform === 'darwin' && (await hash(installer, 'sha256')) !== expectedHash))
+        throw Error('Invalid download');
       set('ready', { percent: 100 });
     } catch {
       set('error', { message: 'Download or verification failed. Check again to retry.' });
@@ -121,9 +157,18 @@ function createUpdates({ version, updater, fetch, notify, isMoving, hash = hashF
     set('installing');
     try {
       // The downloaded file may have sat in the cache while the app was in the tray.
-      if ((await hash(installer)) !== expectedHash || updater.installerPath !== installer)
+      if (
+        (await hash(installer, platform === 'darwin' ? 'sha256' : 'sha512')) !== expectedHash ||
+        updater.installerPath !== installer
+      )
         throw Error('Invalid installer');
-      if (!closed) updater.quitAndInstall(true, true);
+      if (closed) return;
+      if (platform === 'darwin') {
+        await updater.openImage();
+        set('ready', { message: 'Quit OpenVault and drag the new app into Applications.' });
+      } else if (platform === 'linux') {
+        await installImage(installer, expectedHash, () => !closed);
+      } else updater.quitAndInstall(true, true);
     } catch {
       set('error', { message: 'Could not verify or install the update. Check again.' });
     }
@@ -142,4 +187,4 @@ function createUpdates({ version, updater, fetch, notify, isMoving, hash = hashF
   return { read, start, close, check, download, install };
 }
 
-module.exports = { createUpdates, selectRelease, installerName, validateManifest };
+module.exports = { createUpdates, selectRelease, installerName, manifestName, validateManifest, hashFile };

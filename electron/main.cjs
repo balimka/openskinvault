@@ -326,7 +326,7 @@ function createRuntime({
   };
 }
 
-function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu }) {
+function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu, session, shell }) {
   const smoke = !app.isPackaged && process.argv.includes('--smoke');
   const windows = process.platform === 'win32';
   const mac = process.platform === 'darwin';
@@ -496,11 +496,24 @@ function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu
         }
       });
 
-      const enabled =
-        windows && app.isPackaged && fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'));
+      const { installAppImage, MacDiskImage } = require('./desktop-updates.cjs');
+      const image = process.env.APPIMAGE;
+      const config = fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'));
+      let updater = null;
+      if (app.isPackaged) {
+        if (mac && ['arm64', 'x64'].includes(process.arch))
+          updater = new MacDiskImage(session.fromPartition('openvault-updates'), shell, path.join(app.getPath('userData'), 'updates'));
+        else if (config && process.arch === 'x64') {
+          if (windows) updater = new (require('electron-updater').NsisUpdater)();
+          else if (linux && image && path.isAbsolute(image)) updater = new (require('electron-updater').AppImageUpdater)();
+        }
+      }
       updates = createUpdates({
         version: require('../package.json').version,
-        updater: enabled ? new (require('electron-updater').NsisUpdater)() : null,
+        updater,
+        platform: process.platform,
+        arch: process.arch,
+        installImage: (...args) => installAppImage(app, image, ...args),
         fetch: (url, options) => net.fetch(url, options),
         isMoving: () => !!runtime?.isMoving(),
         notify: (info) => {

@@ -1,7 +1,7 @@
 {
   "name": "openvault-cs2",
   "productName": "OpenVault CS2",
-  "version": "0.1.0-alpha.2",
+  "version": "0.1.0-alpha.3",
   "description": "A local CS2 inventory and storage portfolio",
   "homepage": "https://github.com/balimka/openvault-cs2",
   "license": "MIT",
