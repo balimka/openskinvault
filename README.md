@@ -23,9 +23,9 @@
 | Linux x64 · preview | `npm run pack:linux` → AppImage | Minimize to keep tracking. Closing the window exits. Tray menus depend on the desktop. |
 | macOS · Apple Silicon or Intel · preview | `npm run pack:mac` → DMG for the current architecture | Close to the menu bar, reopen from the Dock, or press **⌘Q** to exit. |
 
-This table lists build targets. See [Releases](https://github.com/balimka/openvault-cs2/releases) for published downloads. Linux and macOS builds are experimental. Use [the source instructions](#build-from-source) to test them. Only the Windows installer supports in-app updates.
+Download the package for your system from [Releases](https://github.com/balimka/openvault-cs2/releases). Linux and macOS builds are experimental. On Mac, choose `arm64` for Apple Silicon or `x64` for Intel.
 
-On Linux, keep the AppImage in a permanent location, mark it executable and open it. On macOS, use a native Node.js installation matching your CPU. Local Mac builds use an ad hoc signature and have no Apple notarization. The application can run in demo mode on all platforms without a Steam login.
+On Linux, keep the AppImage in a writable folder you own, mark it executable and open it. On macOS, open the DMG and drag OpenVault to Applications. Mac builds use an ad hoc signature and have no Apple notarization. Gatekeeper may block the app. You can try demo mode on any platform without a Steam login.
 
 ## Try it on Windows
 
@@ -40,9 +40,12 @@ On Linux, keep the AppImage in a permanent location, mark it executable and open
 
 **Moving from the ZIP?** Turn off **Start with Windows** in the old copy if enabled. Choose **Quit** from the tray, run the installer and re-enable startup in the installed app. Both builds use the same local profile. Launch the installed copy from the Start menu from now on.
 
-The Windows app checks GitHub Releases shortly after launch and every four hours, even in the tray or without Steam sign-in. Preview builds can receive newer previews and stable versions. Stable builds follow stable releases. Open **Settings → App updates** to check manually or read the release notes.
+Packaged builds check GitHub Releases shortly after launch and every four hours, even in the tray or without Steam sign-in. Preview builds can receive newer previews and stable versions. Stable builds follow stable releases. Open **Settings → App updates** to check manually, read the release notes and choose **Download update**.
 
-Choose **Download update**, then **Restart & install** when ready. OpenVault checks the installer against the release's SHA-512 checksum and blocks installation during item transfers. Closing or quitting the app never installs an update automatically. Checksums rely on the integrity of the GitHub release. The installer has no publisher signature.
+- **Windows installer and Linux AppImage** — Choose **Restart & install** when ready. OpenVault verifies SHA-512 and blocks installation during item transfers. Linux keeps the original AppImage filename so login shortcuts still work.
+- **macOS** — Choose **Open disk image** after the SHA-256 check, quit OpenVault and drag the new app into Applications. [Automatic installation on macOS](https://www.electronjs.org/docs/latest/api/auto-updater#macos) requires a consistent signing identity.
+
+Closing or quitting the app never installs an update automatically. Checksums rely on the integrity of the GitHub release. The Windows installer has no publisher signature. Install the first cross-platform release manually if your build has no updater.
 
 <details>
   <summary>Preview an update in Settings (simulated release)</summary>
