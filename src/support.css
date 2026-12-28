@@ -1,0 +1,124 @@
+.support-view { display: grid; gap: var(--gap); }
+.support-bubble {
+  position: fixed; z-index: 3; right: 12px; bottom: 18px;
+  display: grid; place-items: center; width: 44px; height: 44px;
+  border-radius: 50%; color: var(--lime); background: var(--ink);
+  box-shadow: 0 0 0 3px white, 0 5px 16px #00234033;
+}
+.support-bubble:is(:hover, :focus-visible), .support-bubble:has(+ :popover-open) {
+  color: var(--ink); background: var(--lime);
+}
+.support-pop {
+  position: fixed; inset: auto 14px 74px auto; margin: 0; width: min(302px, 94vw);
+  border: 1px solid var(--rule); border-radius: 21px; padding: 18px;
+  background: white; color: var(--ink); box-shadow: 0 12px 48px #00234029;
+}
+.support-pop > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.support-pop strong { font-size: 17px; letter-spacing: -.5px; }
+.support-pop p { color: #50697a; margin: 9px 0 14px; line-height: 1.5; }
+.support-pop .support-links { display: grid; grid-template-columns: 1fr; gap: 8px; margin-bottom: 15px; }
+.support-pop .primary { width: 100%; }
+.support-pop .primary + .primary { background: var(--paper); color: var(--ink); }
+.support-pop .primary + .primary:hover { background: var(--lime); }
+.support-pop .primary + .primary svg { color: currentColor; }
+.support-pop .primary svg { color: var(--lime); }
+.support-pop .link:last-child { color: #50697a; }
+.shell:has(.support-bubble) main { padding-bottom: 82px; }
+.shell:has(dialog[open]) .support-bubble { visibility: hidden; }
+@media (max-width: 1300px) {
+  .support-bubble { width: 36px; height: 36px; right: 7px; bottom: 14px; }
+  .support-bubble svg { width: 18px; }
+  .support-pop { bottom: 62px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .support-bubble.pulse { animation: heart-pulse 1.3s ease-in-out; }
+  .support-pop:popover-open { animation: support-enter .18s ease-out; }
+  @keyframes support-enter {
+    from { opacity: 0; transform: translateY(7px); }
+  }
+  @keyframes heart-pulse {
+    28%, 64% {
+      transform: translateY(-4px) scale(1.06);
+      box-shadow: 0 0 0 3px white, 0 0 0 8px #b4ff0055, 0 0 24px #a8ec00ad;
+    }
+    48% { transform: none; }
+  }
+}
+dialog:has(.license-reader) { width: min(790px, 94vw); max-width: 94vw; }
+.license-reader summary { cursor: pointer; margin-top: 16px; font-size: 13px; font-weight: 650; color: #465f73; }
+.license-reader:has(details[open]) > pre { max-height: 18vh; }
+.license-reader details pre { max-height: 24vh; }
+.license-reader p { color: #465f73; margin-block: 16px; }
+.license-reader pre {
+  font: 14px/1.6 'DM Sans Variable', sans-serif;
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 51vh; overflow-y: auto;
+  margin: 0; padding: 18px 22px; background: var(--paper); border-radius: 14px;
+}
+.support-hero {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  border-radius: 22px;
+  padding: clamp(26px, 3.2vw, 52px);
+  background: var(--lime);
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 2fr) minmax(170px, 1fr);
+  gap: var(--gap);
+}
+.support-hero h2 { font-size: clamp(31px, 3.7vw, 60px); letter-spacing: -.06em; line-height: 1.05; }
+.support-hero p { font-size: 16px; max-width: 520px; line-height: 1.55; margin: 15px 0 24px; }
+.support-hero strong, .support-links { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.support-hero strong { font-size: 14px; }
+.support-art { position: relative; display: grid; place-items: center; }
+.support-art::before {
+  content: ''; position: absolute; width: 185%; aspect-ratio: 1; z-index: -1;
+  background: repeating-radial-gradient(circle, transparent 0 25px, #00234021 26px, transparent 27px);
+  mask-image: radial-gradient(circle, #000 22%, transparent 69%);
+}
+.support-art svg { width: clamp(120px, 12vw, 188px); transform: rotate(9deg); filter: drop-shadow(0 10px 0 #00234024); }
+.support-ways { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--gap); }
+.support-ways button { padding: var(--pad); text-align: left; display: flex; flex-direction: column; gap: 7px; transition: box-shadow .22s, transform .22s; }
+.support-ways button:hover { transform: translateY(-2px); box-shadow: 0 10px 26px #0023400b; }
+.support-ways button span:first-child { width: 100%; display: flex; justify-content: space-between; margin-bottom: 13px; }
+.support-ways button:hover span:first-child { color: #00745c; }
+.support-ways strong { font-size: 18px; letter-spacing: -.5px; }
+.support-ways button span:last-child, .support-policy p, .support-partner p { color: #50697a; line-height: 1.5; }
+.support-policy, .support-partner { padding: var(--pad); }
+.support-policy p { display: flex; gap: 12px; align-items: center; margin-top: 12px; }
+.support-policy .link { margin-top: 20px; }
+.support-partner { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.support-partner div { flex: 1 1 290px; overflow-wrap: anywhere; }
+.support-partner h2 { margin: 6px 0; }
+.support-partner small, .support-tile small { text-transform: uppercase; font-weight: 700; font-size: 10px; letter-spacing: .08em; }
+.support-tile { position: relative; margin: 0 6px 12px; border-radius: 14px; border: 1px solid #ffffff30; }
+.tile-open { display: grid; padding: 11px 12px; gap: 4px; text-align: left; width: 100%; overflow-wrap: anywhere; }
+.tile-open small { font-size: 9px; color: #b6cede; padding-right: 14px; }
+.tile-open strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile-open:hover { color: var(--lime); }
+.tile-hide { position: absolute; top: 0; right: 0; padding: 8px; color: #c6d6e2; }
+.tile-hide:hover { color: var(--lime); }
+@media (max-width: 975px) {
+  .support-tile { display: none; }
+  .support-ways { grid-template-columns: 1fr; }
+  .support-ways button span:first-child { margin-bottom: 2px; }
+}
+@media (max-width: 750px) {
+  .support-hero { grid-template-columns: 1fr; }
+  .support-art { display: none; }
+}
+@media (max-height: 870px) {
+  aside { padding-top: 15px; }
+  aside nav { gap: 3px; }
+  aside nav button { height: 39px; }
+  .rail-gap { min-height: 12px; }
+  .rail-status, .price-progress { margin-bottom: 8px; padding-block: 10px; }
+  .rail-account { margin-top: 8px; padding-block: 12px; }
+}
+@media (max-height: 730px) {
+  aside nav button { height: 35px; }
+  aside:has(.support-tile) .rail-status { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .support-ways button:hover { transform: none; }
+}

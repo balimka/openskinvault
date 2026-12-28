@@ -30,7 +30,7 @@ function linuxStartup(app, packaged, image = process.env.APPIMAGE) {
   const entry = [
     '[Desktop Entry]',
     'Type=Application',
-    'Name=OpenVault CS2',
+    'Name=OpenSkinVault CS2',
     'Exec="' + quoted + '" ' + backgroundFlag,
     'Terminal=false',
     '',

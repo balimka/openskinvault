@@ -41,16 +41,16 @@ export function UpdateSetting({ info }: { info: AppUpdate }) {
     current: 'You’re up to date.',
     disabled:
       api?.platform === 'linux' || api?.platform === 'darwin'
-        ? 'Install new versions manually from OpenVault releases on GitHub.'
+        ? 'Install new versions manually from OpenSkinVault releases on GitHub.'
         : 'Available in the installed Windows app.',
     checking: 'Checking GitHub for updates…',
     available: 'Version ' + next + ' is available.',
     downloading: 'Downloading ' + next + ' · ' + percent + '%',
     ready: mac
-      ? 'Open the disk image, quit OpenVault and drag the new app into Applications.'
+      ? 'Open the disk image, quit OpenSkinVault and drag the new app into Applications.'
       : 'Version ' + next + ' is ready. Restarting will disconnect Steam.',
     installing: mac ? 'Verifying the disk image…' : 'Verifying the installer and restarting…',
-    error: 'Could not update OpenVault.',
+    error: 'Could not update OpenSkinVault.',
   }[status];
   async function run() {
     if (!api) return;

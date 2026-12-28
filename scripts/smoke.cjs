@@ -98,6 +98,46 @@ app.once('browser-window-created', (_, win) => {
     const freeze = await web.insertCSS(still);
     win.setContentSize(1440, 1060);
     await capture('overview');
+    assert.equal(await js("document.querySelector('aside .brand').textContent.trim()"), 'OpenSkinVault');
+    assert(await js("Array.from(document.querySelectorAll('aside .brand')).every(el => el.scrollWidth <= el.clientWidth + 1)"), 'Brand overflow');
+    await click('.support-bubble');
+    assert(await js("!!document.querySelector('.support-pop:popover-open')"));
+    const supportLabels = ['Support on Ko-fi', 'Sponsor on GitHub', 'Support on PayPal'];
+    assert.deepEqual(await js("Array.from(document.querySelectorAll('.support-pop .primary'), b => b.textContent.trim())"), supportLabels);
+    await capture('support-bubble');
+    await click('.support-pop .link');
+    assert(await js("!document.querySelector('.support-pop:popover-open')"));
+    await check('Support OpenSkinVault');
+    await check('Keep OpenSkinVault free.');
+    assert.deepEqual(await js("Array.from(document.querySelectorAll('.support-hero .primary'), b => b.textContent.trim())"), supportLabels);
+    assert(await js("!document.querySelector('.support-partner, .support-tile')"));
+    await capture('support');
+    await click('.support-policy .link');
+    await check('OpenSkinVault Source Available License');
+    await check('Commercial use requires a separate written commercial license');
+    assert(await js("!document.querySelector('.license-reader details').open"));
+    await capture('license');
+    await click('.license-reader summary');
+    await check('Permission is hereby granted');
+    await click('dialog .icon-btn');
+    await click('nav.lower button');
+    const bubble = 'select[aria-label="Support bubble"]';
+    assert.equal(await js(`document.querySelector('${bubble}').value`), '15');
+    await click('.support-bubble');
+    await click('.support-pop .link:last-child');
+    assert(await js("!document.querySelector('.support-bubble')"));
+    for (const mode of ['still', '5', '60', '15']) {
+      await js(`(() => {const el = document.querySelector('${bubble}'); el.value = '${mode}';
+        el.dispatchEvent(new Event('change', {bubbles:true}));})()`);
+      assert.equal(await js("localStorage.getItem('openvault.supportBubble')"), mode);
+      assert(await js("!!document.querySelector('.support-bubble')"));
+    }
+    const hideSponsor = 'button[aria-label="Hide sponsored content"][role="switch"]';
+    await click(hideSponsor);
+    assert.equal(await js("localStorage.getItem('openvault.hideSponsoredContent')"), 'true');
+    await click(hideSponsor);
+    await click('nav button:first-child');
+    await sleep(350);
     assert(await js("document.querySelector('.hero-value .rolling').getAttribute('aria-label') === document.querySelector('.hero-value').innerText"));
     await press('K', commandKey);
     assert(await js("document.activeElement.matches('.commands[open] [role=combobox]')"));
@@ -306,7 +346,7 @@ app.once('browser-window-created', (_, win) => {
         const first = centered && !document.querySelector('.welcome-center');
         animation.finish();
         return first;
-      })()`), 'OpenVault appears alone in the center');
+      })()`), 'OpenSkinVault appears alone in the center');
     }
     await web.removeInsertedCSS(hold);
     for (let i = 0; i < 25 && !await js("!!document.querySelector('.greeting')"); i++) {

@@ -68,13 +68,30 @@ jobs:
             npm run smoke:update -- "$asar"
           fi
       - if: runner.os == 'Windows'
-        run: node scripts/ci-launch.cjs "out/win-unpacked/OpenVault CS2.exe"
+        name: Verify the Windows upgrade from OpenVault alpha.4
+        shell: pwsh
+        run: |
+          $old = Join-Path $env:RUNNER_TEMP 'OpenVault-CS2-Setup-0.1.0-alpha.4-x64.exe'
+          Invoke-WebRequest 'https://github.com/balimka/openvault-cs2/releases/download/v0.1.0-alpha.4/OpenVault-CS2-Setup-0.1.0-alpha.4-x64.exe' -OutFile $old
+          if ((Get-FileHash $old -Algorithm SHA256).Hash -ne 'f457ddd4abc9b960bb3d701c80b5e92409b875955c299d4d73090c52f52e3d8c') {
+            throw 'Unexpected previous installer'
+          }
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\openvault-cs2'
+          $first = Start-Process -FilePath $old -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
+          if ($first.ExitCode -ne 0 -or !(Test-Path "$dir\OpenVault CS2.exe")) { throw 'Previous installation failed' }
+          $new = Get-Item 'out\OpenVault-CS2-Setup-*-x64.exe'
+          $update = Start-Process -FilePath $new.FullName -ArgumentList '/S','--updated' -Wait -PassThru -WindowStyle Hidden
+          if ($update.ExitCode -ne 0 -or (Test-Path "$dir\OpenVault CS2.exe")) { throw 'Upgrade failed' }
+          if ((Get-FileHash "$dir\OpenSkinVault.exe").Hash -ne (Get-FileHash 'out\win-unpacked\OpenSkinVault.exe').Hash) {
+            throw 'Installed executable differs from the build'
+          }
+          node scripts/ci-launch.cjs "$dir\OpenSkinVault.exe"
       - if: runner.os == 'macOS'
         name: Verify the disk image and ad hoc signature
         run: |
           hdiutil verify out/*.dmg
           codesign --verify --deep --strict out/mac*/*.app
-          node scripts/ci-launch.cjs out/mac*/*.app/Contents/MacOS/"OpenVault CS2"
+          node scripts/ci-launch.cjs out/mac*/*.app/Contents/MacOS/"OpenSkinVault CS2"
       - if: runner.os == 'Linux'
         name: Verify the AppImage
         run: |

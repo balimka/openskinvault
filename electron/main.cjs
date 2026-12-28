@@ -8,7 +8,7 @@ const { createUpdates } = require('./updates.cjs');
 const { listingUrl } = require('./listings.cjs');
 
 const { macStartup, linuxStartup, launchMode, backgroundFlag } = require('./desktop.cjs');
-const title = 'OpenVault CS2';
+const title = 'OpenSkinVault CS2';
 const page = path.join(__dirname, '../dist/index.html');
 const pageURL = pathToFileURL(page).href;
 const icon = path.join(__dirname, '../dist', process.platform === 'win32' ? 'vault.ico' : 'vault.png');
@@ -340,11 +340,22 @@ function createRuntime({
   };
 }
 
+function configureProfile(app) {
+  // The public product name changed. Reuse the existing database and Chromium settings.
+  const root = app.getPath('appData');
+  if (app.commandLine.hasSwitch('user-data-dir') || app.getPath('userData') !== path.join(root, title)) return;
+  const profile = path.join(root, 'OpenVault CS2');
+  fs.mkdirSync(profile, { recursive: true });
+  app.setPath('userData', profile);
+  app.setPath('sessionData', profile);
+}
+
 function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu, session, shell }) {
   const smoke = !app.isPackaged && process.argv.includes('--smoke');
   const windows = process.platform === 'win32';
   const mac = process.platform === 'darwin';
   const linux = process.platform === 'linux';
+  if (!smoke) configureProfile(app);
   if (windows) app.setAppUserModelId('app.openvault.cs2');
   if (!smoke && !app.requestSingleInstanceLock()) {
     app.quit();
@@ -479,7 +490,7 @@ function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu
           if (!mac) tray.on('click', show);
           tray.setContextMenu(
             Menu.buildFromTemplate([
-              { label: 'Show OpenVault', click: show },
+              { label: 'Show OpenSkinVault', click: show },
               { type: 'separator' },
               { label: 'Quit', click: () => app.quit() },
             ])
@@ -541,6 +552,13 @@ function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu
       api('updates:download', () => updates.download?.());
       api('updates:install', () => updates.install?.());
       api('state', state);
+      api('support', async (id) => {
+        const { resolveLink } = await import('./support.mjs');
+        const url = resolveLink(id);
+        if (!url || smoke || quitting || !win.isVisible() || updates.read().status === 'installing')
+          throw Error('Link unavailable.');
+        return shell.openExternal(url);
+      });
       const { createRateSource, createBulkPrices } = require('./bulk-prices.cjs');
       const readRates = createRateSource((url, options) => net.fetch(url, options));
       api('exchangeRates', () => smoke ? undefined : readRates());
@@ -563,7 +581,7 @@ function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu
           throw Error('Invalid CSV.');
         const { canceled, filePath } = await dialog.showSaveDialog(win, {
           title: 'Export inventory',
-          defaultPath: 'OpenVault-' + new Date().toISOString().slice(0, 10) + '.csv',
+          defaultPath: 'OpenSkinVault-' + new Date().toISOString().slice(0, 10) + '.csv',
           filters: [{ name: 'CSV', extensions: ['csv'] }],
         });
         if (canceled || !filePath) return false;
@@ -655,5 +673,5 @@ function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu
     .catch(() => app.exit(1));
 }
 
-module.exports = { createRuntime, windowsStartup, localSession };
+module.exports = { createRuntime, windowsStartup, localSession, configureProfile };
 if (process.versions.electron && process.type === 'browser') run(require('electron'));

@@ -8,17 +8,18 @@ const { version } = require('../package.json');
 const { installerName, validateManifest } = require('../electron/updates.cjs');
 
 const name = installerName(version);
-const manifest = load(fs.readFileSync('out/latest.yml', 'utf8'));
-const installer = fs.readFileSync('out/' + name);
+const out = process.argv.includes('--local') ? 'out/local-windows/' : 'out/';
+const manifest = load(fs.readFileSync(out + 'latest.yml', 'utf8'));
+const installer = fs.readFileSync(out + name);
 validateManifest(manifest, version, installer.length);
 assert.equal(createHash('sha512').update(installer).digest('base64'), manifest.files[0].sha512);
-const config = load(fs.readFileSync('out/win-unpacked/resources/app-update.yml', 'utf8'));
+const config = load(fs.readFileSync(out + 'win-unpacked/resources/app-update.yml', 'utf8'));
 assert.equal(config.owner + '/' + config.repo, 'balimka/openvault-cs2');
 assert(config.updaterCacheDirName);
 const sums = [name, name + '.blockmap', 'latest.yml'].map((file) => {
-  const data = file === name ? installer : fs.readFileSync('out/' + file);
+  const data = file === name ? installer : fs.readFileSync(out + file);
   assert(data.length > 0);
   return createHash('sha256').update(data).digest('hex') + '  ' + file;
 });
-fs.writeFileSync('out/SHA256SUMS.txt', sums.join('\n') + '\n');
-console.log('Verified Windows update files and wrote out/SHA256SUMS.txt');
+fs.writeFileSync(out + 'SHA256SUMS.txt', sums.join('\n') + '\n');
+console.log('Verified Windows update files and wrote ' + out + 'SHA256SUMS.txt');

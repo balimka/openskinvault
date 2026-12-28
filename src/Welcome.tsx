@@ -160,7 +160,7 @@ export function Welcome({
     ? 'Loading inventory'
     : received
     ? 'Connecting to Steam'
-    : 'Starting OpenVault';
+    : 'Starting OpenSkinVault';
   return (
     <div
       className={'welcome' + (leaving ? ' leaving' : '') + (revealing ? ' revealing' : '')}
@@ -178,7 +178,7 @@ export function Welcome({
       </div>
       <span ref={brand} className={docked ? 'brand' : 'brand arriving'}>
         <img src="./vault.svg" alt="" />
-        OpenVault
+        OpenSkinVault
       </span>
       {docked && (
         <div className="welcome-center">

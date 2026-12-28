@@ -135,6 +135,7 @@ export interface Vault {
   ): Promise<{ cancelled: true } | { cancelled?: false; id: string; name?: string }>;
   move(unit: string, item: string, direction: Direction): Promise<void>;
   setStartup(enabled: boolean): Promise<void>;
+  openSupport(id: string): Promise<void>;
   setSteamSource(source: SteamSource): Promise<void>;
 }
 declare global {

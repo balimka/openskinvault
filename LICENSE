@@ -1,21 +1,92 @@
-MIT License
+OpenSkinVault Source Available License
+Version 1.0
 
-Copyright (c) 2026 OpenVault contributors
+1. Scope and prior rights
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+"Covered Material" means original OpenSkinVault software, website code,
+documentation and artwork made available under this license by their
+copyright holders or authorized representatives ("Licensor"). Each
+Licensor grants rights only to the extent it holds them.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+For the desktop app these restrictions cover only new, separately
+protectable material added after OpenVault CS2 v0.1.0-alpha.4
+(commit 73c3e2060fe076a2fd4283306fee40e3c0e8e926). Previously released
+material keeps its original terms. See the accompanying notice
+OpenVault-alpha.4.txt. Those earlier permissions do not extend to
+new Covered Material.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Third-party software, fonts, market data, game assets and platform services
+remain subject to their own terms. This license grants no rights to them
+or to any user's inventory, account or personal data.
+
+2. Free permissions
+
+Subject to these terms, the Licensor grants a worldwide, royalty-free,
+nonexclusive license for the term of copyright for these purposes only.
+
+• Individuals may install and run the unmodified desktop app on their own
+  devices to manage their own CS2 inventories. This includes buying and
+  selling their own items, even at a profit, subject to platform rules.
+  Donations and viewing sponsored content are optional. All built-in
+  preferences, including hiding sponsored content, are available for free.
+• Anyone may visit the official website, read the source, make private
+  copies, build the unmodified app for personal use, and privately inspect
+  and test the code. Private modifications are permitted solely to test
+  or prepare proposed fixes and improvements for OpenSkinVault.
+• You may submit those changes to the official project as issues, patches
+  or pull requests. You may publish reviews, findings and tutorials,
+  including monetized videos and screenshots, and share links to official
+  downloads. Keep all applicable notices in permitted copies.
+• Rights independently granted by a hosting platform, including the right
+  to fork a public repository on that platform, remain unaffected.
+
+3. Separate written permission
+
+All other rights are reserved. Except as allowed in section 2 or by law,
+obtain the Licensor's written permission before doing any of the following
+with Covered Material, even if you charge nothing.
+
+• Use it in another project, tool, product, website or hosted service,
+  including an internal tool, rebranded copy or competing product.
+• Use it in business operations or manage other people's inventories.
+• Publish, share, sell, sublicense, mirror or redistribute source code,
+  artwork, installers or builds, whether modified or unchanged.
+• Remove, replace or inject sponsorships, referral links or branding
+  in a copy used or shared outside the permissions in section 2.
+
+Commercial use requires a separate written commercial license. Donations
+and sponsorships grant no additional rights. These restrictions apply
+only to Covered Material. Independently developed software that does
+not use it is outside the scope of this license.
+
+4. Attribution, branding and contributions
+
+Keep all applicable copyright and license notices in copies. No trademark
+license, endorsement or right to represent a modified product as official
+is granted. Truthful references to OpenSkinVault remain permitted.
+
+Contributors retain their rights. By intentionally submitting a contribution
+under these terms, you grant the project maintainers a nonexclusive,
+worldwide, perpetual, royalty-free right to use, modify, distribute and
+sublicense that contribution as part of OpenSkinVault under these terms and
+separate commercial licenses. Submit only material you may license this way.
+This provision does not retroactively apply to earlier contributions.
+
+5. Termination and mandatory rights
+
+A material breach ends the permissions granted by this license if it remains
+uncorrected 30 days after written notice. On termination, stop using and
+distributing Covered Material under this license. Other independent rights
+are unaffected. Nothing here restricts rights or exceptions that applicable
+law does not permit the parties to exclude.
+
+6. Warranty and liability
+
+To the extent permitted by law, the Covered Material is provided as is,
+without warranties of merchantability, fitness for a particular purpose or
+noninfringement. The Licensor does not guarantee prices, availability or
+transaction outcomes. To the extent permitted by law, the Licensor is not
+liable for loss or damage arising from use of the Covered Material.
+Mandatory consumer protections and non-excludable liability remain intact.
+
+Copyright (c) 2026 OpenVault contributors. All rights not granted are reserved.

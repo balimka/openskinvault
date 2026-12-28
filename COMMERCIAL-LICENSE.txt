@@ -1,0 +1,80 @@
+OpenSkinVault Commercial License Agreement
+Local draft for review · No rights granted by this unsigned template
+
+Complete the fields and schedules below. This agreement takes effect only
+after both parties sign and the agreed effective date has arrived.
+
+1. Parties and material
+
+Licensor and address     [legal name, address and authorized representative]
+Licensee and address     [legal name, address and authorized representative]
+Effective date           [date]
+Covered release          [repository, commit, version and components]
+Approved product         [product or service, use case, distribution channels]
+Territory and duration   [countries, start, end and renewal terms]
+
+The Licensor grants only rights it owns or is authorized to grant.
+The scope and exclusions for Covered Material in section 1 of the OpenSkinVault
+Source Available License apply. Existing rights under earlier licenses remain unchanged.
+
+2. License grant
+
+For the agreed term, the Licensor grants the Licensee a nonexclusive,
+nontransferable right to use the Covered Material in the approved product
+within the territory. Select and describe every additional permission.
+Unselected or blank items grant no additional rights.
+
+[ ] Internal business use                 [entities, users and devices]
+[ ] Modify and integrate                  [modules and integrations]
+[ ] Provide a hosted or managed service    [services and customer limits]
+[ ] Sell or redistribute modified builds   [formats, volumes and channels]
+[ ] White-label distribution               [approved names and artwork]
+[ ] Sublicense to customers                [scope and required end-user terms]
+[ ] Change sponsor or affiliate placements [specific approved changes]
+
+The Licensee may use a contractor solely to exercise the authorized rights
+under written obligations at least as protective as this agreement. The
+Licensee remains responsible for the contractor. No right to publish source,
+grant further sublicenses or use the Licensor's marks is implied.
+
+3. Financial terms and delivery
+
+Fee, currency and taxes                   [amount, currency, tax treatment]
+Payment and reporting                     [schedule, due dates, any royalties]
+Delivery, maintenance and support          [scope, updates, response times]
+End-user rights after expiration          [existing customer arrangements]
+
+Donations, referrals and sponsorship payments are separate unless expressly
+credited in the financial terms. Updates and support require express scope.
+
+4. Ownership, disclosures and data
+
+Each party keeps its existing intellectual property. The Licensee must retain
+applicable notices, identify modified builds and avoid suggesting official
+endorsement. Disclose all paid placements and affiliate links. Preserve
+users' option to hide sponsored content. Do not sell or share Steam account
+or inventory information with advertisers. Do not manipulate displayed
+market prices, market rankings or trade-up odds for sponsors.
+
+The Licensee must obtain its own required permissions for third-party
+software, services, data, trademarks and assets. This agreement supplies no
+Steam access, credentials, data feed or right to act for any user.
+
+5. Termination, warranty and disputes
+
+Either party may terminate for a material breach not cured within 30 days
+of written notice. When the agreement expires or terminates, the Licensee
+must cease the commercial uses granted here, subject to the agreed end-user
+arrangements and independent rights. Accrued payment obligations survive.
+
+Warranties and remedies                   [agreed commitments and exclusions]
+Liability and exceptions                  [cap, exclusions, mandatory rights]
+Governing law and dispute forum            [jurisdiction and forum]
+Notice addresses                          [agreed contacts]
+
+Non-waivable rights are preserved. For commercial uses expressly authorized
+here, this agreement controls over inconsistent source-available terms.
+Changes require both parties' written agreement.
+
+Licensor signature, name, title and date  [complete before execution]
+Licensee signature, name, title and date  [complete before execution]

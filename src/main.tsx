@@ -18,6 +18,8 @@ import {
   Eye,
   Film,
   FlaskConical,
+  Heart,
+  EyeOff,
   Layers3,
   LayoutGrid,
   LoaderCircle,
@@ -26,6 +28,7 @@ import {
   MonitorCog,
   PackageOpen,
   RefreshCw,
+  Scale,
   Settings2,
   Store,
   UserRound,
@@ -61,6 +64,8 @@ import { Markets } from './Markets';
 import { Breakdown, InventoryList, UnitTable, type Transfer, Art } from './Portfolio';
 import '@fontsource-variable/dm-sans';
 import './app.css';
+import { Support, SupportBubble, SponsorTile, supportPreview, licensePreview, useSponsor, useSupportBubble } from './Support';
+import { LicenseReader } from './LicenseReader';
 import { Welcome, savedStartupAnimation, saveStartupAnimation, type StartupAnimation } from './Welcome';
 
 type Page =
@@ -70,6 +75,7 @@ type Page =
   | 'Price history'
   | 'Markets'
   | 'Trade Ups'
+  | 'Support'
   | 'Settings';
 const pages = [
   ['Overview', LayoutGrid],
@@ -83,9 +89,9 @@ const api = window.vault;
 const startupName = api?.platform === 'win32' ? 'Start with Windows' : 'Start at login';
 const startupHelp =
   api?.platform === 'linux'
-    ? 'Start minimized. Use Minimize to keep tracking in the background. Closing the window quits OpenVault.'
+    ? 'Start minimized. Use Minimize to keep tracking in the background. Closing the window quits OpenSkinVault.'
     : api?.platform === 'darwin'
-    ? 'Start in the menu bar. Click the Dock icon to reopen OpenVault.'
+    ? 'Start in the menu bar. Click the Dock icon to reopen OpenSkinVault.'
     : 'Launch in the system tray. Remember your Steam login to resume tracking automatically.';
 function NextCheck({ at }: { at?: number }) {
   // Keep the 1s clock local. Recomputing a full inventory every tick is expensive.
@@ -179,10 +185,13 @@ function App() {
   const [receivedState, setReceivedState] = useState(!api);
   const [animation, setAnimation] = useState(savedStartupAnimation);
   const [welcome, setWelcome] = useState<'cinematic' | 'classic' | false>(
-    animation === 'disabled' ? false : animation
+    animation === 'disabled' || supportPreview ? false : animation
   );
   const greeted = useRef(false);
   const [page, setPage] = useState<Page>('Overview');
+  const sponsors = useSponsor();
+  const bubble = useSupportBubble();
+  const [licenseOpen, setLicenseOpen] = useState(licensePreview);
   const [unitID, setUnit] = useState('');
   const update = useUpdates();
   const [days, setDays] = useState(30);
@@ -305,7 +314,7 @@ function App() {
     setHistoryMarket(undefined);
     setSeries('total');
     setTransfer(undefined);
-    setPage('Overview');
+    setPage(supportPreview ? 'Support' : 'Overview');
   }, [live.account?.id]);
   useEffect(() => {
     if (!notice) return;
@@ -324,7 +333,7 @@ function App() {
       window.scrollTo(0, 0);
       return;
     }
-    const order: readonly Page[] = [...pages.map(([name]) => name), 'Settings'];
+    const order: readonly Page[] = [...pages.map(([name]) => name), 'Support', 'Settings'];
     transitionPage(() => {
       if (p !== 'Price history') setHistoryMarket(undefined);
       setPage(p);
@@ -400,20 +409,29 @@ function App() {
   const brand = (
     <span className="brand">
       <img src="./vault.svg" alt="" />
-      OpenVault
+      OpenSkinVault
     </span>
   );
   const commands: Command[] = [
-    ...([...pages, ['Settings', Settings2]] as const).map(
+    ...([...pages, ['Support', Heart], ['Settings', Settings2]] as const).map(
       ([name, icon]): Command => ({
         id: name,
         section: 'Pages',
         label: name,
+        keywords: name === 'Support' ? 'OpenSkinVault donate donations sponsor feedback github contribute' : undefined,
         icon,
         current: name === page && !unit,
         run: () => go(name),
       })
     ),
+    {
+      id: 'license',
+      section: 'Actions',
+      label: 'Review license',
+      keywords: 'commercial source available terms personal notices',
+      icon: Scale,
+      run: () => setLicenseOpen(true),
+    },
     ...(isDemo || connected
       ? [
           {
@@ -467,6 +485,9 @@ function App() {
           ))}
         </nav>
         <div className="rail-gap" />
+        {sponsors.active && !login && !transfer && page !== 'Trade Ups' && (
+          <SponsorTile sponsor={sponsors.active} open={() => go('Support')} hide={sponsors.hide} />
+        )}
         {pricing ? (
           <PriceProgress sync={priceSync} />
         ) : (
@@ -486,6 +507,12 @@ function App() {
             </span>
           </div>
         )}
+        <nav aria-label="Community">
+          <button title="Support OpenSkinVault" aria-current={page === 'Support' ? 'page' : undefined} onClick={() => go('Support')}>
+            <Heart />
+            Support
+          </button>
+        </nav>
         <nav className="lower">
           <button aria-current={page === 'Settings' ? 'page' : undefined} onClick={() => go('Settings')}>
             <Settings2 />
@@ -517,7 +544,7 @@ function App() {
                 Storage units
               </button>
             )}
-            <h1>{unit?.name || page}</h1>
+            <h1>{unit?.name || (page === 'Support' ? 'Support OpenSkinVault' : page)}</h1>
             <div className="subtitle">
               {page === 'Overview' && (
                 <>
@@ -534,7 +561,8 @@ function App() {
               {page === 'Markets' && 'Compare market prices in ' + code + ' before fees'}
               {page === 'Trade Ups' && 'Build and review a CS2 trade-up contract'}
               {page === 'Settings' && 'Account, startup and local data'}
-              {page !== 'Settings' && page !== 'Markets' && page !== 'Trade Ups' && (
+              {page === 'Support' && 'Free for personal use · Source available'}
+              {page !== 'Support' && page !== 'Settings' && page !== 'Markets' && page !== 'Trade Ups' && (
                 <span className="market-badge">
                   {marketNames[market]}
                   {code !== 'EUR' && ' · ' + code}
@@ -542,7 +570,7 @@ function App() {
               )}
             </div>
           </div>
-          <div className="actions">
+          {page !== 'Support' && <div className="actions">
             {isDemo ? (
               <>
                 <span className="demo">
@@ -567,9 +595,9 @@ function App() {
                 </button>
               </>
             )}
-          </div>
+          </div>}
         </header>
-        {missingRate && page !== 'Settings' && (
+        {missingRate && page !== 'Settings' && page !== 'Support' && (
           <div className="banner" role="status">
             {fx.loading
               ? 'Loading ' + fx.preference + ' rates.'
@@ -577,7 +605,9 @@ function App() {
             Showing EUR.
           </div>
         )}
-        {page === 'Trade Ups' ? (
+        {page === 'Support' ? (
+          <Support sponsors={sponsors} readTerms={() => setLicenseOpen(true)} />
+        ) : page === 'Trade Ups' ? (
           !isDemo &&
           !connected && <div className="banner">{live.message || 'Reconnect to CS2 before trading up.'}</div>
         ) : sales && steamView ? (
@@ -802,6 +832,33 @@ function App() {
         {page === 'Settings' && (
           <section className="panel settings">
             <UpdateSetting info={update} />
+            <Setting icon={<Heart />} name="Support OpenSkinVault"
+              description="Contribute, share feedback or learn how the project is funded.">
+              <button className="soft" onClick={() => go('Support')}>Support <ChevronRight size={16} /></button>
+            </Setting>
+            <Setting icon={<Heart />} name="Support bubble"
+              description={bubble.temporary
+                ? 'This preference only applies until you close the app.'
+                : 'The heart in the bottom right opens on click. Choose how often it pulses or hide it.'}>
+              <select aria-label="Support bubble" value={bubble.mode} onChange={e => bubble.change(e.target.value)}>
+                <option value="5">Every 5 minutes</option>
+                <option value="15">Every 15 minutes</option>
+                <option value="60">Every 60 minutes</option>
+                <option value="still">No animation</option>
+                <option value="hidden">Hidden</option>
+              </select>
+            </Setting>
+            <Setting icon={<EyeOff />} name="Hide sponsored content"
+              description={sponsors.temporary
+                ? 'Storage is unavailable. This preference only applies until you close the app.'
+                : sponsors.hidden
+                ? 'Hidden on this device. All features remain available.'
+                : sponsors.available
+                ? 'Hide the sponsor in the sidebar and on the Support page.'
+                : 'No sponsors are active. You can opt out of future placements now.'}>
+              <button role="switch" aria-label="Hide sponsored content" aria-checked={sponsors.hidden}
+                className="switch" onClick={sponsors.toggle}><span /></button>
+            </Setting>
             <Setting
               icon={<Coins />}
               name="Display currency"
@@ -937,7 +994,7 @@ function App() {
                 animation === 'cinematic'
                   ? 'Play the vault opening before the welcome screen on the next launch.'
                   : animation === 'classic'
-                  ? 'Show the OpenVault logo and greeting without the video.'
+                  ? 'Show the OpenSkinVault logo and greeting without the video.'
                   : 'Open the dashboard directly and load your inventory in the background.'
               }
             >
@@ -978,14 +1035,23 @@ function App() {
             </Setting>
             <Setting
               icon={<CircleHelp />}
-              name="OpenVault CS2"
-              description="Independent community app · MIT license · Not affiliated with Valve."
+              name="OpenSkinVault CS2"
+              description="Free for personal use · Source available · Independent of Valve"
             >
+              <button className="soft" onClick={() => setLicenseOpen(true)}>License <Scale size={16} /></button>
               <span>{update.version || 'Web preview'}</span>
             </Setting>
           </section>
         )}
       </main>
+      {!welcome && !login && !transfer && !licenseOpen && !busy && (
+        <SupportBubble mode={bubble.mode} open={() => go('Support')} hide={() => bubble.change('hidden')} />
+      )}
+      {licenseOpen && !welcome && (
+        <Dialog close={() => setLicenseOpen(false)} title="OpenSkinVault license">
+          <LicenseReader />
+        </Dialog>
+      )}
       {login && !welcome && (
         <Dialog close={closeLogin} title="Connect Steam">
           {live.qr ? (
@@ -1003,7 +1069,7 @@ function App() {
           ) : (
             <>
               <p>
-                Use Steam Mobile to scan a QR code. OpenVault will load your inventory and track the value of
+                Use Steam Mobile to scan a QR code. OpenSkinVault will load your inventory and track the value of
                 your storage units on this PC.
               </p>
               {live.status === 'error' && <p role="alert">{live.message}</p>}
@@ -1027,7 +1093,7 @@ function App() {
           )}
           <div className="safe">
             <LockKeyhole size={15} />
-            Never enter a Steam password in OpenVault.
+            Never enter a Steam password in OpenSkinVault.
           </div>
         </Dialog>
       )}

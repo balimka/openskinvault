@@ -28,7 +28,7 @@ export async function saveInventory(csv: string) {
   if (window.vault) return window.vault.saveCsv(csv);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  a.download = 'OpenVault.csv';
+  a.download = 'OpenSkinVault.csv';
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   return true;

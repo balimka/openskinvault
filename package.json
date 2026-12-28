@@ -1,10 +1,10 @@
 {
   "name": "openvault-cs2",
-  "productName": "OpenVault CS2",
-  "version": "0.1.0-alpha.4",
+  "productName": "OpenSkinVault CS2",
+  "version": "0.1.0-alpha.5",
   "description": "A local CS2 inventory and storage portfolio",
   "homepage": "https://github.com/balimka/openvault-cs2",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "author": "OpenVault contributors",
   "private": true,
   "main": "electron/main.cjs",
@@ -19,6 +19,8 @@
     "start": "npm run build && electron .",
     "test": "node --test test/*.test.cjs",
     "pack:win": "npm run build && electron-builder --win nsis --x64 --publish never && node scripts/check-release.cjs",
+    "pack:win:local": "npm run build && electron-builder --win nsis --x64 --publish never --config.directories.output=out/local-windows && node scripts/check-release.cjs --local",
+    "test:win:local": "node scripts/ci-launch.cjs --local-windows",
     "pack:linux": "npm run build && electron-builder --linux AppImage --publish never",
     "pack:mac": "npm run build && electron-builder --mac dmg --publish never",
     "smoke": "electron scripts/smoke.cjs --smoke",
@@ -59,6 +61,7 @@
       "dist/**/*",
       "electron/**/*",
       "LICENSE",
+      "notices/OpenVault-alpha.4.txt",
       "package.json"
     ],
     "publish": {
@@ -93,7 +96,7 @@
       "artifactName": "OpenVault-CS2-${version}-mac-${arch}.${ext}"
     },
     "win": {
-      "executableName": "OpenVault CS2",
+      "executableName": "OpenSkinVault",
       "icon": "dist/vault.ico",
       "target": "nsis",
       "signExecutable": false

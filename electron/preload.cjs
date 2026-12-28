@@ -5,6 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('vault', {
   platform: process.platform,
   getState: () => ipcRenderer.invoke('vault:state'),
+  openSupport: (id) => ipcRenderer.invoke('vault:support', id),
   onPrices(callback) {
     const handler = (_event, progress, patch) => callback(progress, patch);
     ipcRenderer.on('vault:prices', handler);

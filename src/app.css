@@ -91,6 +91,19 @@ aside {
 .brand img {
   width: 44px;
 }
+@media (min-width: 976px) {
+  aside .brand {
+    margin-inline: 0;
+    gap: .22em;
+    white-space: nowrap;
+    letter-spacing: -.052em;
+    font-size: calc(var(--rail) * .097);
+  }
+  aside .brand img {
+    width: 1.6em;
+    flex: none;
+  }
+}
 nav {
   display: grid;
   gap: 7px;

@@ -114,7 +114,7 @@ function createUpdates({
     try {
       // Select a published tag first. The original portable ZIP has no update manifest.
       const res = await fetch('https://api.github.com/repos/' + repo + '/releases?per_page=100', {
-        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'OpenVault-CS2' },
+        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'OpenSkinVault-CS2' },
         credentials: 'omit',
         cache: 'no-store',
         signal: AbortSignal.timeout(20000),
@@ -165,7 +165,7 @@ function createUpdates({
       if (closed) return;
       if (platform === 'darwin') {
         await updater.openImage();
-        set('ready', { message: 'Quit OpenVault and drag the new app into Applications.' });
+        set('ready', { message: 'Quit OpenSkinVault and drag the new app into Applications.' });
       } else if (platform === 'linux') {
         await installImage(installer, expectedHash, () => !closed);
       } else updater.quitAndInstall(true, true);

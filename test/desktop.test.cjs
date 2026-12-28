@@ -5,7 +5,31 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createRuntime, windowsStartup, localSession } = require('../electron/main.cjs');
+const { createRuntime, windowsStartup, localSession, configureProfile } = require('../electron/main.cjs');
+
+test('the renamed app keeps the existing profile and respects isolated profiles', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'profile-test-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const defaultDir = path.join(root, require('../package.json').productName);
+  const legacyDir = path.join(root, 'OpenVault CS2');
+  const paths = { appData: root, userData: defaultDir };
+  const app = {
+    getPath: key => paths[key],
+    setPath: (key, value) => { paths[key] = value; },
+    commandLine: { hasSwitch: () => false },
+  };
+  configureProfile(app);
+  assert.equal(paths.userData, legacyDir);
+  assert.equal(paths.sessionData, legacyDir);
+  assert.ok(fs.statSync(legacyDir).isDirectory());
+  paths.userData = paths.sessionData = path.join(root, 'custom');
+  configureProfile(app);
+  assert.equal(paths.userData, path.join(root, 'custom'));
+  paths.userData = defaultDir;
+  app.commandLine.hasSwitch = key => key === 'user-data-dir';
+  configureProfile(app);
+  assert.equal(paths.userData, defaultDir);
+});
 
 const unit = { id: '90', loaded: true, count: 1, items: [{ id: '1' }] };
 const snapshot = { type: 'inventory', account: { id: 'demo' }, units: [unit], items: [{ id: '2' }] };
