@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeftRight, ChevronDown, Download, Pencil, X } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown, Download, LockKeyhole, Pencil, X } from 'lucide-react';
 import { inventoryCsv } from './csv';
 import {
   type Item,
@@ -10,6 +10,7 @@ import {
   count,
   key,
   marketNames,
+  timestamp,
 } from './model';
 import './inventory.css';
 export type ManagerProps = {
@@ -30,6 +31,26 @@ export async function saveInventory(csv: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   return true;
 }
+function useTradeLocks(items: Item[]) {
+  const [revision, tick] = useState(0);
+  const locks = useMemo(() => {
+    const now = Date.now();
+    const active = new Map<string, number>();
+    for (const item of items) {
+      if (item.tradableAfter && item.tradableAfter > now) active.set(item.id, item.tradableAfter);
+    }
+    return active;
+  }, [items, revision]);
+  useEffect(() => {
+    if (!locks.size) return;
+    // One wake-up for the entire inventory, even when hundreds of copies share a deadline.
+    const delay = Math.min(...locks.values()) - Date.now();
+    const timer = setTimeout(() => tick((n) => n + 1), Math.max(0, Math.min(delay, 2147483647)));
+    return () => clearTimeout(timer);
+  }, [locks]);
+  return locks;
+}
+
 export function useInventoryTools(
   items: Item[],
   unit: Row | undefined,
@@ -40,6 +61,8 @@ export function useInventoryTools(
 ) {
   const [collection, setCollection] = useState('');
   const [rarity, setRarity] = useState('');
+  const [lockedOnly, setLockedOnly] = useState(false);
+  const locks = useTradeLocks(items);
   const [selected, select] = useState<string[]>([]);
   const [expanded, expand] = useState('');
   const [limit, setLimit] = useState(25);
@@ -73,6 +96,7 @@ export function useInventoryTools(
     const term = query.trim().toLowerCase();
     return items.filter(
       (x) =>
+        (!lockedOnly || locks.has(x.id)) &&
         (!collection || x.collection === collection) &&
         (!rarity || x.rarity === rarity) &&
         (!term ||
@@ -81,7 +105,7 @@ export function useInventoryTools(
             .toLowerCase()
             .includes(term))
     );
-  }, [items, collection, rarity, query]);
+  }, [items, collection, rarity, query, lockedOnly, locks]);
   const chosen = new Set(selected);
   const picked = items.filter((x) => chosen.has(x.id));
   const exact = items.find((x) => x.id === target);
@@ -188,6 +212,18 @@ export function useInventoryTools(
             <option key={x}>{x}</option>
           ))}
         </select>
+        {(locks.size > 0 || lockedOnly) && (
+          <button
+            className="inv-lock-filter"
+            aria-pressed={lockedOnly}
+            onClick={() => {
+              setLockedOnly(!lockedOnly);
+              reset();
+            }}
+          >
+            <LockKeyhole size={14} /> Trade locked · {count(locks.size)}
+          </button>
+        )}
         <span>{count(filtered.length)} matching</span>
         {unit && (
           <button className="soft" disabled={busy} onClick={() => show('rename')}>
@@ -452,6 +488,21 @@ export function useInventoryTools(
       </button>
     );
   }
+  function tradeLock(group: Item[]) {
+    const dates = group.flatMap((x) => locks.get(x.id) ?? []);
+    if (!dates.length) return null;
+    const first = Math.min(...dates);
+    const grouped = group.length > 1;
+    const title = (grouped ? 'First unlock' : 'Trade lock ends') + ' · ' + new Date(first).toLocaleString();
+    return (
+      <span className="inv-lock" title={title}>
+        <LockKeyhole size={12} strokeWidth={2.5} />
+        {grouped
+          ? count(dates.length) + ' of ' + count(group.length) + ' trade locked'
+          : 'Trade locked until ' + timestamp(first)}
+      </span>
+    );
+  }
   function details(group: Item[], move: (item: Item) => void) {
     if (expanded !== key(group[0])) return null;
     return (
@@ -462,6 +513,7 @@ export function useInventoryTools(
             <div>
               <b>#{x.id}</b> {x.float != null && <strong>Float {x.float.toFixed(8)}</strong>}
               {x.seed != null && <span>Seed {x.seed}</span>}
+              {tradeLock([x])}
               <small>
                 {[
                   x.rarity,
@@ -509,5 +561,5 @@ export function useInventoryTools(
       </div>
     );
   }
-  return { filtered, toolbar, checkbox, rowToggle, details };
+  return { filtered, toolbar, checkbox, rowToggle, details, tradeLock };
 }

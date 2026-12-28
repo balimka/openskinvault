@@ -400,6 +400,35 @@ app.once('browser-window-created', (_, win) => {
       });
     });
     ipcMain.handle('vault:stopBatch', () => stop());
+    const tomorrow = Date.now() + 86400000;
+    const copies = [
+      { ...items[0], tradableAfter: Date.now() - 1000 },
+      { ...items[0], id: '12', tradableAfter: tomorrow },
+      { ...items[0], id: '13', tradableAfter: tomorrow + 3600000 },
+      { ...items[1], tradableAfter: tomorrow },
+      items[2],
+    ];
+    web.send('vault:changed', { ...live, items: copies, prices });
+    await sleep(220);
+    await click('nav button:nth-child(3)');
+    await check('Trade locked · 3');
+    await check('2 of 3 trade locked');
+    await check('5 matching');
+    await click('.item-row:has(.inv-lock) .inv-expand');
+    assert.equal(await js("document.querySelectorAll('.inv-asset .inv-lock').length"), 2);
+    await check('Trade locked until');
+    await capture('trade-locks');
+    await click('.inv-lock-filter');
+    await check('3 matching');
+    await check('2 of 2 trade locked');
+    assert.equal(await js("document.querySelectorAll('.inv-asset').length"), 2);
+    await click('.inv-lock-filter');
+    await click('.inv-expand[aria-expanded=true]');
+    web.send('vault:changed', { ...live, items: [{ ...items[1], tradableAfter: Date.now() + 1300 }] });
+    await sleep(200);
+    await check('Trade locked · 1');
+    for (let i = 0; i < 35 && await js("!!document.querySelector('.inv-lock')"); i++) await sleep(100);
+    assert(await js("!document.querySelector('.inv-lock-filter, .inv-lock') && !!document.querySelector('.item-row')"));
     web.send('vault:changed', {
       ...live,
       items: [
@@ -408,7 +437,6 @@ app.once('browser-window-created', (_, win) => {
       ],
     });
     await sleep(220);
-    await click('nav button:nth-child(3)');
     await choose('Filter by collection', 'A');
     await check('1 matching');
     web.send('vault:changed', { ...live, items: [{ ...items[1], rarity: 'Beta', collection: 'B' }] });

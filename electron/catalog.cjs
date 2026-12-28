@@ -79,8 +79,12 @@ const direct = {
 function describeItem(item, data) {
   const id = String(item.id);
   const def = item.def_index;
+  const asset = { id };
+  // globaloffensive decodes attribute 75 (Unix seconds) into a Date.
+  const after = item.tradable_after instanceof Date ? item.tradable_after.getTime() : field(item, 75) * 1000;
+  if (Number.isFinite(after) && after > 0) asset.tradableAfter = after;
   function result(row, category, name = row.name, known = true) {
-    const out = { id, category, name };
+    const out = { ...asset, category, name };
     if (row.rarity?.name) out.rarity = row.rarity.name;
     if (category === 'Cases' && boxes[def]?.[0] === name) {
       const [, type, keyDef] = boxes[def];
@@ -177,7 +181,7 @@ function describeItem(item, data) {
     const row = data[table]?.[def];
     if (row && !(table === 'base_weapons' && item.paint_index)) return result(row, category);
   }
-  return { id, name: item.custom_name || 'CS2 item #' + def, category: 'Other' };
+  return { ...asset, name: item.custom_name || 'CS2 item #' + def, category: 'Other' };
 }
 
 module.exports = { describeItem, catalogReader };

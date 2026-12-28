@@ -383,6 +383,7 @@ export function InventoryList({
                   <Art item={item} index={index} />
                   <span>
                     {key(item)}
+                    {inv.tradeLock(g)}
                     {item.float != null && (
                       <em className="inv-float">
                         {g.length === 1
@@ -427,7 +428,7 @@ export function InventoryList({
       {!results.length && (
         <div className="empty">
           <PackageOpen />
-          {query ? 'No items found.' : 'No items here yet.'}
+          {query || items.length ? 'No matching items.' : 'No items here yet.'}
         </div>
       )}
       {pages > 1 && (

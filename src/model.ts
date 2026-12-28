@@ -10,6 +10,7 @@ export type Item = {
   seed?: number;
   rarity?: string;
   rarityColor?: string;
+  tradableAfter?: number;
   collection?: string;
   stickers?: { name: string; slot: number; wear?: number }[];
   keyDef?: number;

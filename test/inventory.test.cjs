@@ -94,6 +94,17 @@ test('catalog exposes per-copy float, seed, stickers, rarity and collection', ()
   assert.equal(x.stickers[0].slot, 3);
   assert.equal(snapshot.items[1].container.keyDef, 1394);
 });
+test('trade deadlines survive catalog mapping for skins, cases and unrecognized assets', () => {
+  const date = new Date('2032-01-03T08:00:00Z');
+  const bytes = Buffer.alloc(4);
+  bytes.writeUInt32LE(date.getTime() / 1000);
+  const attribute = [{ def_index: 75, value_bytes: bytes }];
+  assert.equal(describeItem({ ...skin, tradable_after: date }, catalog).tradableAfter, date.getTime());
+  assert.equal(describeItem({ ...box, attribute }, catalog).tradableAfter, date.getTime());
+  assert.equal(describeItem({ ...skin, attribute }, {}).tradableAfter, date.getTime());
+  assert.equal(describeItem({ ...skin, tradable_after: new Date(NaN) }, catalog).tradableAfter, undefined);
+  assert.equal(describeItem({ ...skin, flags: 8 }, catalog).tradableAfter, undefined);
+});
 test('CSV preserves IDs, quotes cells and prevents spreadsheet formula interpretation', () => {
   const item = snapshot.items[0];
   const csv = inventoryCsv([item, snapshot.items[1]], ' =SUM(2,3)', 'buff163', {
