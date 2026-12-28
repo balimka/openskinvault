@@ -220,7 +220,11 @@
   margin-top: 7px;
   border-radius: 10px;
   border: 1px solid #dce5eb;
-  padding: 11px;
+  padding-block: 11px;
+  padding-inline-start: 11px;
+}
+.inv-dialog input:not([type]) {
+  padding-inline-end: 11px;
 }
 .inv-target,
 .inv-batch-list {

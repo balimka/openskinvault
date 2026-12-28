@@ -53,6 +53,20 @@ app.once('browser-window-created', (_, win) => {
   };
   const check = async (text) =>
     assert(await js('document.body.innerText.includes(' + JSON.stringify(text) + ')'), text);
+  async function openMenu(selector) {
+    const target = 'document.querySelector(' + JSON.stringify(selector) + ')';
+    await web.executeJavaScript(target + '.showPicker()', true);
+    await frame(web);
+    await sleep(220);
+    assert(await js(target + ".matches(':open')"));
+    assert.equal(await js("getComputedStyle(" + target + ", '::picker(select)').borderRadius"), '16px');
+    assert.equal(await js("getComputedStyle(" + target + ".selectedOptions[0]).backgroundColor"), 'rgb(180, 255, 0)');
+  }
+  async function press(keyCode) {
+    web.sendInputEvent({ type: 'keyDown', keyCode });
+    web.sendInputEvent({ type: 'keyUp', keyCode });
+    await sleep(150);
+  }
   async function waitForOverview() {
     for (let i = 0; i < 70 && await js("!!document.querySelector('.welcome')"); i++) await sleep(100);
     assert(await js("!document.querySelector('.shell').inert && document.querySelector('main h1').textContent === 'Overview'"));
@@ -102,6 +116,9 @@ app.once('browser-window-created', (_, win) => {
     await check('1 selected');
     await click('.inv-selection .soft');
     await check('Move selected items');
+    await openMenu('dialog[open] select');
+    await press('Escape');
+    assert(await js("!!document.querySelector('dialog[open] select:not(:open)')"));
     await click('.inv-dialog .icon-btn');
     await capture('asset-tools');
     await click('.inv-selection .link');
@@ -130,6 +147,15 @@ app.once('browser-window-created', (_, win) => {
     await capture('trade-ups');
     await click('.tu-head button.link');
     await check('New contract');
+    await openMenu('.tu-filters select');
+    await capture('trade-dropdown');
+    await press('Down');
+    await press('Enter');
+    assert.equal(await js("document.querySelector('.tu-filters select').value"), 'loose');
+    await openMenu('.tu-filters select');
+    await press('Up');
+    await press('Enter');
+    assert.equal(await js("document.querySelector('.tu-filters select').value"), '');
     await js("document.querySelectorAll('.tu-list button.tu-row')[10].click()");
     await sleep(180);
     for(let i=2;i<=5;i++) await click('.tu-list button:nth-child('+i+')');

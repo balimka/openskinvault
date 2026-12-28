@@ -864,6 +864,138 @@ select {
   padding: 10px 16px;
   font-weight: 570;
 }
+/* Keep native selection, type-ahead, keyboard navigation and top-layer positioning. */
+@supports (appearance: base-select) and selector(::picker(select)) {
+  select,
+  ::picker(select) {
+    appearance: base-select;
+  }
+  select:not([multiple]) {
+    --select-surface: white;
+    display: inline-block;
+    position: relative;
+    min-width: 0;
+    padding-inline-end: 38px;
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+  select:enabled:hover {
+    border-color: #9cabb7;
+  }
+  select:enabled:is(:open, :focus-visible) {
+    outline: none;
+    border-color: var(--ink);
+    box-shadow: 0 0 0 3px #b4ff0066;
+  }
+  select:disabled {
+    --select-surface: var(--paper);
+    cursor: not-allowed;
+    background: var(--select-surface);
+    color: #607687;
+  }
+  /* The browser's anonymous label can overflow the padding on narrow filters. */
+  select::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 38px;
+    background: linear-gradient(to right, transparent, var(--select-surface) 10px);
+    pointer-events: none;
+  }
+  select::picker-icon {
+    content: '';
+    position: absolute;
+    z-index: 1;
+    inset-inline-end: 14px;
+    top: 50%;
+    width: 8px;
+    height: 8px;
+    margin: -6px 0 0;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    color: inherit;
+    rotate: 45deg;
+    pointer-events: none;
+  }
+  select:open::picker-icon {
+    rotate: 225deg;
+    translate: 0 3px;
+  }
+  ::picker(select) {
+    min-inline-size: max(148px, anchor-size(width));
+    max-inline-size: min(96vw, max(360px, anchor-size(width)));
+    max-block-size: min(340px, 44vh);
+    margin-block: 6px;
+    padding: 5px;
+    border: 1px solid #dfe7ec;
+    border-radius: 16px;
+    background: white;
+    color: var(--ink);
+    box-shadow: 0 12px 32px #00234021, 0 2px 6px #0023400a;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #b4c2ca transparent;
+    scroll-padding-block: 5px;
+  }
+  select option {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    font-weight: 530;
+    line-height: 1.4;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  select option:enabled:not(:checked):hover,
+  select option:focus-visible {
+    background: #edf3f6;
+  }
+  select option:checked {
+    color: var(--ink);
+    background: var(--lime);
+    font-weight: 700;
+  }
+  select option:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: -2px;
+  }
+  select option:disabled {
+    color: var(--muted);
+    background: var(--paper);
+    cursor: not-allowed;
+  }
+  select option::checkmark {
+    content: '';
+    flex: none;
+    order: 1;
+    margin: -3px 3px 0 auto;
+    width: 7px;
+    height: 12px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    rotate: 45deg;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    select::picker-icon {
+      transition: rotate 160ms ease, translate 160ms ease;
+    }
+    select:open::picker(select) {
+      animation: menu-in 140ms ease-out;
+    }
+    @keyframes menu-in {
+      from {
+        opacity: 0;
+        translate: 0 -3px;
+      }
+    }
+  }
+}
 .filterline select {
   margin-left: 9px;
   max-width: 300px;
