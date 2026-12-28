@@ -1,9 +1,11 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { buildIndex, validateContract, tradeReader } = require('../electron/trades.cjs');
+const { buildIndex, validateContract, tradeReader, submitContract } = require('../electron/trades.cjs');
 const { candidates, forecast, valueContract } = require('../src/trade.ts');
 const { describeItem } = require('../electron/catalog.cjs');
+const GlobalOffensive = require('globaloffensive');
+const { Reader } = require('protobufjs/minimal');
 const { EventEmitter } = require('node:events');
 const { createSteam } = require('../electron/steam.cjs');
 
@@ -137,20 +139,45 @@ test('public trade catalog is lazy and reused across previews', async () => {
   assert.deepEqual((await read()).pools, index.pools);
   assert.equal(calls, 2);
 });
-async function setup(t) {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+function mockClient() {
   const requests = [];
   const user = Object.assign(new EventEmitter(), {
+    packageName: 'steam-user',
+    packageVersion: '5.3.0',
     steamID: { getSteamID64: () => 'A' },
     logOn() {},
     logOff() {},
     gamesPlayed() {},
+    sendToGC: (...args) => requests.push(args),
   });
-  const gc = Object.assign(new EventEmitter(), {
-    haveGCSession: true,
-    inventory: list(),
-    craft: (...args) => requests.push(args),
-  });
+  const gc = Object.assign(new GlobalOffensive(user), { haveGCSession: true, inventory: list() });
+  return { user, gc, requests };
+}
+function checkRequest(requests, inputs, recipe) {
+  assert.equal(requests.length, 1);
+  const [app, message, header, bytes] = requests[0];
+  assert.equal(app, 730);
+  assert.equal(message, 1002);
+  assert.deepEqual(header, {});
+  const reader = Reader.create(bytes);
+  assert.equal(reader.uint32(), 8);
+  assert.equal(reader.uint32(), recipe);
+  for (const id of inputs) {
+    assert.equal(reader.uint32(), 16);
+    assert.equal(reader.uint64().toString(), id);
+  }
+  assert.equal(reader.pos, reader.len);
+}
+function respond(user, recipe, id) {
+  const reply = Buffer.alloc(16);
+  reply.writeInt16LE(recipe, 0);
+  reply.writeUInt16LE(1, 6);
+  reply.writeBigUInt64LE(BigInt(id), 8);
+  user.emit('receivedFromGC', 730, 1003, reply);
+}
+async function setup(t) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { user, gc, requests } = mockClient();
   const app = createSteam({
     emit() {},
     load: () => 'fixture',
@@ -165,7 +192,7 @@ async function setup(t) {
   gc.emit('connectedToGC');
   await app.refresh();
   const craft = (confirm = async () => true) => app.craft('A', ids(list()), index, confirm, () => {});
-  return { app, gc, requests, craft };
+  return { app, user, gc, requests, craft };
 }
 test('cancel and stale inventory during manual confirmation never send', async (t) => {
   const { gc, requests, craft } = await setup(t);
@@ -186,13 +213,13 @@ test('cancel and stale inventory during manual confirmation never send', async (
   assert.equal(requests.length, 0);
 });
 test('submit once using exact IDs, require matching response and reconciled inventory', async (t) => {
-  const { gc, requests, craft } = await setup(t);
+  const { user, gc, requests, craft } = await setup(t);
   const result = craft();
   await Promise.resolve();
-  assert.deepEqual(requests, [[ids(list()), 4]]);
+  checkRequest(requests, ids(list()), 4);
   await assert.rejects(craft());
-  gc.emit('craftingComplete', 5, ['42']);
-  gc.emit('craftingComplete', 4, ['43']);
+  respond(user, 5, '42');
+  respond(user, 4, '43');
   assert.equal(gc.listenerCount('craftingComplete'), 1);
   gc.inventory = [{ ...raw(1, 3), id: '43' }];
   gc.emit('itemAcquired', gc.inventory[0]);
@@ -205,7 +232,7 @@ test('timeout blocks resubmission even after refresh', async (t) => {
   const result = craft();
   await Promise.resolve();
   t.mock.timers.tick(21000);
-  await assert.rejects(result, /unknown/);
+  await assert.rejects(result, /unknown.*No matching response/);
   await app.refresh();
   await assert.rejects(craft(), /reconnect/);
   assert.equal(requests.length, 1);
@@ -221,29 +248,58 @@ test('disconnect and explicit rejection never retry', async (t) => {
   const next = craft();
   await Promise.resolve();
   gc.emit('disconnectedFromGC');
-  await assert.rejects(next, /unknown/);
+  await assert.rejects(next, /unknown.*Connection interrupted/);
   t.mock.timers.tick(120000);
   assert.equal(requests.length, 2);
 });
 
-test('installed GC client encodes all 64-bit asset IDs without number rounding', () => {
-  const client = require('globaloffensive').prototype;
-  const inputs = ids(list(5, 3, true));
-  let sent = 0;
-  client.craft.call(
-    {
-      _send(_type, _proto, buffer) {
-        sent++;
-        buffer.flip();
-        assert.equal(buffer.readInt16(), 15);
-        assert.equal(buffer.readInt16(), inputs.length);
-        for (const id of inputs) assert.equal(buffer.readUint64().toString(), id);
-      },
-    },
-    inputs,
-    15
-  );
-  assert.equal(sent, 1);
+test('protobuf craft preserves recipe zero and StatTrak Covert IDs, including uint64 max', async () => {
+  for (const recipe of [0, 15]) {
+    const { user, gc, requests } = mockClient();
+    gc.inventory = recipe === 0 ? list() : list(5, 3, true);
+    gc.inventory[0].id = '18446744073709551615';
+    const inputs = ids(gc.inventory);
+    const result = submitContract(gc, inputs, recipe, new AbortController().signal);
+    const output = '9007199254741999';
+    gc.inventory = [{ id: output }];
+    gc.emit('itemAcquired', gc.inventory[0]);
+    respond(user, recipe, output);
+    assert.equal(await result, output);
+    checkRequest(requests, inputs, recipe);
+  }
+});
+test('no active Steam transport reports an unsent contract and removes its listeners', async (t) => {
+  const { user, gc, requests, craft } = await setup(t);
+  user.steamID = null;
+  const result = craft();
+  await Promise.resolve();
+  t.mock.timers.tick(21000);
+  await assert.rejects(result, /not sent/);
+  assert.equal(requests.length, 0);
+  assert.equal(gc.listenerCount('craftingComplete'), 0);
+});
+test('a transport exception after starting delivery never resends even after refresh', async (t) => {
+  const { user, app, requests, craft } = await setup(t);
+  user.sendToGC = (...args) => {
+    requests.push(args);
+    throw Error('Delivery uncertain');
+  };
+  await assert.rejects(craft(), /unknown.*delivery/);
+  await app.refresh();
+  await assert.rejects(craft(), /reconnect/);
+  assert.equal(requests.length, 1);
+});
+test('a matching response without inventory reconciliation stays locked and identifies the output', async (t) => {
+  const { user, app, requests, craft } = await setup(t);
+  const result = craft();
+  await Promise.resolve();
+  respond(user, 4, '43');
+  respond(user, 4, '44');
+  t.mock.timers.tick(21000);
+  await assert.rejects(result, /#43.*inventory/i);
+  await app.refresh();
+  await assert.rejects(craft(), /reconnect/);
+  assert.equal(requests.length, 1);
 });
 test('shared finishes participate in each pool but cannot be selected as ambiguous inputs', () => {
   const joint = buildIndex(

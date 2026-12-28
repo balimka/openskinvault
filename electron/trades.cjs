@@ -1,6 +1,8 @@
 'use strict';
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const Language = require('globaloffensive/language.js');
+const { Writer } = require('protobufjs/minimal');
 const rarities = [
   'Consumer Grade',
   'Industrial Grade',
@@ -195,21 +197,39 @@ function validateContract(snapshot, raw, index, account, ids) {
   return { recipe, lines };
 }
 
+// CS2 base_gcmessages.proto: CMsgCraftItemsRequest. globaloffensive 3.3.0's
+// craft() sends the retired binary format. Only the response is still binary.
+const CraftItemsRequest = {
+  encode({ recipe, ids }) {
+    const writer = Writer.create().uint32(8).uint32(recipe);
+    for (const id of ids) writer.uint32(16).uint64(id);
+    return writer;
+  },
+};
+
 function submitContract(gc, ids, recipe, signal) {
   return new Promise((resolve, reject) => {
     const prior = new Set(gc.inventory.map((x) => String(x.id)));
     let gained;
     function finish(error) {
       clearTimeout(timer);
-      signal.removeEventListener('abort', uncertain);
+      signal.removeEventListener('abort', interrupted);
       gc.off('craftingComplete', complete);
       gc.off('itemAcquired', check);
       gc.off('itemRemoved', check);
       if (error) reject(error);
       else resolve(gained);
     }
-    function uncertain() {
-      finish(Error('Trade-up result unknown. Check CS2, then sign out and reconnect. No automatic retry.'));
+    function interrupted() {
+      uncertain('Connection interrupted before confirmation.');
+    }
+    function uncertain(reason) {
+      const detail = gained ? `CS2 returned item #${gained}, but inventory changes are unconfirmed.` : reason;
+      finish(
+        Error(
+          `Trade-up result unknown. ${detail} Check CS2, then sign out and reconnect. No automatic retry.`
+        )
+      );
     }
     function check() {
       if (!gained) return;
@@ -217,6 +237,7 @@ function submitContract(gc, ids, recipe, signal) {
       if (gc.inventory.some((x) => String(x.id) === gained && x.casket_id == null)) finish();
     }
     function complete(code, items) {
+      if (gained) return;
       if (code === -1)
         return finish(
           Object.assign(Error('CS2 rejected the trade-up. Check your inventory.'), { rejected: true })
@@ -225,16 +246,17 @@ function submitContract(gc, ids, recipe, signal) {
       gained = String(items[0]);
       check();
     }
-    const timer = setTimeout(uncertain, 20000);
+    const timer = setTimeout(() => uncertain('No matching response from CS2 within 20 seconds.'), 20000);
     gc.on('craftingComplete', complete);
     gc.on('itemAcquired', check);
     gc.on('itemRemoved', check);
-    signal.addEventListener('abort', uncertain, { once: true });
+    signal.addEventListener('abort', interrupted, { once: true });
     try {
-      signal.throwIfAborted();
-      gc.craft(ids, recipe);
+      if (signal.aborted || gc._send(Language.Craft, CraftItemsRequest, { recipe, ids }) === false) {
+        finish(Object.assign(Error('Trade-up not sent. Reconnect to Steam.'), { rejected: true }));
+      }
     } catch {
-      uncertain();
+      uncertain('Could not verify delivery to CS2.');
     }
   });
 }
