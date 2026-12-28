@@ -16,6 +16,7 @@ import {
   Database,
   Download,
   Eye,
+  Film,
   FlaskConical,
   Layers3,
   LayoutGrid,
@@ -60,7 +61,7 @@ import { Markets } from './Markets';
 import { Breakdown, InventoryList, UnitTable, type Transfer, Art } from './Portfolio';
 import '@fontsource-variable/dm-sans';
 import './app.css';
-import { Welcome } from './Welcome';
+import { Welcome, savedStartupAnimation, saveStartupAnimation, type StartupAnimation } from './Welcome';
 
 type Page =
   | 'Overview'
@@ -176,7 +177,10 @@ function Dialog({ close, title, children }: { close: () => void; title: string; 
 function App() {
   const [live, setLive] = useState<State>(empty);
   const [receivedState, setReceivedState] = useState(!api);
-  const [welcome, setWelcome] = useState(true);
+  const [animation, setAnimation] = useState(savedStartupAnimation);
+  const [welcome, setWelcome] = useState<'cinematic' | 'classic' | false>(
+    animation === 'disabled' ? false : animation
+  );
   const greeted = useRef(false);
   const [page, setPage] = useState<Page>('Overview');
   const [unitID, setUnit] = useState('');
@@ -286,9 +290,10 @@ function App() {
     const autoLogin = live.remembered && !login && live.status === 'connecting';
     if (!greeted.current && (live.account || live.preparing || autoLogin)) {
       greeted.current = true;
-      setWelcome(true);
+      // Signing in later can show the greeting, but never replay the opening movie.
+      if (animation !== 'disabled') setWelcome((current) => current || 'classic');
     }
-  }, [live.account, live.preparing, live.status, live.remembered, login]);
+  }, [live.account, live.preparing, live.status, live.remembered, login, animation]);
   useEffect(() => {
     if (live.account) {
       setLogin(false);
@@ -448,7 +453,7 @@ function App() {
     ),
   ];
   const shell = (
-    <div className="shell" inert={welcome}>
+    <div className="shell" inert={!!welcome}>
       <aside>
         {brand}
         <CommandMenu commands={commands} disabled={!!welcome || busy || !!login || !!transfer} />
@@ -926,6 +931,35 @@ function App() {
               </button>
             </Setting>
             <Setting
+              icon={<Film />}
+              name="Startup animation"
+              description={
+                animation === 'cinematic'
+                  ? 'Play the vault opening before the welcome screen on the next launch.'
+                  : animation === 'classic'
+                  ? 'Show the OpenVault logo and greeting without the video.'
+                  : 'Open the dashboard directly and load your inventory in the background.'
+              }
+            >
+              <select
+                aria-label="Startup animation"
+                value={animation}
+                onChange={(e) => {
+                  const mode = e.target.value as StartupAnimation;
+                  try {
+                    saveStartupAnimation(mode);
+                    setAnimation(mode);
+                  } catch {
+                    setNotice('Could not save your startup animation preference.');
+                  }
+                }}
+              >
+                <option value="cinematic">Cinematic</option>
+                <option value="classic">Classic</option>
+                <option value="disabled">Disabled</option>
+              </select>
+            </Setting>
+            <Setting
               icon={<Activity />}
               name="Pause during gameplay"
               description="Steam automatically pauses monitoring while you play on this account. Tracking resumes after the session is free."
@@ -1053,7 +1087,9 @@ function App() {
   );
   return (
     <PriceContext.Provider value={{ market, books }}>
-      {welcome && <Welcome live={live} received={receivedState} finish={setWelcome} />}
+      {welcome && (
+        <Welcome cinematic={welcome === 'cinematic'} live={live} received={receivedState} finish={setWelcome} />
+      )}
       <CurrencyContext.Provider value={currency}>{shell}</CurrencyContext.Provider>
     </PriceContext.Provider>
   );

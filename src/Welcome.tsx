@@ -4,6 +4,22 @@ import type { State } from './model';
 import './motion.css';
 
 const segments = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const animationKey = 'openvault.startupAnimation';
+export type StartupAnimation = 'cinematic' | 'classic' | 'disabled';
+
+export function savedStartupAnimation(): StartupAnimation {
+  try {
+    const saved = localStorage.getItem(animationKey);
+    if (saved === 'classic' || saved === 'disabled') return saved;
+  } catch {
+    // Storage may be unavailable in the web preview.
+  }
+  return 'cinematic';
+}
+
+export function saveStartupAnimation(mode: StartupAnimation) {
+  localStorage.setItem(animationKey, mode);
+}
 
 function Greeting({ label }: { label: string }) {
   // Animate whole graphemes so emoji, accents and joined characters stay intact.
@@ -45,10 +61,12 @@ function Contours() {
 }
 
 export function Welcome({
+  cinematic,
   live,
   received,
   finish,
 }: {
+  cinematic: boolean;
   live: State;
   received: boolean;
   finish: (visible: false) => void;
@@ -66,7 +84,22 @@ export function Welcome({
   const label = name ? 'Welcome, ' + name : 'Welcome';
   const skip = live.status === 'paused' || live.status === 'error' || !!live.qr;
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const [intro, setIntro] = useState(cinematic && window.location.hash === '#intro' && !reduced);
   useEffect(() => {
+    if (!intro) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIntro(false);
+    };
+    // Continue into the normal greeting even if the decoder stalls.
+    const timeout = setTimeout(() => setIntro(false), 5500);
+    window.addEventListener('keydown', escape);
+    return () => {
+      clearTimeout(timeout);
+      window.removeEventListener('keydown', escape);
+    };
+  }, [intro]);
+  useEffect(() => {
+    if (intro) return;
     if (reduced || !brand.current?.getAnimations().length) {
       setDocked(true);
       return;
@@ -74,7 +107,7 @@ export function Welcome({
     // Hidden tray windows can delay animation events.
     const fallback = setTimeout(() => setDocked(true), 1700);
     return () => clearTimeout(fallback);
-  }, [reduced]);
+  }, [intro, reduced]);
   useEffect(() => {
     if (!docked) return;
     const minimum = setTimeout(() => setShown(label), reduced ? 0 : 1150);
@@ -102,6 +135,23 @@ export function Welcome({
     const fallback = setTimeout(() => finish(false), reduced ? 0 : 1350);
     return () => clearTimeout(fallback);
   }, [leaving, reduced, finish]);
+  if (intro)
+    return (
+      <div className="welcome vault-intro">
+        <video
+          src="./vault-open.webm"
+          muted
+          playsInline
+          autoPlay
+          aria-hidden="true"
+          onEnded={() => setIntro(false)}
+          onError={() => setIntro(false)}
+        />
+        <button type="button" onClick={() => setIntro(false)} aria-keyshortcuts="Escape">
+          Skip intro <ArrowRight size={16} />
+        </button>
+      </div>
+    );
   const status = ready
     ? 'Opening overview'
     : measured

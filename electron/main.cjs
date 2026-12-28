@@ -499,10 +499,10 @@ function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu
           win.hide();
         }
       });
+      const login = mac && app.isPackaged && app.getLoginItemSettings().wasOpenedAtLogin;
+      const mode = launchMode(process.platform, process.argv, !!tray, login);
       win.once('ready-to-show', () => {
         if (smoke) return;
-        const login = mac && app.isPackaged && app.getLoginItemSettings().wasOpenedAtLogin;
-        const mode = launchMode(process.platform, process.argv, !!tray, login);
         if (earlyShow || mode === 'show') show();
         else if (mode === 'minimize') {
           win.showInactive();
@@ -641,7 +641,7 @@ function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu
           fallback = { ...fallback, status: 'error', message: 'Could not open local desktop services.' };
         }
       }
-      await win.loadFile(page);
+      await win.loadFile(page, { hash: !smoke && mode === 'show' ? 'intro' : '' });
       updates.start();
       notify();
       if (runtime) {
