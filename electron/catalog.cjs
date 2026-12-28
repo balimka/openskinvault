@@ -108,6 +108,8 @@ function describeItem(item, data) {
     const tier = item.paint_index && wear(item.paint_wear);
     const name = star + prefix + skin.name.slice(star.length) + (tier ? ' (' + tier + ')' : '');
     const out = result(skin, 'Skins', name, !item.paint_index || !!tier);
+    const color = skin.rarity?.color;
+    if (typeof color === 'string' && /^#[\da-f]{6}$/i.test(color)) out.rarityColor = color;
     const set = collections.get(def + '/' + item.paint_index);
     if (set) out.collection = set;
     if (tier) out.float = item.paint_wear;

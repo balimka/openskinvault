@@ -495,6 +495,35 @@ app.once('browser-window-created', (_, win) => {
     await click('dialog[open] .tu-review');
     await check('Cancelled. No contract sent.');
     assert.deepEqual(confirmations, [[account.id, tradeItems.map((x) => x.id), catalogAt]]);
+    // The result may arrive before the item details. Match by asset ID, even with identical names.
+    const reward = {
+      id: '9007199254740993',
+      name: 'MP5-SD | Picnic (Field-Tested)',
+      rarity: 'Industrial Grade',
+      rarityColor: '#5e98d9',
+      float: 0.26123456789,
+      image: './vault.svg',
+    };
+    ipcMain.removeHandler('vault:craft');
+    ipcMain.handle('vault:craft', () => ({ id: reward.id, name: reward.name }));
+    await click('.tu-review');
+    await click('dialog[open] input');
+    await click('dialog[open] .tu-review');
+    await check('Trade-up confirmed');
+    await check('Waiting for inventory');
+    await check('#' + reward.id);
+    web.send('vault:changed', { ...live, items: [{ ...reward, id: '32', float: 0.35 }, reward] });
+    await sleep(250);
+    await check(reward.name);
+    await check(reward.rarity);
+    await check('0.26123457');
+    assert.equal(await js("document.querySelector('.tu-wear strong').title"), String(reward.float));
+    assert(await js("document.querySelector('.tu-art img').naturalWidth > 0"));
+    assert.equal(await js("getComputedStyle(document.querySelector('.tu-received b'), '::before').backgroundColor"), 'rgb(94, 152, 217)');
+    assert(await js("getComputedStyle(document.querySelector('.tu-received h2')).color !== getComputedStyle(document.querySelector('.tu-confirmed')).color"));
+    await capture('trade-result');
+    await click('.tu-dismiss');
+    assert(await js("!document.querySelector('.tu-receipt')"));
     const { confirmTrade } = require(path.join(root, 'electron/confirm.cjs'));
     const sampleNames = [
       'Nova | Antique',

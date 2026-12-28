@@ -66,6 +66,121 @@
 .tu .tu-summary small {
   color: #b4c8d7;
 }
+.tu .tu-receipt {
+  display: grid;
+  grid-template-columns: clamp(140px, 16vw, 226px) 1fr clamp(155px, 15vw, 214px) auto;
+  align-items: center;
+  gap: clamp(12px, 1.6vw, 24px);
+  padding: 10px;
+  scroll-margin: 20px;
+}
+.tu-art {
+  display: grid;
+  place-items: center;
+  height: 118px;
+  border-radius: 13px;
+  color: #b4c8d7;
+  background: radial-gradient(
+      ellipse at 50% 95%,
+      color-mix(in srgb, var(--grade) 55%, transparent),
+      transparent 82%
+    ),
+    repeating-linear-gradient(125deg, #ffffff06 0 1px, transparent 1px 12px), var(--ink);
+}
+.tu-art img {
+  width: 96%;
+  height: 116px;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 6px #00142770);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tu-art img {
+    animation: vault-rise 450ms ease-out backwards;
+  }
+}
+.tu-confirmed,
+.tu-received small,
+.tu-received small b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tu-confirmed {
+  font-weight: 700;
+  font-size: 13px;
+}
+.tu-confirmed svg {
+  background: var(--lime);
+  border-radius: 50%;
+  padding: 3px;
+}
+.tu-received {
+  overflow-wrap: anywhere;
+}
+.tu-received h2 {
+  color: color-mix(in srgb, var(--grade) 66%, #00152b);
+  font-size: clamp(18px, 1.65vw, 26px);
+  letter-spacing: -0.035em;
+  margin: 6px 0;
+}
+.tu-received small {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.tu-received small b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.tu-received small b::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  background: var(--grade);
+  border-radius: 50%;
+}
+.tu-wear {
+  padding-left: 20px;
+  border-left: 1px solid var(--rule);
+}
+.tu-wear strong {
+  display: block;
+  font-size: clamp(18px, 1.55vw, 24px);
+  margin: 3px 0 11px;
+  user-select: text;
+}
+.tu-scale {
+  position: relative;
+  height: 6px;
+  background: linear-gradient(
+    to right,
+    #45b982 7%,
+    #a1d464 7% 15%,
+    #ebc44c 15% 38%,
+    #eb914a 38% 45%,
+    #e26665 45%
+  );
+  border-radius: 4px;
+}
+.tu-scale i {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 6px;
+  height: 16px;
+  background: var(--ink);
+  border: 1px solid white;
+  border-radius: 4px;
+}
+.tu-dismiss {
+  align-self: start;
+  padding: 7px;
+  border-radius: 50%;
+  color: var(--muted);
+}
+.tu-dismiss:hover {
+  background: var(--paper);
+  color: var(--ink);
+}
 .tu-note {
   border-radius: 12px;
   padding: 12px 18px;

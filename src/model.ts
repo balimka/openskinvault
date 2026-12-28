@@ -9,6 +9,7 @@ export type Item = {
   float?: number;
   seed?: number;
   rarity?: string;
+  rarityColor?: string;
   collection?: string;
   stickers?: { name: string; slot: number; wear?: number }[];
   keyDef?: number;
@@ -127,7 +128,7 @@ export interface Vault {
     account: string,
     ids: string[],
     catalogAt: number
-  ): Promise<{ cancelled?: boolean; id?: string; name?: string }>;
+  ): Promise<{ cancelled: true } | { cancelled?: false; id: string; name?: string }>;
   move(unit: string, item: string, direction: Direction): Promise<void>;
   setStartup(enabled: boolean): Promise<void>;
   setSteamSource(source: SteamSource): Promise<void>;

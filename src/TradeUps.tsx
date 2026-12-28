@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpFromLine, ArrowUpRight, Check, FlaskConical, Plus, Search, X } from 'lucide-react';
-import { type State, type Market, type Catalog, euro, marketNames, timestamp } from './model';
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowUpFromLine, ArrowUpRight, Check, FlaskConical, ImageOff, Plus, Search, X } from 'lucide-react';
+import { type State, type Market, type Catalog, type Item, euro, marketNames, timestamp } from './model';
 import { MarketSelect } from './Price';
 import { forecast, valueContract, candidates, size, fits, type TradeIndex, type Picked } from './trade';
 import { example, samplePrice, samples } from './tradeDemo';
@@ -31,11 +31,62 @@ function Skin({ row }: { row: Picked }) {
     </span>
   );
 }
+type Receipt = { id: string; name?: string };
+function TradeResult({ receipt, item, dismiss }: { receipt: Receipt; item?: Item; dismiss: () => void }) {
+  const card = useRef<HTMLElement>(null);
+  const [failed, setFailed] = useState<string>();
+  const name = item?.name ?? receipt.name ?? 'New item';
+  const wear = item?.float;
+  useEffect(() => {
+    card.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
+  return (
+    <section
+      className="panel tu-receipt"
+      style={{ '--grade': item?.rarityColor ?? 'var(--ink)' } as CSSProperties}
+      ref={card}
+    >
+      <div className="tu-art">
+        {item?.image && failed !== item.image ? (
+          <img alt={name} src={item.image} onError={() => setFailed(item.image)} />
+        ) : (
+          <ImageOff size={28} aria-label="Preview unavailable" />
+        )}
+      </div>
+      <div role="status" aria-atomic="true" className="tu-received">
+        <div className="tu-confirmed">
+          <Check size={17} strokeWidth={3} /> Trade-up confirmed
+        </div>
+        <h2>{name}</h2>
+        <small>
+          {item?.rarity && <b>{item.rarity}</b>}
+          {!item && 'Waiting for inventory · '}#{receipt.id}
+        </small>
+      </div>
+      <div className="tu-wear">
+        <small>Float</small>
+        {wear == null ? (
+          <strong>{item ? '—' : '…'}</strong>
+        ) : (
+          <>
+            <strong title={String(wear)}>{wear.toFixed(8)}</strong>
+            <div className="tu-scale" aria-hidden="true">
+              <i style={{ left: wear * 100 + '%' }} />
+            </div>
+          </>
+        )}
+      </div>
+      <button className="tu-dismiss" aria-label="Dismiss trade-up result" onClick={dismiss}>
+        <X size={18} />
+      </button>
+    </section>
+  );
+}
 export function TradeUps({ state, primary, books, now, demo, busy, act }: Props) {
   const [index, setIndex] = useState<TradeIndex | undefined>(demo ? example : undefined);
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState('');
-  const [result, setResult] = useState('');
+  const [result, setResult] = useState<string | Receipt>('');
   const [market, setMarket] = useState(primary);
   const [ids, setIds] = useState<string[]>(demo ? samples.slice(0, 10).map((x) => x.item.id) : []);
   const [query, setQuery] = useState('');
@@ -167,9 +218,7 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
           return;
         }
         setIds([]);
-        setResult(
-          'CS2 confirmed your trade-up. Received ' + (response.name ?? 'item') + ' #' + response.id + '.'
-        );
+        setResult(response);
       } catch (e) {
         setResult(errorText(e));
       }
@@ -233,10 +282,19 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
           consumed.
         </div>
       )}
-      {result && (
-        <div className="tu-note" role="status">
-          {result}
-        </div>
+      {typeof result !== 'string' ? (
+        <TradeResult
+          key={result.id}
+          receipt={result}
+          item={state.items.find((item) => item.id === result.id)}
+          dismiss={() => setResult('')}
+        />
+      ) : (
+        result && (
+          <div className="tu-note" role="status">
+            {result}
+          </div>
+        )
       )}
       <div className="tu-grid">
         <section className="panel tu-picker">

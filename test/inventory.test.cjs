@@ -11,7 +11,9 @@ const { validateAction, sendAction, performAction } = require('../electron/inven
 const catalog = {
   crates: { 4904: { name: 'Kilowatt Case' }, 4014: { name: 'EMS Katowice 2014 Challengers' } },
   keys: { 1394: { name: 'Kilowatt Case Key' } },
-  skins: { 7: { 282: { name: 'AK-47 | Redline', marketable: true, rarity: { name: 'Classified' } } } },
+  skins: {
+    7: { 282: { name: 'AK-47 | Redline', marketable: true, rarity: { name: 'Classified', color: '#d32ce6' } } },
+  },
   stickers: { 23: { name: 'Sticker | Good, "morning"' } },
 };
 const unit = { id: '99', def_index: 1201, custom_name: 'Old', casket_contained_item_count: 0 };
@@ -85,6 +87,9 @@ test('catalog exposes per-copy float, seed, stickers, rarity and collection', ()
   assert.equal(x.seed, 123);
   assert.equal(x.collection, 'The Phoenix Collection');
   assert.equal(x.rarity, 'Classified');
+  assert.equal(x.rarityColor, '#d32ce6');
+  const invalid = { name: x.name, rarity: { color: 'url(https://example.com)' } };
+  assert.equal(describeItem(skin, { skins: { 7: { 282: invalid } } }).rarityColor, undefined);
   assert.equal(x.stickers[0].wear, 0.125);
   assert.equal(x.stickers[0].slot, 3);
   assert.equal(snapshot.items[1].container.keyDef, 1394);
