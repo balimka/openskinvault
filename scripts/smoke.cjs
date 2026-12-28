@@ -496,25 +496,53 @@ app.once('browser-window-created', (_, win) => {
     await check('€6.06');
     await check('3 trade locked');
     await check('Individual items');
-    await capture('steam-listings');
-    const setQty = async n => {
+    const wallet = () => js("Array.from(document.querySelectorAll('.listing-totals strong'), el => el.textContent)");
+    assert.deepEqual(await wallet(), ['€6.06','−€0.75','€5.31']);
+    await check('5 of 6 priced');
+    await check('€1.16');
+    await check('€3.48');
+    const setListingInput = async (selector, value) => {
       await js(`(() => {
-        const el = document.querySelector('.listing-grid input');
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el, '${n}');
+        const el = document.querySelector(${JSON.stringify(selector)});
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el, ${JSON.stringify(value)});
         el.dispatchEvent(new Event('input',{bubbles:true}));
       })()`);
       await sleep(100);
     };
+    const setQty = n => setListingInput('.listing-grid input[type=number]', n);
+    await setListingInput('.listing-single input', '57,50');
+    assert.deepEqual(await wallet(), ['€63.56','−€8.25','€55.31']);
+    await capture('steam-listings');
+    await setListingInput('.listing-grid .listing-price input', '0.03');
+    assert.deepEqual(await wallet(), ['€59.69','−€7.83','€51.86']);
+    await click('.listing-grid .listing-price button');
+    await click('.listing-single .listing-price button');
     await setQty(4);
+    assert.deepEqual(await wallet(), ['—','—','—']);
     assert(await js("document.querySelector('.listing-summary button').disabled"));
     await setQty(2);
-    await check('€4.74');
+    assert.deepEqual(await wallet(), ['€4.74','−€0.59','€4.15']);
     assert.equal(links.length, 0);
     await click('.listing-summary button');
     assert.equal(links[0].owner, account.id);
     assert.deepEqual(links[0].rows.map(x => x.id), ['1','12','2','3']);
-    await click('.listing-single button');
+    await click('.listing-single button.soft');
     assert.equal(links[1].rows[0].id, '198');
+    await click('.listing-dialog .section-title button');
+    await click('.inv-selection .link');
+    const many = Array.from({length: 9}, (_, i) => ({
+      id: String(800 + i), name: 'Group ' + i, marketName: 'Group ' + i, multiSell: true,
+    }));
+    const marketPrices = Object.fromEntries(many.map(x => [x.name, {value: 1.15, at: Date.now()-5000}]));
+    web.send('vault:changed', {...live, items:many, prices:marketPrices});
+    await sleep(200);
+    await click('.item-grid.columns input');
+    await click('.inv-selection .soft:last-child');
+    assert.deepEqual(await wallet(), ['€10.35','−€1.35','€9.00']);
+    await click('button[aria-label="Next batch"]');
+    await setQty(0);
+    await click('button[aria-label="Previous batch"]');
+    assert.deepEqual(await wallet(), ['€9.20','−€1.20','€8.00']);
     await click('.listing-dialog .section-title button');
     await click('.inv-selection .link');
     web.send('vault:changed', {

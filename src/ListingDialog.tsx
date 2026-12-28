@@ -1,35 +1,49 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, ChevronLeft, ChevronRight, Store, X } from 'lucide-react';
-import { count, euro, group, type Item, type State, valuation } from './model';
+import { ArrowUpRight, ChevronLeft, ChevronRight, RotateCcw, Store, X } from 'lucide-react';
+import { count, euro, group, type Item, type State } from './model';
 import { PriceContext } from './Price';
+import { steamPayout, payoutTotals } from './steamFees';
 import './listings.css';
 
 type Props = { items: Item[]; state: State; close: () => void };
 const pageSize = 8;
+const money = (cents: number) => euro(cents / 100);
+type PriceLine = { item: Item; price: string; payout: ReturnType<typeof steamPayout> };
 
 export function ListingDialog({ items, state, close }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const quotes = useContext(PriceContext)?.books.steam ?? {};
   const [quantities, setQuantities] = useState<Record<string, string>>({});
+  const [prices, setPrices] = useState<Record<string, string>>({});
   const [page, setPage] = useState(0);
   const [opening, setOpening] = useState(false);
   const [message, setMessage] = useState('');
   const [opened, setOpened] = useState(new Set<string>());
   const groups = useMemo(() => group(items.filter((x) => x.marketName && x.multiSell)), [items]);
-  const singles = items.filter((x) => x.marketName && !x.multiSell);
+  function estimate(item: Item) {
+    const quote = quotes[item.marketName!];
+    const price = prices[item.id] ?? quote?.value?.toFixed(2) ?? '';
+    return { item, price, payout: steamPayout(price) };
+  }
+  const singles = items
+    .filter((x) => x.marketName && !x.multiSell)
+    .map((item) => ({ ...estimate(item), quantity: 1 }));
   const unavailable = items.filter((x) => !x.marketName);
   const locks = items.filter((x) => (x.tradableAfter ?? 0) > Date.now()).length;
   const pages = Math.ceil(groups.length / pageSize);
-  const rows = groups.slice(page * pageSize, (page + 1) * pageSize).map((copies) => {
+  const allRows = groups.map((copies) => {
     const item = copies[0];
     const value = quantities[item.id] ?? String(copies.length);
     const n = Number(value);
     const valid = value !== '' && Number.isInteger(n) && n >= 0 && n <= copies.length;
-    return { item, copies, value, valid, selected: valid ? copies.slice(0, n) : [] };
+    return { ...estimate(item), copies, value, valid, quantity: valid ? n : 0 };
   });
-  const batch = rows.flatMap((r) => r.selected);
-  const complete = batch.every((x) => quotes[x.marketName!]?.value != null);
-  const total = complete ? batch.reduce((sum, x) => sum + quotes[x.marketName!].value, 0) : undefined;
+  const rows = allRows.slice(page * pageSize, (page + 1) * pageSize);
+  const batch = rows.flatMap((r) => r.copies.slice(0, r.quantity));
+  const subtotal = payoutTotals(rows);
+  const total = payoutTotals([...allRows, ...singles]);
+  const invalidQuantity = allRows.some((r) => !r.valid);
+  const covered = total.priced > 0 && !invalidQuantity;
   const ready = !!state.account && state.status === 'connected' && !opening;
   useEffect(() => {
     const dialog = ref.current!;
@@ -59,6 +73,51 @@ export function ListingDialog({ items, state, close }: Props) {
       setOpening(false);
     }
   }
+  function amounts({ item, price, payout }: PriceLine) {
+    const custom = prices[item.id] !== undefined;
+    const label = item.name + ' #' + item.id;
+    return (
+      <>
+        <div className="listing-price">
+          <label>
+            €
+            <input
+              type="text"
+              inputMode="decimal"
+              aria-label={'Buyer pays for ' + label}
+              placeholder="Price"
+              autoComplete="off"
+              value={price}
+              aria-invalid={!!price && !payout}
+              onChange={(e) => setPrices({ ...prices, [item.id]: e.target.value })}
+            />
+          </label>
+          {!payout && (
+            <small>{price ? 'Min €0.03 · 2 decimals' : 'Enter a price'}</small>
+          )}
+          {custom ? (
+            <button
+              className="link"
+              aria-label={'Reset price for ' + label}
+              onClick={() => {
+                const next = { ...prices };
+                delete next[item.id];
+                setPrices(next);
+              }}
+            >
+              <RotateCcw size={11} /> Reset
+            </button>
+          ) : payout && (
+            <small>{quotes[item.marketName!]?.estimated ? 'Estimate' : 'Steam'}</small>
+          )}
+        </div>
+        <div className="listing-net">
+          <strong>{payout ? money(payout.net) : '—'}</strong>
+          <small>{payout && money(payout.fees) + ' fees'}</small>
+        </div>
+      </>
+    );
+  }
   function changePage(next: number) {
     setPage(next);
     setMessage('');
@@ -75,9 +134,39 @@ export function ListingDialog({ items, state, close }: Props) {
           </button>
         </div>
         <p>
-          Set prices and confirm in your browser. Check that Steam is signed in as{' '}
-          <b>{state.account?.name ?? 'your account'}</b>. OpenVault only opens the review page.
+          Adjust buyer prices to estimate your Steam Wallet credit. Enter prices again and confirm in Steam as{' '}
+          <b>{state.account?.name ?? 'your account'}</b>.
         </p>
+        {(!!groups.length || !!singles.length) && (
+          <>
+            <div className="listing-totals" aria-live="polite">
+              <div>
+                <small>Buyers pay</small>
+                <strong>{covered ? money(total.gross) : '—'}</strong>
+              </div>
+              <div>
+                <small>Steam + CS2 fees</small>
+                <strong>{covered ? '−' + money(total.fees) : '—'}</strong>
+              </div>
+              <div>
+                <small>{total.missing ? 'You receive · subtotal' : 'You receive · all items'}</small>
+                <strong>{covered ? money(total.net) : '—'}</strong>
+              </div>
+            </div>
+            <small className="listing-coverage">
+              {invalidQuantity
+                ? 'Check the quantities before calculating the total.'
+                : count(total.priced) +
+                  ' of ' +
+                  count(total.priced + total.missing) +
+                  ' priced across all batches and individual items.'}
+              {!!total.missing &&
+                !invalidQuantity &&
+                ' Excludes ' + count(total.missing) + ' without a valid price.'}{' '}
+              EUR estimate · 5% Steam + 10% CS2, minimum €0.01 each per item.
+            </small>
+          </>
+        )}
         {!!locks && (
           <p className="listing-warning">
             {count(locks)} trade locked. Steam checks market eligibility separately.
@@ -108,12 +197,14 @@ export function ListingDialog({ items, state, close }: Props) {
             </small>
             <div className="listing-grid listing-labels">
               <span>Item</span>
-              <span>Steam price</span>
               <span>Quantity</span>
+              <span>Buyer pays</span>
+              <span>Net each</span>
+              <span>Net total</span>
             </div>
             <div className="listing-lines" key={page}>
-              {rows.map(({ item, copies, value, valid, selected }) => {
-                const quote = quotes[item.marketName!];
+              {rows.map((row) => {
+                const { item, copies, value, valid, quantity, payout } = row;
                 return (
                   <div key={item.id} className="listing-grid">
                     <div className="listing-name">
@@ -123,7 +214,6 @@ export function ListingDialog({ items, state, close }: Props) {
                         {opened.has(item.id) && <small>Opened in Steam</small>}
                       </div>
                     </div>
-                    <span>{valuation(quote?.value, quote?.estimated)}</span>
                     <label>
                       <input
                         type="number"
@@ -137,11 +227,15 @@ export function ListingDialog({ items, state, close }: Props) {
                       />
                       / {count(copies.length)}
                     </label>
+                    {amounts(row)}
+                    <strong>
+                      {!valid || (!payout && quantity) ? '—' : money((payout?.net ?? 0) * quantity)}
+                    </strong>
                     <button
                       className="icon-btn"
                       title={'Open only ' + item.name + ' in Steam'}
-                      disabled={!ready || !selected.length}
-                      onClick={() => review(selected)}
+                      disabled={!ready || !quantity}
+                      onClick={() => review(copies.slice(0, quantity))}
                     >
                       <ArrowUpRight size={17} />
                     </button>
@@ -151,8 +245,14 @@ export function ListingDialog({ items, state, close }: Props) {
             </div>
             <div className="listing-summary">
               <div>
-                <small>{count(batch.length)} items · Estimate before fees</small>
-                <strong>{complete ? euro(total) : 'Missing prices'}</strong>
+                <small>This batch · {count(batch.length)} items</small>
+                <strong>
+                  {rows.some((r) => !r.valid)
+                    ? 'Check quantity'
+                    : subtotal.missing
+                    ? 'Missing prices'
+                    : money(subtotal.net) + ' after fees'}
+                </strong>
               </div>
               <button
                 className="primary"
@@ -170,22 +270,31 @@ export function ListingDialog({ items, state, close }: Props) {
               <strong>Individual items · {count(singles.length)}</strong>
             </div>
             <small>Open the exact copy in your Steam inventory and choose Sell if available.</small>
+            <div className="listing-single listing-labels">
+              <span>Item</span>
+              <span>Buyer pays</span>
+              <span>Net each</span>
+            </div>
             <div className="listing-lines">
-              {singles.map((x) => (
-                <div className="listing-single" key={x.id}>
-                  <div>
-                    {x.name}
-                    <small>
-                      #{x.id}
-                      {x.float != null && ' · Float ' + x.float.toFixed(8)}
-                      {x.stickers?.length ? ' · Stickers ' + count(x.stickers.length) : ''}
-                    </small>
+              {singles.map((line) => {
+                const x = line.item;
+                return (
+                  <div className="listing-single" key={x.id}>
+                    <div>
+                      {x.name}
+                      <small>
+                        #{x.id}
+                        {x.float != null && ' · Float ' + x.float.toFixed(8)}
+                        {x.stickers?.length ? ' · Stickers ' + count(x.stickers.length) : ''}
+                      </small>
+                    </div>
+                    {amounts(line)}
+                    <button className="soft" disabled={!ready} onClick={() => review([x])}>
+                      {opened.has(x.id) ? 'Open again' : 'View in Steam'} <ArrowUpRight size={15} />
+                    </button>
                   </div>
-                  <button className="soft" disabled={!ready} onClick={() => review([x])}>
-                    {opened.has(x.id) ? 'Open again' : 'View in Steam'} <ArrowUpRight size={15} />
-                  </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </>
         )}
