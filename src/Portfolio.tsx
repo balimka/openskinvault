@@ -18,7 +18,6 @@ import {
   count,
   DAY,
   delta,
-  valuation,
   marketNames,
   type Market,
   group,
@@ -34,6 +33,7 @@ import { Price } from './Price';
 import { useInventoryTools, type ManagerProps } from './InventoryTools';
 import { Crate } from './Crate';
 import { RollingNumber } from './RollingNumber';
+import { useCurrency } from './useCurrency';
 
 const colors = ['#b4ff00', '#002340', '#40c9b0', '#9299fa', '#ffbf62'];
 export function Breakdown({ rows }: { rows: Row[] }) {
@@ -191,6 +191,7 @@ export function UnitTable({
   exportButton?: ReactNode;
 }) {
   const [query, setQuery] = useState('');
+  const { valuation } = useCurrency();
   const { sort, asc, header } = useTableSort<'value' | 'count' | 'name' | 'change'>('value');
   const data = rows
     .map((r, index) => ({
@@ -304,6 +305,7 @@ export function InventoryList({
   extras?: ReactNode;
 }) {
   const [query, setQuery] = useState('');
+  const { valuation } = useCurrency();
   const [page, setPage] = useState(0);
   const { sort, asc, header } = useTableSort<'quantity' | 'price' | 'value'>('value', () => setPage(0));
   const waiting = new Set(sync?.waiting);

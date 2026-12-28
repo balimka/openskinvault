@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronRight, LoaderCircle } from 'lucide-react';
-import { count, group, key, timestamp, valuation, type Catalog, type Item, type State } from './model';
+import { count, group, key, timestamp, type Catalog, type Item, type State } from './model';
+import { useCurrency } from './useCurrency';
 import './markets.css';
 import { RollingNumber } from './RollingNumber';
 
@@ -40,6 +41,7 @@ export function Markets({
   demo: boolean;
 }) {
   const [scope, setScope] = useState('all');
+  const { valuation } = useCurrency();
   const [shared, setShared] = useState(false);
   const [query, setQuery] = useState('');
   const connected = !demo && state.status === 'connected';

@@ -202,6 +202,43 @@ app.once('browser-window-created', (_, win) => {
     win.setContentSize(1440,1270);
     await click('nav.lower button');
     assert.equal(await js('window.vault.platform'), process.platform);
+    const { ipcMain } = require('electron');
+    const chooseCurrency = async (id) => {
+      await js(`(() => {
+        const el = document.querySelector('select[aria-label="Display currency"]');
+        el.value = ${JSON.stringify(id)};
+        el.dispatchEvent(new Event('change', { bubbles:true }));
+      })()`);
+      await sleep(180);
+      assert.equal(await js("localStorage.getItem('openvault.currency')"), id);
+    };
+    ipcMain.removeHandler('vault:exchangeRates');
+    let offlineRates = true;
+    ipcMain.handle('vault:exchangeRates', () => offlineRates ? undefined : ({
+      at: Date.now() - 60000,
+      data: { USD: 1, EUR: 0.8, GBP: 0.64, PLN: 3.2, RUB: 80, TRY: 40 },
+    }));
+    await chooseCurrency('TRY');
+    await check('Rate unavailable. Showing EUR.');
+    offlineRates = false;
+    await click('.setting button.link');
+    await check('1 EUR = 50.0000 TRY');
+    await check('Steam uses USD');
+    await chooseCurrency('USD');
+    await check('1 EUR = 1.2500 USD');
+    await chooseCurrency('GBP');
+    await check('1 EUR = 0.8000 GBP');
+    await chooseCurrency('PLN');
+    await check('1 EUR = 4.0000 PLN');
+    await capture('currency-settings');
+    await chooseCurrency('RUB');
+    await click('nav button:first-child');
+    assert.equal(await js("document.querySelector('.hero-value').innerText"), '₽1,713,650.00');
+    win.setContentSize(1024,700);
+    await capture('currency-compact');
+    await click('nav.lower button');
+    await chooseCurrency('EUR');
+    win.setContentSize(1440,1270);
     await check(process.platform === 'win32' ? 'Start with Windows' : 'Start at login');
     const info = await js('window.vault.getUpdate()');
     assert.equal(info.status, 'disabled');
@@ -447,7 +484,6 @@ app.once('browser-window-created', (_, win) => {
     await sleep(250);
     await check('History paused');
     // Exercise the real review UI with local fixtures and a cancelled final confirmation.
-    const { ipcMain } = require('electron');
     ipcMain.removeHandler('vault:manage');
     ipcMain.removeHandler('vault:stopBatch');
     let stop;
@@ -523,6 +559,27 @@ app.once('browser-window-created', (_, win) => {
     ];
     web.send('vault:changed', {...live, items:forSale, prices});
     await sleep(220);
+    await click('nav.lower button');
+    await chooseCurrency('PLN');
+    await click('nav button:nth-child(3)');
+    await click('.item-grid.columns input');
+    await click('.inv-selection .soft:last-child');
+    await check('1 EUR = 4.0000 PLN');
+    assert.deepEqual(await js("Array.from(document.querySelectorAll('.listing-totals strong'), el => el.textContent.replace(/\\s/g,''))"),
+      ['zł24.24', '−zł3.00', 'zł21.24']);
+    await capture('currency-listings');
+    await js(`(() => {
+      const el = document.querySelector('.listing-single input');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '4,60');
+      el.dispatchEvent(new Event('input',{bubbles:true}));
+    })()`);
+    await sleep(150);
+    assert.deepEqual(await js("Array.from(document.querySelectorAll('.listing-totals strong'), el => el.textContent.replace(/\\s/g,''))"),
+      ['zł28.84', '−zł3.60', 'zł25.24']);
+    await click('.listing-dialog .section-title button');
+    await click('nav.lower button');
+    await chooseCurrency('EUR');
+    await click('nav button:nth-child(3)');
     await click('.item-grid.columns input');
     await click('.inv-selection .soft:last-child');
     await check('Open Steam MultiSell');

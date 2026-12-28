@@ -12,6 +12,7 @@ import {
   ChevronRight,
   CircleAlert,
   CircleHelp,
+  Coins,
   Database,
   Download,
   Eye,
@@ -33,6 +34,8 @@ import { saveInventory } from './InventoryTools';
 import { CommandMenu, type Command } from './CommandMenu';
 import { transitionPage } from './navigation';
 import { RollingNumber } from './RollingNumber';
+import { currencies, type Currency } from './currency';
+import { CurrencyContext, useCurrency, useDisplayCurrency } from './useCurrency';
 import { storageCsv } from './csv';
 import { sample } from './demo';
 import { UpdateSetting, useUpdates } from './Updates';
@@ -46,7 +49,6 @@ import {
   key,
   summarize,
   timestamp,
-  valuation,
   type PriceSync,
   type State,
   type Row,
@@ -97,6 +99,7 @@ function NextCheck({ at }: { at?: number }) {
 }
 
 function PriceProgress({ sync }: { sync: PriceSync }) {
+  const { code } = useCurrency();
   const total = sync.done + sync.waiting.length;
   const percent = Math.floor((sync.done * 100) / total);
   const retry = sync.retryAt && new Date(sync.retryAt).toLocaleTimeString('en-GB');
@@ -119,7 +122,7 @@ function PriceProgress({ sync }: { sync: PriceSync }) {
         {retry
           ? 'Retry at ' + retry
           : sync.current ||
-            (sync.gapMs ? 'Steam · ' + (sync.gapMs / 1000).toFixed(1) + 's interval' : 'Steam Market · EUR')}
+            (sync.gapMs ? 'Steam · ' + (sync.gapMs / 1000).toFixed(1) + 's interval' : 'Steam Market · ' + code)}
       </small>
     </div>
   );
@@ -180,6 +183,10 @@ function App() {
   const update = useUpdates();
   const [days, setDays] = useState(30);
   const [primary, setPrimary] = useState<Market>(savedMarket);
+  const fx = useDisplayCurrency();
+  const { currency } = fx;
+  const { code, valuation } = currency;
+  const missingRate = fx.preference !== code;
   const [historyMarket, setHistoryMarket] = useState<Market>();
   const market = page === 'Price history' ? historyMarket ?? primary : primary;
   const [series, setSeries] = useState('total');
@@ -468,8 +475,8 @@ function App() {
                 ? 'On this device'
                 : connected
                 ? sales
-                  ? 'Steam sales · EUR'
-                  : 'Steam Market · EUR'
+                  ? 'Steam sales · ' + code
+                  : 'Steam Market · ' + code
                 : 'Waiting for Steam'}
             </span>
           </div>
@@ -517,12 +524,16 @@ function App() {
                   ? count(unit.count) + ' of 1,000 slots used'
                   : count(quantity) + ' items across ' + count(rows.length) + ' units')}
               {page === 'Inventory' && count(s.items.length) + ' items outside storage'}
-              {page === 'Price history' && 'Recorded storage values in EUR'}
-              {page === 'Markets' && 'Compare market prices in EUR before fees'}
+              {page === 'Price history' &&
+                'Storage values in ' + code + (code === 'EUR' ? '' : ' at the current exchange rate')}
+              {page === 'Markets' && 'Compare market prices in ' + code + ' before fees'}
               {page === 'Trade Ups' && 'Build and review a CS2 trade-up contract'}
               {page === 'Settings' && 'Account, startup and local data'}
               {page !== 'Settings' && page !== 'Markets' && page !== 'Trade Ups' && (
-                <span className="market-badge">{marketNames[market]}</span>
+                <span className="market-badge">
+                  {marketNames[market]}
+                  {code !== 'EUR' && ' · ' + code}
+                </span>
               )}
             </div>
           </div>
@@ -553,6 +564,14 @@ function App() {
             )}
           </div>
         </header>
+        {missingRate && page !== 'Settings' && (
+          <div className="banner" role="status">
+            {fx.loading
+              ? 'Loading ' + fx.preference + ' rates.'
+              : fx.preference + ' exchange rate unavailable.'}{' '}
+            Showing EUR.
+          </div>
+        )}
         {page === 'Trade Ups' ? (
           !isDemo &&
           !connected && <div className="banner">{live.message || 'Reconnect to CS2 before trading up.'}</div>
@@ -673,7 +692,7 @@ function App() {
                   disabled={busy || !s.units.length || s.units.some((u) => !u.loaded)}
                   onClick={() =>
                     void act(async () => {
-                      if (await saveInventory(storageCsv(s.units, market, books[market])))
+                      if (await saveInventory(storageCsv(s.units, market, books[market], currency)))
                         setNotice('Exported ' + count(quantity) + ' items from all storage units.');
                     })
                   }
@@ -778,6 +797,53 @@ function App() {
         {page === 'Settings' && (
           <section className="panel settings">
             <UpdateSetting info={update} />
+            <Setting
+              icon={<Coins />}
+              name="Display currency"
+              description={
+                <>
+                  {missingRate ? (
+                    fx.loading ? (
+                      'Loading exchange rates… Showing EUR.'
+                    ) : (
+                      <>
+                        Rate unavailable. Showing EUR.{' '}
+                        <button className="link" onClick={fx.retry}>
+                          Retry
+                        </button>
+                      </>
+                    )
+                  ) : code === 'EUR' ? (
+                    'Prices, charts and CSV exports use euros.'
+                  ) : (
+                    <>
+                      1 EUR = {currency.rate.toFixed(4)} {code} · CSGO Trader · {timestamp(fx.at!)}
+                      <br />
+                      History uses this rate for all dates. {code === 'TRY' && 'Steam uses USD in Türkiye. '}
+                    </>
+                  )}{' '}
+                  Your Steam Wallet currency stays the same.
+                </>
+              }
+            >
+              <select
+                aria-label="Display currency"
+                value={fx.preference}
+                onChange={(event) => {
+                  try {
+                    fx.choose(event.target.value as Currency);
+                  } catch {
+                    setNotice('Could not save your currency preference.');
+                  }
+                }}
+              >
+                {Object.entries(currencies).map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {id} · {name}
+                  </option>
+                ))}
+              </select>
+            </Setting>
             <Setting
               icon={<Store />}
               name="Primary market"
@@ -988,7 +1054,7 @@ function App() {
   return (
     <PriceContext.Provider value={{ market, books }}>
       {welcome && <Welcome live={live} received={receivedState} finish={setWelcome} />}
-      {shell}
+      <CurrencyContext.Provider value={currency}>{shell}</CurrencyContext.Provider>
     </PriceContext.Provider>
   );
 }
@@ -1011,7 +1077,7 @@ function Setting({
 }: {
   icon: ReactNode;
   name: string;
-  description: string;
+  description: ReactNode;
   children: ReactNode;
 }) {
   return (

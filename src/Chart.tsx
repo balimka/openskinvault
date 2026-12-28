@@ -3,10 +3,8 @@ import { ArrowDownRight, ArrowUpRight, Eye, EyeOff, Minus } from 'lucide-react';
 import {
   DAY,
   delta,
-  euro,
   ranges,
   timestamp,
-  valuation,
   type Quote,
   type Item,
   type Coverage,
@@ -14,6 +12,7 @@ import {
 
 import { Price } from './Price';
 import { RollingNumber } from './RollingNumber';
+import { useCurrency } from './useCurrency';
 
 function coordinates(
   points: Quote[],
@@ -57,6 +56,7 @@ export function Spark({ points, up }: { points: Quote[]; up: boolean }) {
   );
 }
 export function Change({ change, large = false }: { change: ReturnType<typeof delta>; large?: boolean }) {
+  const { money } = useCurrency();
   if (!change) return <span className="muted">{large ? 'Waiting for a baseline' : '—'}</span>;
   const { diff, percent } = change;
   const Icon = diff > 0 ? ArrowUpRight : diff < 0 ? ArrowDownRight : Minus;
@@ -64,10 +64,10 @@ export function Change({ change, large = false }: { change: ReturnType<typeof de
   return (
     <span
       className={'change ' + (diff < 0 ? 'neg' : diff === 0 ? 'flat' : 'pos')}
-      title={sign + euro(Math.abs(diff))}
+      title={sign + money(Math.abs(diff))}
     >
       <Icon size={large ? 17 : 15} strokeWidth={2.25} />
-      {(large || percent === undefined) && <RollingNumber value={sign + euro(Math.abs(diff))} />}
+      {(large || percent === undefined) && <RollingNumber value={sign + money(Math.abs(diff))} />}
       {percent !== undefined && (
         <RollingNumber value={(large ? ' (' : sign) + Math.abs(percent).toFixed(2) + (large ? '%)' : '%')} />
       )}
@@ -98,6 +98,7 @@ export function Trend({
   now: number;
 }) {
   const [cursor, setCursor] = useState<number>();
+  const { valuation, money, rate, code } = useCurrency();
   const [mask, setMask] = useState(false);
   const id = useId();
   const from = now - days * DAY;
@@ -112,7 +113,8 @@ export function Trend({
   const padding = Math.max(0.03, gap * 0.12);
   const low = Math.max(0, min - padding),
     high = max + padding;
-  const decimals = high - low < 0.3 ? 2 : high - low < 3 ? 1 : 0;
+  const span = (high - low) * rate;
+  const decimals = span < 0.3 ? 2 : span < 3 ? 1 : 0;
   const coords = coordinates(filtered, 700, 160, from, now, low, high);
   const focus =
     cursor !== undefined && coords.length > 0
@@ -127,7 +129,7 @@ export function Trend({
     );
   const baseline = estimated && !sales ? undefined : delta(points, days, value, now, coverage);
   return (
-    <section className="trend panel">
+    <section className="trend panel" data-currency={code}>
       <div className="trend-top">
         <div>
           <div className="eyeline">
@@ -189,11 +191,7 @@ export function Trend({
                 <span>
                   {mask
                     ? '•••'
-                    : '€' +
-                      (high - ((high - low) * i) / 3).toLocaleString('en-US', {
-                        minimumFractionDigits: decimals,
-                        maximumFractionDigits: decimals,
-                      })}
+                    : money(high - ((high - low) * i) / 3, decimals)}
                 </span>
               </div>
             ))}
@@ -233,7 +231,7 @@ export function Trend({
                     {focus.p.priced} / {focus.p.quantity} priced
                   </div>
                 )}
-                <strong>{mask ? '••••' : euro(focus.p.value)}</strong>
+                <strong>{mask ? '••••' : money(focus.p.value)}</strong>
               </div>
             )}
             <div className="ticks">

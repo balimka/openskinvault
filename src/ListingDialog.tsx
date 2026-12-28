@@ -1,6 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, ChevronLeft, ChevronRight, RotateCcw, Store, X } from 'lucide-react';
-import { count, euro, group, type Item, type State } from './model';
+import { count, group, type Item, type State } from './model';
+import { useCurrency } from './useCurrency';
 import { PriceContext } from './Price';
 import { RollingNumber } from './RollingNumber';
 import { steamPayout, payoutTotals } from './steamFees';
@@ -8,11 +9,14 @@ import './listings.css';
 
 type Props = { items: Item[]; state: State; close: () => void };
 const pageSize = 8;
-const money = (cents: number) => euro(cents / 100);
 type PriceLine = { item: Item; price: string; payout: ReturnType<typeof steamPayout> };
 
 export function ListingDialog({ items, state, close }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
+  // Keep the rate and currency stable while the user is editing a batch.
+  const currency = useCurrency();
+  const { code, symbol, format, rate, decimal } = useRef(currency).current;
+  const money = (cents: number) => format(cents / 100);
   const quotes = useContext(PriceContext)?.books.steam ?? {};
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [prices, setPrices] = useState<Record<string, string>>({});
@@ -23,8 +27,10 @@ export function ListingDialog({ items, state, close }: Props) {
   const groups = useMemo(() => group(items.filter((x) => x.marketName && x.multiSell)), [items]);
   function estimate(item: Item) {
     const quote = quotes[item.marketName!];
-    const price = prices[item.id] ?? quote?.value?.toFixed(2) ?? '';
-    return { item, price, payout: steamPayout(price) };
+    const suggested = quote?.value === undefined ? '' : decimal(quote.value);
+    const price = prices[item.id] ?? suggested;
+    const source = price === suggested ? quote?.value : undefined;
+    return { item, price, payout: steamPayout(price, rate, source) };
   }
   const singles = items
     .filter((x) => x.marketName && !x.multiSell)
@@ -81,7 +87,7 @@ export function ListingDialog({ items, state, close }: Props) {
       <>
         <div className="listing-price">
           <label>
-            €
+            {symbol}
             <input
               type="text"
               inputMode="decimal"
@@ -94,7 +100,7 @@ export function ListingDialog({ items, state, close }: Props) {
             />
           </label>
           {!payout && (
-            <small>{price ? 'Min €0.03 · 2 decimals' : 'Enter a price'}</small>
+            <small>{price ? 'Min ' + money(Math.round(3 * rate)) + ' · 2 decimals' : 'Enter a price'}</small>
           )}
           {custom ? (
             <button
@@ -135,7 +141,7 @@ export function ListingDialog({ items, state, close }: Props) {
           </button>
         </div>
         <p>
-          Adjust buyer prices to estimate your Steam Wallet credit. Enter prices again and confirm in Steam as{' '}
+          Adjust buyer prices in {code} to estimate your Steam Wallet credit. Enter prices in your wallet currency and confirm in Steam as{' '}
           <b>{state.account?.name ?? 'your account'}</b>.
         </p>
         {(!!groups.length || !!singles.length) && (
@@ -170,7 +176,8 @@ export function ListingDialog({ items, state, close }: Props) {
               {!!total.missing &&
                 !invalidQuantity &&
                 ' Excludes ' + count(total.missing) + ' without a valid price.'}{' '}
-              EUR estimate · 5% Steam + 10% CS2, minimum €0.01 each per item.
+              {code !== 'EUR' && <>1 EUR = {rate.toFixed(4)} {code}. Converted estimates only. </>}
+              Fees estimated in EUR · 5% Steam + 10% CS2, minimum €0.01 each per item.
             </small>
           </>
         )}

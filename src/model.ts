@@ -107,6 +107,7 @@ export type InventoryAction =
   | { type: 'open'; id: string; key?: string }
   | { type: 'batch'; unit: string; ids: string[]; direction: Direction };
 export interface Vault {
+  exchangeRates(): Promise<import('./currency').ExchangeRates | undefined>;
   reviewListings(owner: string, rows: { id: string; name: string }[]): Promise<void>;
   manage(account: string, action: InventoryAction): Promise<{ message: string; done?: number }>;
   onBatch(callback: (done: number, total: number) => void): () => void;
@@ -169,10 +170,6 @@ export function applyPrices(state: State, sync?: PriceSync, patch?: PricePatch):
   return next;
 }
 export const ranges = [1, 7, 30] as const;
-const fmt = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' });
-export const euro = (v?: number) => (v === undefined ? '—' : fmt.format(v));
-export const valuation = (amount?: number, estimated?: boolean) =>
-  (estimated && amount !== undefined ? '≈ ' : '') + euro(amount);
 export const count = (v: number) => v.toLocaleString('en-US');
 export const timestamp = (v: number) =>
   new Date(v).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });

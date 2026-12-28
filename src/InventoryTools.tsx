@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeftRight, ChevronDown, Download, LockKeyhole, Pencil, Store, X } from 'lucide-react';
 import { ListingDialog } from './ListingDialog';
 import { inventoryCsv } from './csv';
+import { useCurrency } from './useCurrency';
 import {
   type Item,
   type InventoryAction,
@@ -61,6 +62,7 @@ export function useInventoryTools(
   { state, busy, act, quotes }: ManagerProps
 ) {
   const [collection, setCollection] = useState('');
+  const currency = useCurrency();
   const [rarity, setRarity] = useState('');
   const [lockedOnly, setLockedOnly] = useState(false);
   const locks = useTradeLocks(items);
@@ -238,7 +240,7 @@ export function useInventoryTools(
           disabled={busy || !exportRows.length}
           onClick={() =>
             void act(async () => {
-              if (await saveInventory(inventoryCsv(exportRows, unit?.name || 'Inventory', market, quotes)))
+              if (await saveInventory(inventoryCsv(exportRows, unit?.name || 'Inventory', market, quotes, currency)))
                 setReport('Exported ' + count(exportRows.length) + ' items · ' + marketNames[market] + '.');
             })
           }

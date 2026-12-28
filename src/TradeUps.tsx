@@ -1,6 +1,7 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpFromLine, ArrowUpRight, Check, FlaskConical, ImageOff, Plus, Search, X } from 'lucide-react';
-import { type State, type Market, type Catalog, type Item, euro, marketNames, timestamp } from './model';
+import { type State, type Market, type Catalog, type Item, marketNames, timestamp } from './model';
+import { useCurrency } from './useCurrency';
 import { MarketSelect } from './Price';
 import { RollingNumber } from './RollingNumber';
 import { forecast, valueContract, candidates, size, fits, type TradeIndex, type Picked } from './trade';
@@ -84,6 +85,7 @@ function TradeResult({ receipt, item, dismiss }: { receipt: Receipt; item?: Item
   );
 }
 export function TradeUps({ state, primary, books, now, demo, busy, act }: Props) {
+  const { money } = useCurrency();
   const [index, setIndex] = useState<TradeIndex | undefined>(demo ? example : undefined);
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState('');
@@ -257,20 +259,20 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
         <div>
           <small>Input cost</small>
           <strong>
-            <RollingNumber value={euro(cost)} />
+            <RollingNumber value={money(cost)} />
           </strong>
         </div>
         <div>
           <small>Expected value</small>
           <strong>
-            <RollingNumber value={euro(expected)} />
+            <RollingNumber value={money(expected)} />
           </strong>
         </div>
         <div>
           <small>Expected profit</small>
           <strong className={gain == null ? '' : gain < 0 ? 'tu-down' : 'tu-up'}>
             {gain != null && gain > 0 ? '+' : ''}
-            <RollingNumber value={euro(gain)} />
+            <RollingNumber value={money(gain)} />
           </strong>
         </div>
         <MarketSelect label="Trade-up market" market={market} change={setMarket} />
@@ -359,7 +361,7 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
                 >
                   {x.item.image && <img alt="" loading="lazy" src={x.item.image} />}
                   <Skin row={x} />
-                  <b>{euro(inputPrice(x))}</b>
+                  <b>{money(inputPrice(x))}</b>
                   {picked ? <Check size={17} /> : <Plus size={17} />}
                 </button>
               );
@@ -483,8 +485,8 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
                         <small>{x.float == null ? 'Vanilla' : 'Float ≈ ' + x.float.toFixed(7)}</small>
                       </span>
                       <b>
-                        {euro(x.price)}
-                        <small>{cost != null && x.price != null ? euro(x.price - cost) : '—'}</small>
+                        {money(x.price)}
+                        <small>{cost != null && x.price != null ? money(x.price - cost) : '—'}</small>
                       </b>
                     </div>
                   ))}
@@ -515,15 +517,15 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
           </button>
         </div>
         <p>
-          {state.account?.name} · {marketNames[market]} · Input cost {euro(cost)} · Expected profit{' '}
-          {euro(gain)}
+          {state.account?.name} · {marketNames[market]} · Input cost {money(cost)} · Expected profit{' '}
+          {money(gain)}
         </p>
         <div className="tu-confirm-list">
           {picks.map((x) => (
             <div className="tu-row" key={x.item.id}>
               <Skin row={x} />
               <small>#{x.item.id}</small>
-              <b>{euro(inputPrice(x))}</b>
+              <b>{money(inputPrice(x))}</b>
             </div>
           ))}
         </div>

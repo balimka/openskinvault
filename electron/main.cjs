@@ -541,6 +541,9 @@ function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu
       api('updates:download', () => updates.download?.());
       api('updates:install', () => updates.install?.());
       api('state', state);
+      const { createRateSource, createBulkPrices } = require('./bulk-prices.cjs');
+      const readRates = createRateSource((url, options) => net.fetch(url, options));
+      api('exchangeRates', () => smoke ? undefined : readRates());
       api('login', (remember) => runtime.login(remember));
       api('logout', () => runtime.logout());
       api('refresh', () => runtime.refresh());
@@ -632,7 +635,7 @@ function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu
               : windowsStartup(app, windows && !!tray && app.isPackaged),
             createSteam: require('./steam.cjs').createSteam,
             createHistory: require('./history.cjs').createHistory,
-            createBulkPrices: require('./bulk-prices.cjs').createBulkPrices,
+            createBulkPrices: (options) => createBulkPrices({ ...options, readRates }),
           });
         } catch {
           fallback = { ...fallback, status: 'error', message: 'Could not open local desktop services.' };

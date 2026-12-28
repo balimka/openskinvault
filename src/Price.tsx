@@ -7,12 +7,12 @@ import {
   marketNames,
   priceSum,
   timestamp,
-  valuation,
   type Market,
   type Item,
   type State,
 } from './model';
 import './price.css';
+import { useCurrency } from './useCurrency';
 
 const storageKey = 'openvault.primaryMarket';
 export function savedMarket(): Market {
@@ -60,6 +60,7 @@ export function Price({
   partial?: boolean;
 }) {
   const ctx = useContext(PriceContext);
+  const { valuation, code } = useCurrency();
   const id = useId();
   const target = useRef<HTMLSpanElement>(null);
   const [box, setBox] = useState<DOMRect>();
@@ -108,7 +109,7 @@ export function Price({
             <div className="tip-heading">
               Market prices{' '}
               <span>
-                {count(quantity)} {quantity === 1 ? 'item' : 'items'} · EUR
+                {count(quantity)} {quantity === 1 ? 'item' : 'items'} · {code}
               </span>
             </div>
             {marketIds.map((m) => {

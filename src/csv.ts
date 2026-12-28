@@ -1,9 +1,10 @@
 import type { Item, Market, State } from './model';
+import type { DisplayMoney } from './currency';
 
 const BOM = '\uFEFF';
 const EOL = '\r\n';
 const marketLabels: Record<Market, string> = { steam: 'Steam', csfloat: 'CSFloat', buff163: 'BUFF163' };
-const headers = [
+const headers = (code: string) => [
   'Asset ID',
   'Location',
   'Name',
@@ -16,7 +17,7 @@ const headers = [
   'Pattern seed',
   'Stickers',
   'Market',
-  'Price (EUR)',
+  'Price (' + code + ')',
   'Price status',
   'Price timestamp (UTC)',
 ];
@@ -53,7 +54,8 @@ export function inventoryCsv(
   items: Item[],
   location: string,
   market: Market,
-  prices: State['prices']
+  prices: State['prices'],
+  currency?: DisplayMoney
 ): string {
   const rows = items.map((item) => {
     const name = item.marketName;
@@ -73,20 +75,34 @@ export function inventoryCsv(
       numeric(item.seed),
       text(stickerList(item.stickers)),
       text(usable?.salesPeriod ? 'Steam sales ' + usable.salesPeriod : marketLabels[market]),
-      quote(usable ? usable.value.toFixed(2) : ''),
+      quote(usable ? (currency ? currency.decimal(usable.value) : usable.value.toFixed(2)) : ''),
       text(status),
       text(isoTime(price?.at)),
     ].join(',');
   });
-  return BOM + [headers.map(text).join(','), ...rows].join(EOL) + EOL;
+  return (
+    BOM +
+    [
+      headers(currency?.code ?? 'EUR')
+        .map(text)
+        .join(','),
+      ...rows,
+    ].join(EOL) +
+    EOL
+  );
 }
 
-export function storageCsv(units: State['units'], market: Market, prices: State['prices']): string {
+export function storageCsv(
+  units: State['units'],
+  market: Market,
+  prices: State['prices'],
+  currency?: DisplayMoney
+): string {
   if (!units.length || units.some((unit) => !unit.loaded || unit.count !== unit.items.length))
     throw Error('Wait for all storage units to load before exporting.');
   return units
     .map((unit, i) => {
-      const csv = inventoryCsv(unit.items, unit.name + ' (#' + unit.id + ')', market, prices);
+      const csv = inventoryCsv(unit.items, unit.name + ' (#' + unit.id + ')', market, prices, currency);
       return i === 0 ? csv : csv.slice(csv.indexOf(EOL) + EOL.length);
     })
     .join('');

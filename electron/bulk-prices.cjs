@@ -29,15 +29,38 @@ async function download(fetch, file, signal, limit) {
   return { data: JSON.parse(Buffer.concat(chunks).toString('utf8')), at };
 }
 
-async function fetchSnapshot(fetch, signal, market = 'steam') {
+async function downloadRates(fetch, signal) {
+  const rates = await download(fetch, 'exchange_rates.json', signal, 65536);
+  const { USD, EUR } = rates.data;
+  if (USD !== 1 || !Number.isFinite(EUR) || EUR <= 0 || EUR > 10)
+    throw Error('Invalid conversion rate');
+  return rates;
+}
+
+// All three catalogs and the display currency share a single public request.
+// Cancelling one inventory scan must not cancel another consumer's request.
+function createRateSource(fetch) {
+  let current, pending, refreshAt = 0;
+  return function read() {
+    if (current && Date.now() < refreshAt) return Promise.resolve(current);
+    pending ??= downloadRates(fetch, AbortSignal.timeout(12000))
+      .then((rates) => {
+        current = rates;
+        refreshAt = Math.min(Date.now() + HOUR, rates.at + MAX_AGE);
+        return current;
+      })
+      .finally(() => { pending = undefined; });
+    return pending;
+  };
+}
+
+async function fetchSnapshot(fetch, signal, market = 'steam', readRates) {
   if (!['steam', 'csfloat', 'buff163'].includes(market)) throw Error('Unsupported market');
   const [steam, rates] = await Promise.all([
     download(fetch, market + '.json', signal, 16 * 1024 * 1024),
-    download(fetch, 'exchange_rates.json', signal, 65536),
+    readRates ? readRates() : downloadRates(fetch, signal),
   ]);
   const rate = rates.data.EUR;
-  if (rates.data.USD !== 1 || !Number.isFinite(rate) || rate <= 0 || rate > 10)
-    throw Error('Invalid conversion rate');
   const cents = Object.create(null);
   const fallback = Object.create(null);
   for (const [name, row] of Object.entries(steam.data)) {
@@ -85,7 +108,7 @@ function usable(snapshot) {
 
 // The on-disk snapshot is public market data only. Project inventory names onto
 // it locally. Neither these quotes nor their timestamps enter the Steam ledger.
-function createBulkPrices({ dir, fetch, emit, market = 'steam' }) {
+function createBulkPrices({ dir, fetch, emit, market = 'steam', readRates }) {
   if (!['steam', 'csfloat', 'buff163'].includes(market)) throw Error('Unsupported market');
   const legacy = path.join(dir, 'bulk-' + market + '-eur-v1.json');
   const cache = market === 'steam' ? path.join(dir, 'bulk-steam-eur-v2.json') : legacy;
@@ -133,7 +156,8 @@ function createBulkPrices({ dir, fetch, emit, market = 'steam' }) {
       const feed = await fetchSnapshot(
         fetch,
         AbortSignal.any([ctrl.signal, AbortSignal.timeout(15000)]),
-        market
+        market,
+        readRates
       );
       if (ctrl.signal.aborted) return;
       snapshot = feed;
@@ -200,4 +224,4 @@ function createBulkPrices({ dir, fetch, emit, market = 'steam' }) {
   }
   return { update, preload, pause, quotes };
 }
-module.exports = { createBulkPrices, fetchSnapshot };
+module.exports = { createBulkPrices, fetchSnapshot, createRateSource };

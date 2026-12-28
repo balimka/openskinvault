@@ -418,6 +418,15 @@ h2 small {
 .trend-top > div:first-child {
   min-width: 0;
 }
+.trend:not([data-currency='EUR']) .graph {
+  padding-left: 84px;
+}
+.trend:is([data-currency='RUB'], [data-currency='TRY'], [data-currency='PLN']) .hero-value {
+  font-size: clamp(26px, 2.65vw, 46px);
+}
+.setting select[aria-label='Display currency'] {
+  flex: 0 0 210px;
+}
 .eyeline {
   font-size: 14px;
   line-height: 1.4;

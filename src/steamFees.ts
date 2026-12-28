@@ -1,20 +1,27 @@
-// EUR estimates only. Each copy incurs its own Steam and CS2 fees, in cents.
-export function steamPayout(price: string) {
+// The fee model is in EUR cents. Convert each copy before summing so that
+// the displayed buyer price, fees and net balance exactly in the chosen currency.
+export function steamPayout(price: string, rate = 1, sourceEUR?: number) {
   const match = /^(\d{0,7})(?:[.,](\d{1,2}))?$/.exec(price.trim());
   if (!match) return;
   const gross = Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
-  if (gross < 3) return;
+  if (!Number.isFinite(rate) || rate <= 0 || gross < Math.max(1, Math.round(3 * rate))) return;
+  // Use the original quote when available. Rounding GBP to pennies can lose a euro cent.
+  const euroCents =
+    sourceEUR === undefined ? Math.max(3, Math.round(gross / rate)) : Math.round(sourceEUR * 100);
+  if (!Number.isSafeInteger(euroCents) || euroCents < 3) return;
   // Find the highest wallet credit covered by the buyer price. At fee steps
   // a buyer price can fall between two representable seller amounts.
   let low = 1,
-    high = gross - 2;
+    high = euroCents - 2;
   while (low < high) {
     const net = Math.ceil((low + high) / 2);
     const cost = net + Math.max(1, Math.floor(net / 20)) + Math.max(1, Math.floor(net / 10));
-    if (cost <= gross) low = net;
+    if (cost <= euroCents) low = net;
     else high = net - 1;
   }
-  return { gross, net: low, fees: gross - low };
+  const net = Math.round(low * rate);
+  if (net > gross) return;
+  return { gross, net, fees: gross - net };
 }
 
 type Line = { payout: ReturnType<typeof steamPayout>; quantity: number };

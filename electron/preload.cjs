@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('vault', {
   login: (remember) => ipcRenderer.invoke('vault:login', remember),
   logout: () => ipcRenderer.invoke('vault:logout'),
   refresh: () => ipcRenderer.invoke('vault:refresh'),
+  exchangeRates: () => ipcRenderer.invoke('vault:exchangeRates'),
   prioritize: (names) => ipcRenderer.invoke('vault:prioritize', names),
   setSteamSource: (source) => ipcRenderer.invoke('vault:steamSource', source),
   manage: (account, action) => ipcRenderer.invoke('vault:manage', account, action),
