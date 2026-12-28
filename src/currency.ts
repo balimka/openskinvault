@@ -5,11 +5,13 @@ export const currencies = {
   PLN: 'Polish złoty',
   RUB: 'Russian ruble',
   TRY: 'Turkish lira',
+  CNY: 'Chinese yuan',
+  BRL: 'Brazilian real',
+  CAD: 'Canadian dollar',
 };
 export type Currency = keyof typeof currencies;
 export type ExchangeRates = { at: number; data: Partial<Record<Currency, number>> };
 export const HOUR = 3600000;
-const symbols = { EUR: '€', USD: '$', GBP: '£', PLN: 'zł', RUB: '₽', TRY: '₺' };
 
 export function displayMoney(preference: Currency, rates?: ExchangeRates, now = Date.now()) {
   const eur = rates?.data?.EUR;
@@ -29,17 +31,18 @@ export function displayMoney(preference: Currency, rates?: ExchangeRates, now = 
   const cross = valid ? target / eur : 0;
   const code = preference !== 'EUR' && cross >= 0.1 && cross <= 10000 ? preference : 'EUR';
   const rate = code === 'EUR' ? 1 : cross;
-  const symbol = symbols[code];
   const formatters = [0, 1, 2].map(
     (digits) =>
       new Intl.NumberFormat('en-US', {
         style: 'currency',
         currency: code,
-        currencyDisplay: 'narrowSymbol',
+        // Distinguish Canadian dollars from USD and Chinese yuan from yen.
+        currencyDisplay: code === 'CAD' || code === 'CNY' ? 'symbol' : 'narrowSymbol',
         minimumFractionDigits: digits,
         maximumFractionDigits: digits,
       })
   );
+  const symbol = formatters[2].formatToParts(0).find((part) => part.type === 'currency')!.value;
   function format(value: number, decimals = 2) {
     return formatters[decimals].format(value);
   }

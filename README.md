@@ -70,6 +70,8 @@ If a transfer times out, refresh and check both inventories before trying again.
 
 ## Quick navigation
 
+Choose **Settings → Startup animation** to play the cinematic intro, use the classic greeting or skip both. Press **Esc** during the intro to jump to the greeting.
+
 Press **Ctrl+K** on Windows or Linux, **⌘K** on macOS, or click **Commands** in the sidebar.
 Find a page, jump to a storage unit by name or ID, refresh a connected inventory, or type
 `24h`, `7d` or `30d` to open the corresponding price history. Use the arrow keys to select,
@@ -120,7 +122,7 @@ The tab caches public [CSGO-API](https://github.com/ByMykel/CSGO-API) collection
 
 ## How to read the numbers
 
-**Settings → Display currency** supports EUR (default), USD, GBP, PLN, RUB and TRY. The app remembers your choice on this device. It uses [CSGO Trader exchange rates](https://prices.csgotrader.app/latest/exchange_rates.json) and shows the rate and its timestamp in Settings. It checks hourly and falls back to EUR with a notice if no valid rate from the last 36 hours is available.
+**Settings → Display currency** supports EUR (default), USD, GBP, PLN, RUB, TRY, CNY, BRL and CAD. The app remembers your choice on this device. It uses [CSGO Trader exchange rates](https://prices.csgotrader.app/latest/exchange_rates.json) and shows the rate and its timestamp in Settings. It checks hourly and falls back to EUR with a notice if no valid rate from the last 36 hours is available.
 
 Quotes and price histories stay in EUR. OpenVault applies one rate to every point on a chart so the percentage change reflects the portfolio, excluding currency fluctuations. This preference leaves the Steam Wallet currency unchanged. [Steam uses USD in Türkiye](https://help.steampowered.com/en/faqs/view/2720-4EC7-B95A-1D2A).
 
@@ -175,7 +177,7 @@ The app contacts Steam for sign-in, inventory and public market prices. It fetch
 Use **Node.js 24**, npm and Git on the target operating system. The desktop client uses Electron, React, TypeScript, Vite and SQLite. On Windows PowerShell, use `npm.cmd` if script execution is restricted.
 
 ```powershell
-git clone --branch feature/desktop-platforms https://github.com/balimka/openvault-cs2.git
+git clone https://github.com/balimka/openvault-cs2.git
 cd openvault-cs2
 npm ci
 npm test

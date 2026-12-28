@@ -216,7 +216,7 @@ app.once('browser-window-created', (_, win) => {
     let offlineRates = true;
     ipcMain.handle('vault:exchangeRates', () => offlineRates ? undefined : ({
       at: Date.now() - 60000,
-      data: { USD: 1, EUR: 0.8, GBP: 0.64, PLN: 3.2, RUB: 80, TRY: 40 },
+      data: { USD: 1, EUR: 0.8, GBP: 0.64, PLN: 3.2, RUB: 80, TRY: 40, CNY: 6.4, BRL: 4.8, CAD: 1.36 },
     }));
     await chooseCurrency('TRY');
     await check('Rate unavailable. Showing EUR.');
@@ -228,6 +228,13 @@ app.once('browser-window-created', (_, win) => {
     await check('1 EUR = 1.2500 USD');
     await chooseCurrency('GBP');
     await check('1 EUR = 0.8000 GBP');
+    for (const [code, rate] of [['CAD', '1.7000'], ['BRL', '6.0000'], ['CNY', '8.0000']]) {
+      await chooseCurrency(code);
+      await check('1 EUR = ' + rate + ' ' + code);
+    }
+    await click('nav button:first-child');
+    assert.equal(await js("document.querySelector('.hero-value').innerText"), 'CN¥137,092.00');
+    await click('nav.lower button');
     await chooseCurrency('PLN');
     await check('1 EUR = 4.0000 PLN');
     await capture('currency-settings');
@@ -244,7 +251,7 @@ app.once('browser-window-created', (_, win) => {
     assert.equal(info.status, 'disabled');
     await check(info.version);
     const release = {
-      ...info, status: 'available', next: '0.1.0-alpha.3',
+      ...info, status: 'available', next: '0.1.0-alpha.5',
       notes: 'Example release · Faster price history and improved storage search.',
     };
     web.send('vault:updates', release);

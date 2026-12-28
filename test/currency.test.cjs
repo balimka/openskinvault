@@ -6,7 +6,10 @@ const { inventoryCsv, storageCsv } = require('../src/csv.ts');
 const { steamPayout, payoutTotals } = require('../src/steamFees.ts');
 const { createRateSource, fetchSnapshot } = require('../electron/bulk-prices.cjs');
 const now = Date.now();
-const rates = { at: now - HOUR, data: { EUR: 0.8, USD: 1, GBP: 0.64, PLN: 3.2, TRY: 40, RUB: 80 } };
+const rates = {
+  at: now - HOUR,
+  data: { EUR: 0.8, USD: 1, GBP: 0.64, PLN: 3.2, TRY: 40, RUB: 80, CNY: 6.4, BRL: 4.8, CAD: 1.36 },
+};
 
 test('EUR-based values use the USD cross rate and keep missing values, signs and estimate markers', () => {
   for (const [code, amount] of Object.entries({ EUR: 10, USD: 12.5, GBP: 8, PLN: 40, TRY: 500, RUB: 1000 })) {
@@ -19,6 +22,30 @@ test('EUR-based values use the USD cross rate and keep missing values, signs and
     assert(fx.money(-10).startsWith('-' + fx.symbol));
   }
   assert.equal(displayMoney('USD', rates).money(1000), '$1,250.00');
+});
+test('yuan, reais and Canadian dollars keep their symbols in charts, listing inputs and exports', () => {
+  for (const [code, symbol, price] of [
+    ['CNY', 'CN¥', '80.00'],
+    ['BRL', 'R$', '60.00'],
+    ['CAD', 'CA$', '17.00'],
+  ]) {
+    const fx = displayMoney(code, rates, now);
+    assert.equal(fx.symbol, symbol);
+    assert.equal(fx.valuation(10, true), '≈ ' + symbol + price);
+    assert.equal(fx.decimal(10), price);
+    assert.equal(fx.money(10, 0), symbol + parseInt(price, 10));
+    const payout = steamPayout(fx.decimal(1.15), fx.rate, 1.15);
+    assert.equal(fx.format(payout.net / 100), fx.money(1));
+    const csv = inventoryCsv(
+      [{ id: '1', name: 'Skin', marketName: 'Skin' }],
+      'Inventory',
+      'steam',
+      { Skin: { value: 10 } },
+      fx
+    );
+    assert(csv.includes('Price (' + code + ')'));
+    assert(csv.includes('"' + price + '"'));
+  }
 });
 test('unavailable, stale, future and invalid rates fall back to EUR with no false currency label', () => {
   for (const entry of [
