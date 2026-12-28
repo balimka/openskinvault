@@ -96,7 +96,11 @@
   overflow-wrap: anywhere;
 }
 .inv-list .item-grid {
-  grid-template-columns: minmax(260px, 2.7fr) minmax(55px, 0.56fr) minmax(110px, 0.78fr) minmax(77px, 0.83fr) 110px;
+  grid-template-columns: minmax(260px, 2.7fr) minmax(76px, 0.56fr) minmax(110px, 0.78fr) minmax(104px, 0.83fr) 110px;
+}
+.inv-list .sort {
+  white-space: nowrap;
+  min-height: 36px;
 }
 .inv-list .item-row {
   border-top: 1px solid var(--rule);
@@ -244,7 +248,7 @@
 }
 @media (max-width: 1150px) {
   .inv-list .item-grid {
-    grid-template-columns: minmax(230px, 2fr) 55px minmax(94px, 0.84fr) 81px 98px;
+    grid-template-columns: minmax(230px, 2fr) 71px minmax(94px, 0.84fr) 96px 98px;
     gap: 10px;
   }
   .inv-first .art {
@@ -262,6 +266,6 @@
 }
 @media (max-width: 975px) {
   .inv-list .item-grid {
-    grid-template-columns: minmax(170px, 1fr) 48px 80px 75px 90px;
+    grid-template-columns: minmax(170px, 1fr) 68px 80px 93px 90px;
   }
 }

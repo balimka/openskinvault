@@ -142,6 +142,32 @@ export function Art({ index, item }: { index: number; item?: Item }) {
   );
 }
 const match = (s: string, q: string) => s.toLowerCase().includes(q.trim().toLowerCase());
+function useTableSort<Column extends string>(initial: Column, onChange?: () => void) {
+  const [sort, setSort] = useState(initial);
+  const [asc, setAsc] = useState(false);
+  function header(id: Column, label: string) {
+    const active = sort === id;
+    return (
+      <button
+        className="sort"
+        aria-label={`Sort by ${label}${active ? (asc ? ', ascending' : ', descending') : ''}`}
+        onClick={() => {
+          setAsc(active ? !asc : id === 'name');
+          setSort(id);
+          onChange?.();
+        }}
+      >
+        {label}
+        {active ? <span>{asc ? '↑' : '↓'}</span> : <ArrowUpDown size={12} />}
+      </button>
+    );
+  }
+  return { sort, asc, header };
+}
+function compareNumbers(x: number | undefined, y: number | undefined, asc: boolean) {
+  if (x === undefined || y === undefined) return Number(x === undefined) - Number(y === undefined);
+  return (asc ? 1 : -1) * (x - y);
+}
 export function UnitTable({
   rows,
   days,
@@ -160,8 +186,7 @@ export function UnitTable({
   exportButton?: ReactNode;
 }) {
   const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<'value' | 'count' | 'name' | 'change'>('value');
-  const [asc, setAsc] = useState(false);
+  const { sort, asc, header } = useTableSort<'value' | 'count' | 'name' | 'change'>('value');
   const data = rows
     .map((r, index) => ({
       ...r,
@@ -171,26 +196,9 @@ export function UnitTable({
     .filter((r) => match(r.name + ' ' + r.id, query) || r.items.some((item) => match(item.name, query)));
   const metric = (row: (typeof data)[number]) =>
     sort === 'change' ? row.change?.percent : sort === 'name' ? 0 : row[sort];
-  data.sort((a, b) => {
-    const x = metric(a),
-      y = metric(b);
-    if (x === undefined || y === undefined) return Number(x === undefined) - Number(y === undefined);
-    return (asc ? 1 : -1) * (sort === 'name' ? a.name.localeCompare(b.name) : x - y);
-  });
-  function header(id: typeof sort, label: string) {
-    return (
-      <button
-        className="sort"
-        onClick={() => {
-          setAsc(sort === id ? !asc : id === 'name');
-          setSort(id);
-        }}
-      >
-        {label}
-        {sort === id ? <span>{asc ? '↑' : '↓'}</span> : <ArrowUpDown size={12} />}
-      </button>
-    );
-  }
+  data.sort((a, b) =>
+    sort === 'name' ? (asc ? 1 : -1) * a.name.localeCompare(b.name) : compareNumbers(metric(a), metric(b), asc)
+  );
   return (
     <section className="panel list">
       <div className="section-title">
@@ -292,17 +300,20 @@ export function InventoryList({
 }) {
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
+  const { sort, asc, header } = useTableSort<'quantity' | 'price' | 'value'>('value', () => setPage(0));
   const waiting = new Set(sync?.waiting);
   const unavailable = new Set(sync?.unavailable);
   const inv = useInventoryTools(items, unit, market, query, () => setPage(0), tools);
   const groups = useMemo(() => group(inv.filtered), [inv.filtered]);
-  const results = useMemo(
-    () =>
-      groups.sort(
-        (a, b) => (prices[key(b[0])]?.value || 0) * b.length - (prices[key(a[0])]?.value || 0) * a.length
-      ),
-    [groups, prices]
-  );
+  const results = useMemo(() => {
+    function metric(rows: Item[]) {
+      if (sort === 'quantity') return rows.length;
+      const name = rows[0].marketName;
+      const price = name ? prices[name]?.value : undefined;
+      return sort === 'value' && price !== undefined ? price * rows.length : price;
+    }
+    return [...groups].sort((a, b) => compareNumbers(metric(a), metric(b), asc));
+  }, [groups, prices, sort, asc]);
   const pages = Math.max(1, Math.ceil(results.length / 25));
   const current = Math.min(pages - 1, page);
   const visible = results.slice(current * 25, current * 25 + 25);
@@ -347,9 +358,9 @@ export function InventoryList({
           {inv.checkbox(inv.filtered, 'Select all matching items')}
           <span>Item</span>
         </div>
-        <span>Quantity</span>
-        <span>Unit price</span>
-        <span>Market value</span>
+        <span>{header('quantity', 'Quantity')}</span>
+        <span>{header('price', 'Unit price')}</span>
+        <span>{header('value', 'Market value')}</span>
         <span>Transfer</span>
       </div>
       {visible.map((g, index) => {
