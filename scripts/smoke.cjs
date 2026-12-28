@@ -480,6 +480,43 @@ app.once('browser-window-created', (_, win) => {
     await check('Trade locked · 1');
     for (let i = 0; i < 35 && await js("!!document.querySelector('.inv-lock')"); i++) await sleep(100);
     assert(await js("!document.querySelector('.inv-lock-filter, .inv-lock') && !!document.querySelector('.item-row')"));
+    // Intercept the handoff so no browser or real market session is opened.
+    const links = [];
+    ipcMain.removeHandler('vault:reviewListings');
+    ipcMain.handle('vault:reviewListings', (_, owner, rows) => links.push({owner, rows}));
+    const forSale = [
+      ...copies.map(x => ({ ...x, multiSell: true })),
+      {id:'198', name:'AK-47 | Redline (Field-Tested)', marketName:'AK-47 | Redline (Field-Tested)', float:0.1834},
+    ];
+    web.send('vault:changed', {...live, items:forSale, prices});
+    await sleep(220);
+    await click('.item-grid.columns input');
+    await click('.inv-selection .soft:last-child');
+    await check('Open Steam MultiSell');
+    await check('€6.06');
+    await check('3 trade locked');
+    await check('Individual items');
+    await capture('steam-listings');
+    const setQty = async n => {
+      await js(`(() => {
+        const el = document.querySelector('.listing-grid input');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el, '${n}');
+        el.dispatchEvent(new Event('input',{bubbles:true}));
+      })()`);
+      await sleep(100);
+    };
+    await setQty(4);
+    assert(await js("document.querySelector('.listing-summary button').disabled"));
+    await setQty(2);
+    await check('€4.74');
+    assert.equal(links.length, 0);
+    await click('.listing-summary button');
+    assert.equal(links[0].owner, account.id);
+    assert.deepEqual(links[0].rows.map(x => x.id), ['1','12','2','3']);
+    await click('.listing-single button');
+    assert.equal(links[1].rows[0].id, '198');
+    await click('.listing-dialog .section-title button');
+    await click('.inv-selection .link');
     web.send('vault:changed', {
       ...live,
       items: [

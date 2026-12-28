@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeftRight, ChevronDown, Download, LockKeyhole, Pencil, X } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown, Download, LockKeyhole, Pencil, Store, X } from 'lucide-react';
+import { ListingDialog } from './ListingDialog';
 import { inventoryCsv } from './csv';
 import {
   type Item,
@@ -67,6 +68,7 @@ export function useInventoryTools(
   const [expanded, expand] = useState('');
   const [limit, setLimit] = useState(25);
   const [panel, setPanel] = useState<Panel>();
+  const [listing, setListing] = useState<Item[]>();
   const [target, setTarget] = useState('');
   const [name, setName] = useState('');
   const [dest, setDest] = useState('');
@@ -255,8 +257,18 @@ export function useInventoryTools(
             <ArrowLeftRight size={15} />
             {unit ? 'Move out' : 'Move in'} ({selected.length})
           </button>
+          {!unit && (
+            <button
+              className="soft"
+              disabled={busy || picked.length !== selected.length}
+              onClick={() => setListing(picked)}
+            >
+              <Store size={15} /> Sell on Steam
+            </button>
+          )}
         </div>
       )}
+      {listing && <ListingDialog items={listing} state={state} close={() => setListing(undefined)} />}
       {report && (
         <div className="inv-report" role="status">
           {report}

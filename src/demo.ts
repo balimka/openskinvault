@@ -103,6 +103,7 @@ export function sample(now: number): State {
             { name: 'Sticker | Paris 2023 Gold', slot: 1 },
           ];
       } else if (name.endsWith('Case')) {
+        row.multiSell = true;
         row.rarity = 'Base Grade';
         row.container = { type: 'Case', keyDef: 1, keyName: name + ' Key' };
       }

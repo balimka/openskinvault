@@ -3,6 +3,7 @@ export type Item = {
   id: string;
   name: string;
   marketName?: string;
+  multiSell?: boolean;
   image?: string;
   category?: string;
   trade?: TradeItem;
@@ -106,6 +107,7 @@ export type InventoryAction =
   | { type: 'open'; id: string; key?: string }
   | { type: 'batch'; unit: string; ids: string[]; direction: Direction };
 export interface Vault {
+  reviewListings(owner: string, rows: { id: string; name: string }[]): Promise<void>;
   manage(account: string, action: InventoryAction): Promise<{ message: string; done?: number }>;
   onBatch(callback: (done: number, total: number) => void): () => void;
   stopBatch(): Promise<void>;

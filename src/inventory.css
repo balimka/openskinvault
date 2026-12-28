@@ -85,8 +85,10 @@
   background: var(--ink);
   color: white;
 }
-.inv-selection .soft {
+.inv-selection .link + .soft {
   margin-left: auto;
+}
+.inv-selection .soft {
   background: var(--lime);
   color: var(--ink);
 }

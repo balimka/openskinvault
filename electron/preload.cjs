@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('vault', {
   setSteamSource: (source) => ipcRenderer.invoke('vault:steamSource', source),
   manage: (account, action) => ipcRenderer.invoke('vault:manage', account, action),
   stopBatch: () => ipcRenderer.invoke('vault:stopBatch'),
+  reviewListings: (owner, rows) => ipcRenderer.invoke('vault:reviewListings', owner, rows),
   onBatch(callback) {
     const handler = (_event, done, total) => callback(done, total);
     ipcRenderer.on('vault:batch', handler);

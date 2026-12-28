@@ -93,6 +93,13 @@ function describeItem(item, data) {
     }
     if (category === 'Keys') out.keyDef = def;
     if (row.marketable === true && known) out.marketName = name;
+    if (
+      out.marketName &&
+      ((category === 'Cases' && !name.includes('Souvenir')) ||
+        category === 'Stickers' ||
+        category === 'Patches' ||
+        (category === 'Graffiti' && name.startsWith('Sealed Graffiti |')))
+    ) out.multiSell = true;
     if (typeof row.image === 'string' && /^https:\/\/[\w.-]+\.steamstatic\.com\//.test(row.image))
       out.image = row.image;
     return out;

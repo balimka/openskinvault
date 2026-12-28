@@ -5,6 +5,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { confirmTrade } = require('./confirm.cjs');
 const { createUpdates } = require('./updates.cjs');
+const { listingUrl } = require('./listings.cjs');
 
 const { macStartup, linuxStartup, launchMode, backgroundFlag } = require('./desktop.cjs');
 const title = 'OpenVault CS2';
@@ -545,6 +546,11 @@ function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu
       api('refresh', () => runtime.refresh());
       api('prioritize', (names) => runtime.prioritize(names));
       api('steamSource', (source) => runtime.setSteamSource(source));
+      api('reviewListings', (owner, selection) => {
+        if (smoke || quitting || !win.isVisible() || updates.read().status === 'installing')
+          throw Error('Inventory unavailable.');
+        return shell.openExternal(listingUrl(state(), owner, selection));
+      });
       api('saveCsv', async (content) => {
         if (
           typeof content !== 'string' ||
