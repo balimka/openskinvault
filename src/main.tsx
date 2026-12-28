@@ -30,6 +30,9 @@ import {
   X,
 } from 'lucide-react';
 import { saveInventory } from './InventoryTools';
+import { CommandMenu, type Command } from './CommandMenu';
+import { transitionPage } from './navigation';
+import { RollingNumber } from './RollingNumber';
 import { storageCsv } from './csv';
 import { sample } from './demo';
 import { UpdateSetting, useUpdates } from './Updates';
@@ -304,10 +307,18 @@ function App() {
   }, [isDemo]);
   function go(p: Page, r?: Row) {
     if (busy && ['Trade Ups', 'Inventory', 'Storage units'].includes(page)) return;
-    if (p !== 'Price history') setHistoryMarket(undefined);
-    setPage(p);
-    setUnit(r?.id || '');
-    window.scrollTo(0, 0);
+    const target = r?.id || '';
+    if (p === page && unitID === target) {
+      window.scrollTo(0, 0);
+      return;
+    }
+    const order: readonly Page[] = [...pages.map(([name]) => name), 'Settings'];
+    transitionPage(() => {
+      if (p !== 'Price history') setHistoryMarket(undefined);
+      setPage(p);
+      setUnit(target);
+      window.scrollTo(0, 0);
+    }, p === page ? !r : order.indexOf(p) < order.indexOf(page));
   }
   function open(r: Row) {
     go('Storage units', r);
@@ -327,6 +338,13 @@ function App() {
   function showLogin() {
     setRemember(false);
     setLogin(true);
+  }
+  function refreshInventory() {
+    if (!api || !connected || busy) return;
+    void act(
+      () => api.refresh(),
+      sales ? 'Inventory refreshed.' : 'Inventory refreshed. Prices update in the background.'
+    );
   }
   function closeLogin() {
     setLogin(false);
@@ -373,11 +391,60 @@ function App() {
       OpenVault
     </span>
   );
+  const commands: Command[] = [
+    ...([...pages, ['Settings', Settings2]] as const).map(
+      ([name, icon]): Command => ({
+        id: name,
+        section: 'Pages',
+        label: name,
+        icon,
+        current: name === page && !unit,
+        run: () => go(name),
+      })
+    ),
+    ...(isDemo || connected
+      ? [
+          {
+            id: 'steam',
+            section: 'Actions' as const,
+            label: isDemo ? 'Connect Steam' : 'Refresh inventory',
+            icon: isDemo ? UserRound : RefreshCw,
+            run: isDemo ? showLogin : refreshInventory,
+          },
+        ]
+      : []),
+    ...[1, 7, 30].map(
+      (range): Command => ({
+        id: 'history-' + range,
+        section: 'Actions',
+        icon: ChartNoAxesCombined,
+        label: 'Price history · ' + (range === 1 ? '24 hours' : range + ' days'),
+        keywords: range === 1 ? '24h 1d' : range + 'd',
+        run: () => {
+          setDays(range);
+          setSeries('total');
+          go('Price history');
+        },
+      })
+    ),
+    ...rows.map(
+      (row): Command => ({
+        id: 'unit-' + row.id,
+        section: 'Storage units',
+        icon: Box,
+        label: row.name,
+        detail: count(row.count) + ' items',
+        keywords: '#' + row.id,
+        current: unit?.id === row.id,
+        run: () => open(row),
+      })
+    ),
+  ];
   const shell = (
     <div className="shell" inert={welcome}>
       <aside>
         {brand}
-        <div className="nav-label">CS2 workspace</div>
+        <CommandMenu commands={commands} disabled={!!welcome || busy || !!login || !!transfer} />
         <nav>
           {pages.map(([name, Icon]) => (
             <button key={name} onClick={() => go(name)} aria-current={page === name ? 'page' : undefined}>
@@ -477,12 +544,7 @@ function App() {
                 <button
                   className="primary"
                   disabled={busy || !connected}
-                  onClick={() =>
-                    void act(
-                      () => api!.refresh(),
-                      sales ? 'Inventory refreshed.' : 'Inventory refreshed. Prices update in the background.'
-                    )
-                  }
+                  onClick={refreshInventory}
                 >
                   <RefreshCw size={17} className={busy ? 'spin' : ''} />
                   Refresh
@@ -936,7 +998,7 @@ function Metric({ icon, label, text }: { icon: ReactNode; label: string; text: R
       <span>{icon}</span>
       <div>
         <small>{label}</small>
-        <strong>{text}</strong>
+        <strong>{typeof text === 'string' ? <RollingNumber value={text} /> : text}</strong>
       </div>
     </div>
   );

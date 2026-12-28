@@ -33,6 +33,7 @@ import { Spark, Change } from './Chart';
 import { Price } from './Price';
 import { useInventoryTools, type ManagerProps } from './InventoryTools';
 import { Crate } from './Crate';
+import { RollingNumber } from './RollingNumber';
 
 const colors = ['#b4ff00', '#002340', '#40c9b0', '#9299fa', '#ffbf62'];
 export function Breakdown({ rows }: { rows: Row[] }) {
@@ -84,7 +85,11 @@ export function Breakdown({ rows }: { rows: Row[] }) {
               })}
             </svg>
             <div className="ring-label">
-              <strong>{count(active !== undefined && sorted[active] ? sorted[active][1] : total)}</strong>
+              <strong>
+                <RollingNumber
+                  value={count(active !== undefined && sorted[active] ? sorted[active][1] : total)}
+                />
+              </strong>
               <span>{active !== undefined && sorted[active] ? sorted[active][0] : 'Total items'}</span>
             </div>
           </div>
@@ -234,7 +239,7 @@ export function UnitTable({
           </span>
           <span className="capacity">
             <span>
-              {count(r.count)} <i>/ 1,000</i>
+              <RollingNumber value={count(r.count)} /> <i>/ 1,000</i>
             </span>
             <i className="meter">
               <i style={{ width: Math.min(100, r.count / 10) + '%' }} />
@@ -419,7 +424,9 @@ export function InventoryList({
                   </span>
                 </span>
               </div>
-              <span>{count(g.length)}</span>
+              <span>
+                <RollingNumber value={count(g.length)} />
+              </span>
               <span className={'price-cell' + (active ? ' fetching' : '')} aria-busy={loading}>
                 {paused ? <PauseCircle size={15} /> : loading && <LoaderCircle size={15} className="spin" />}
                 {(!loading || q) && <Price items={[item]}>{valuation(q?.value, q?.estimated)}</Price>}

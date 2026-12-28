@@ -13,6 +13,7 @@ import {
 } from './model';
 
 import { Price } from './Price';
+import { RollingNumber } from './RollingNumber';
 
 function coordinates(
   points: Quote[],
@@ -66,9 +67,10 @@ export function Change({ change, large = false }: { change: ReturnType<typeof de
       title={sign + euro(Math.abs(diff))}
     >
       <Icon size={large ? 17 : 15} strokeWidth={2.25} />
-      {large || percent === undefined ? sign + euro(Math.abs(diff)) : ''}
-      {percent !== undefined &&
-        (large ? ' (' + Math.abs(percent).toFixed(2) + '%)' : sign + Math.abs(percent).toFixed(2) + '%')}
+      {(large || percent === undefined) && <RollingNumber value={sign + euro(Math.abs(diff))} />}
+      {percent !== undefined && (
+        <RollingNumber value={(large ? ' (' : sign) + Math.abs(percent).toFixed(2) + (large ? '%)' : '%')} />
+      )}
     </span>
   );
 }

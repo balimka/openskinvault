@@ -2,6 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, ChevronLeft, ChevronRight, RotateCcw, Store, X } from 'lucide-react';
 import { count, euro, group, type Item, type State } from './model';
 import { PriceContext } from './Price';
+import { RollingNumber } from './RollingNumber';
 import { steamPayout, payoutTotals } from './steamFees';
 import './listings.css';
 
@@ -142,15 +143,21 @@ export function ListingDialog({ items, state, close }: Props) {
             <div className="listing-totals" aria-live="polite">
               <div>
                 <small>Buyers pay</small>
-                <strong>{covered ? money(total.gross) : '—'}</strong>
+                <strong>
+                  <RollingNumber value={covered ? money(total.gross) : '—'} />
+                </strong>
               </div>
               <div>
                 <small>Steam + CS2 fees</small>
-                <strong>{covered ? '−' + money(total.fees) : '—'}</strong>
+                <strong>
+                  <RollingNumber value={covered ? '−' + money(total.fees) : '—'} />
+                </strong>
               </div>
               <div>
                 <small>{total.missing ? 'You receive · subtotal' : 'You receive · all items'}</small>
-                <strong>{covered ? money(total.net) : '—'}</strong>
+                <strong>
+                  <RollingNumber value={covered ? money(total.net) : '—'} />
+                </strong>
               </div>
             </div>
             <small className="listing-coverage">

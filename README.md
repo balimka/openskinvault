@@ -68,6 +68,14 @@ Choose **Remember me on this PC** before requesting a code if you want to reconn
 
 If a transfer times out, refresh and check both inventories before trying again. OpenVault never retries a move automatically.
 
+## Quick navigation
+
+Press **Ctrl+K** on Windows or Linux, **⌘K** on macOS, or click **Commands** in the sidebar.
+Find a page, jump to a storage unit by name or ID, refresh a connected inventory, or type
+`24h`, `7d` or `30d` to open the corresponding price history. Use the arrow keys to select,
+Enter to open and Esc to dismiss. Page transitions and rolling digits follow your system’s
+reduced motion preference.
+
 ## Inventory tools
 
 [![Selecting a specific skin by float and stickers](docs/asset-tools.png)](docs/asset-tools.png)

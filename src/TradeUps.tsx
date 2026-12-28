@@ -2,6 +2,7 @@ import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUpFromLine, ArrowUpRight, Check, FlaskConical, ImageOff, Plus, Search, X } from 'lucide-react';
 import { type State, type Market, type Catalog, type Item, euro, marketNames, timestamp } from './model';
 import { MarketSelect } from './Price';
+import { RollingNumber } from './RollingNumber';
 import { forecast, valueContract, candidates, size, fits, type TradeIndex, type Picked } from './trade';
 import { example, samplePrice, samples } from './tradeDemo';
 import './trade.css';
@@ -255,17 +256,21 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
         </div>
         <div>
           <small>Input cost</small>
-          <strong>{euro(cost)}</strong>
+          <strong>
+            <RollingNumber value={euro(cost)} />
+          </strong>
         </div>
         <div>
           <small>Expected value</small>
-          <strong>{euro(expected)}</strong>
+          <strong>
+            <RollingNumber value={euro(expected)} />
+          </strong>
         </div>
         <div>
           <small>Expected profit</small>
           <strong className={gain == null ? '' : gain < 0 ? 'tu-down' : 'tu-up'}>
             {gain != null && gain > 0 ? '+' : ''}
-            {euro(gain)}
+            <RollingNumber value={euro(gain)} />
           </strong>
         </div>
         <MarketSelect label="Trade-up market" market={market} change={setMarket} />

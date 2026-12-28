@@ -91,14 +91,6 @@ aside {
 .brand img {
   width: 44px;
 }
-.nav-label {
-  color: #8aa0b1;
-  text-transform: uppercase;
-  letter-spacing: 1.75px;
-  font-size: 10px;
-  font-weight: 660;
-  margin: 45px 17px 15px;
-}
 nav {
   display: grid;
   gap: 7px;
@@ -629,7 +621,7 @@ h2 small {
   letter-spacing: -0.9px;
   line-height: 1.2;
 }
-.ring-label span {
+.ring-label > span {
   color: var(--muted);
   font-size: 12px;
   margin-top: 1px;
@@ -1362,7 +1354,6 @@ dialog::backdrop {
   .brand {
     margin-bottom: 28px;
   }
-  .nav-label,
   .rail-status,
   .rail-account button,
   .rail-account div,
@@ -1391,9 +1382,6 @@ dialog::backdrop {
 @media (max-height: 760px) {
   .rail-gap {
     min-height: 12px;
-  }
-  .nav-label {
-    margin-block: 22px 10px;
   }
   .price-progress {
     margin-bottom: 10px;

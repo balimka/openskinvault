@@ -21,7 +21,7 @@ const fail = (error) => {
 };
 process.on('uncaughtException', fail);
 process.on('unhandledRejection', fail);
-setTimeout(() => fail(Error('Timeout')), 90000);
+setTimeout(() => fail(Error('Timeout')), 120000);
 app.once('browser-window-created', (_, win) => {
   const web = win.webContents;
   web.on('preload-error', (_e, _path, error) => fail(error));
@@ -47,9 +47,23 @@ app.once('browser-window-created', (_, win) => {
     assert(await js('document.documentElement.scrollWidth <= innerWidth'), 'horizontal overflow at ' + name);
     fs.writeFileSync(path.join(folder, name + '.png'), (await frame(web)).toPNG());
   };
+  async function waitForNavigation() {
+    // Hidden test windows can defer the snapshot and React's page update until the next frame.
+    if (await js("document.documentElement.matches(':active-view-transition')")) {
+      await frame(web);
+      await js('document.activeViewTransition?.updateCallbackDone.then(() => true) ?? true');
+    }
+  }
   const click = async (sel) => {
-    await js('document.querySelector(' + JSON.stringify(sel) + ').click()');
+    // A newly mounted page may still be loading data over IPC, e.g. the trade catalog.
+    const target = 'document.querySelector(' + JSON.stringify(sel) + ')';
+    for (let i = 0; !await js('!!' + target); i++) {
+      if (i >= 20) throw Error('Missing click target ' + sel + ' on ' + await js("document.querySelector('main h1')?.innerText"));
+      await sleep(100);
+    }
+    await js(target + '.click()');
     await sleep(130);
+    await waitForNavigation();
   };
   const check = async (text) =>
     assert(await js('document.body.innerText.includes(' + JSON.stringify(text) + ')'), text);
@@ -62,10 +76,12 @@ app.once('browser-window-created', (_, win) => {
     assert.equal(await js("getComputedStyle(" + target + ", '::picker(select)').borderRadius"), '16px');
     assert.equal(await js("getComputedStyle(" + target + ".selectedOptions[0]).backgroundColor"), 'rgb(180, 255, 0)');
   }
-  async function press(keyCode) {
-    web.sendInputEvent({ type: 'keyDown', keyCode });
-    web.sendInputEvent({ type: 'keyUp', keyCode });
+  const commandKey = [process.platform === 'darwin' ? 'meta' : 'control'];
+  async function press(keyCode, modifiers = []) {
+    web.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
+    web.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
     await sleep(150);
+    await waitForNavigation();
   }
   async function waitForOverview() {
     for (let i = 0; i < 70 && await js("!!document.querySelector('.welcome')"); i++) await sleep(100);
@@ -78,10 +94,25 @@ app.once('browser-window-created', (_, win) => {
     await waitForOverview();
     await check('Demo mode');
     // Let GitHub previews show the entire table without scrollbars or mid-transition frames.
-    const still = '* { transition: none !important; animation: none !important }';
+    const still = '*, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { transition: none !important; animation: none !important }';
     const freeze = await web.insertCSS(still);
     win.setContentSize(1440, 1060);
     await capture('overview');
+    assert(await js("document.querySelector('.hero-value .rolling').getAttribute('aria-label') === document.querySelector('.hero-value').innerText"));
+    await press('K', commandKey);
+    assert(await js("document.activeElement.matches('.commands[open] [role=combobox]')"));
+    await press('Down');
+    assert.equal(await js("document.querySelector('.command-option[aria-selected=true] span').innerText"), 'Storage units');
+    await press('Escape');
+    assert(await js("!document.querySelector('.commands[open]')"));
+    await click('.command-trigger');
+    await web.insertText('premium');
+    await sleep(100);
+    assert.equal(await js("document.querySelector('.command-option[aria-selected=true] span').innerText"), 'Premium skins');
+    await press('Enter');
+    await check('Premium skins');
+    await check('Stored items');
+    await click('nav button:first-child');
     await click('.segments button:nth-child(2)');
     await check('Past 7 days');
     await click('.unit-row');
@@ -110,6 +141,8 @@ app.once('browser-window-created', (_, win) => {
     await check('Paris 2023 Holo');
     await click('.inv-asset button.soft');
     await check('Equip skin');
+    await press('K', commandKey);
+    assert(await js("!!document.querySelector('.inv-dialog[open]') && !document.querySelector('.commands[open]')"));
     assert(await js("document.querySelector('.inv-dialog .primary').disabled"));
     await click('.inv-dialog .icon-btn');
     await click('.inv-asset input');

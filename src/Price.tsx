@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { RollingNumber } from './RollingNumber';
 import {
   count,
   marketIds,
@@ -90,7 +91,7 @@ export function Price({
       onMouseLeave={hide}
       onBlur={hide}
     >
-      {children}
+      {typeof children === 'string' ? <RollingNumber value={children} /> : children}
       {partial && <sup aria-label="Partial value">*</sup>}
       {box &&
         createPortal(

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ChevronRight, LoaderCircle } from 'lucide-react';
 import { count, group, key, timestamp, valuation, type Catalog, type Item, type State } from './model';
 import './markets.css';
+import { RollingNumber } from './RollingNumber';
 
 const labels = ['Steam', 'CSFloat', 'BUFF163'];
 function compare(
@@ -66,7 +67,7 @@ export function Markets({
     setScope(id);
     setQuery('');
   };
-  function cell(s: (typeof totals)[number], i: number, n: number) {
+  function cell(s: (typeof totals)[number], i: number, n: number, animate = false) {
     const feed = feeds[i - 1];
     if (i && !feed)
       return feed === undefined && connected ? (
@@ -77,9 +78,10 @@ export function Markets({
       ) : (
         <span>Unavailable</span>
       );
+    const text = valuation(s.qty || !n ? s.cents / 100 : undefined, s.estimated);
     return (
       <>
-        <b>{valuation(s.qty || !n ? s.cents / 100 : undefined, s.estimated)}</b>
+        <b>{animate ? <RollingNumber value={text} /> : text}</b>
         <small>
           {count(s.qty)} / {count(n)} priced
         </small>
@@ -126,7 +128,7 @@ export function Markets({
         {labels.map((label, i) => (
           <div className="panel" key={label}>
             <strong>{label}</strong>
-            <div>{cell(totals[i], i, size)}</div>
+            <div>{cell(totals[i], i, size, true)}</div>
             <small>
               {!i
                 ? state.steamSource === 'sales'
