@@ -64,6 +64,10 @@ async function fetchSnapshot(fetch, signal, market = 'steam', readRates) {
   ]);
   const rate = rates.data.EUR;
   const cents = Object.create(null);
+  const nativeRate = market === 'buff163' ? rates.data.CNY : 1;
+  const needsFX = ['csfloat','buff163','csmoney'].includes(market);
+  const nativeCents = needsFX && Number.isFinite(nativeRate) && nativeRate > 0
+    ? Object.create(null) : undefined;
   const fallback = Object.create(null);
   for (const [name, row] of Object.entries(catalog.data)) {
     if (!name || name.length > 512) continue;
@@ -83,12 +87,16 @@ async function fetchSnapshot(fetch, signal, market = 'steam', readRates) {
       const usd = market === 'skinport' ? row?.starting_at
         : market === 'csmoney' ? row?.price : row?.starting_at?.price;
       const value = Number.isFinite(usd) && Math.round(usd * rate * 100);
-      if (validCents(value)) cents[name] = value;
+      if (validCents(value)) {
+        cents[name] = value;
+        if (nativeCents) nativeCents[name] = Math.round(usd * nativeRate * 100);
+      }
     }
   }
   if (!Object.keys(cents).length) throw Error('No prices in catalog');
   return {
     cents,
+    ...(nativeCents && {nativeCents, eurPerUnit:rate/nativeRate}),
     fallback,
     at: catalog.at,
     expires: Math.min(catalog.at, rates.at) + MAX_AGE,
@@ -119,6 +127,13 @@ function createBulkPrices({ dir, fetch, emit, market = 'steam', readRates }) {
   const cache = market === 'steam' ? path.join(dir, 'bulk-steam-eur-v2.json') : legacy;
   let snapshot, active, controller, timer, pending;
   let retryAt = 0;
+  function settlement(prices) {
+    if (!snapshot.nativeCents || !(snapshot.eurPerUnit > 0)) return {};
+    // Project only the requested names, as with EUR prices.
+    const nativeCents = Object.create(null);
+    for(const name of Object.keys(prices)) nativeCents[name]=snapshot.nativeCents[name];
+    return {nativeCents,eurPerUnit:snapshot.eurPerUnit};
+  }
   function show() {
     if (!active) return;
     if (!usable(snapshot)) return emit(undefined);
@@ -134,7 +149,7 @@ function createBulkPrices({ dir, fetch, emit, market = 'steam', readRates }) {
     };
     for (const item of active.items) add(item);
     for (const unit of active.units) for (const item of unit.items) add(item);
-    emit({ at: snapshot.at, fetched: snapshot.fetched, expires: snapshot.expires, prices, fallback });
+    emit({ at: snapshot.at, fetched: snapshot.fetched, expires: snapshot.expires, prices, fallback, ...settlement(prices) });
   }
   async function load(ctrl) {
     if (!snapshot) {
@@ -149,7 +164,8 @@ function createBulkPrices({ dir, fetch, emit, market = 'steam', readRates }) {
         if (usable(stored)) {
           snapshot = stored;
           // A v1 snapshot can cover startup while we fetch the longer sales windows.
-          if (market === 'steam' && !stored.fallback) snapshot.fetched = 0;
+          if ((market === 'steam' && !stored.fallback) ||
+              (['csfloat','buff163','csmoney'].includes(market) && !stored.nativeCents)) snapshot.fetched = 0;
           show();
         }
       } catch {
@@ -221,7 +237,7 @@ function createBulkPrices({ dir, fetch, emit, market = 'steam', readRates }) {
       const value = snapshot.cents[name];
       if (validCents(value)) prices[name] = value / 100;
     }
-    return { prices, at: snapshot.at, fetched: snapshot.fetched, expires: snapshot.expires };
+    return { prices, ...settlement(prices), at: snapshot.at, fetched: snapshot.fetched, expires: snapshot.expires };
   }
   // Warm the public cache in parallel with the initial storage scan.
   function preload() {

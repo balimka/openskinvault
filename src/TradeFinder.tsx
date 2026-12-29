@@ -4,7 +4,7 @@ import { MarketSelect } from './Price';
 import { tr } from './i18n';
 import { count, percentLabel, type Market, type Catalog, type State } from './model';
 import { poolNames, type Picked, type TradeIndex } from './trade';
-import { safeInput, type SearchResult } from './finder';
+import { feeLabels, feeSchedule, safeInput, selectMatches, type SearchResult } from './finder';
 import { useCurrency } from './useCurrency';
 import { demoQuote } from './tradeDemo';
 
@@ -19,6 +19,8 @@ type Props = {
   now: number;
   demo: boolean;
   busy: boolean;
+  unique: boolean;
+  setUnique: (value: boolean) => void;
 };
 
 function snapshot({ all, index, book, feed, market, now, demo }: Props, location: string, grade: string) {
@@ -55,6 +57,7 @@ function snapshot({ all, index, book, feed, market, now, demo }: Props, location
     active?.at,
     active?.fetched,
     active?.expires,
+    active?.eurPerUnit,
     rows.map((x) => [x.item.id, x.item.marketName, x.unit, x.trade.key, x.trade.wear, x.trade.st]),
     prices,
   ]);
@@ -62,7 +65,7 @@ function snapshot({ all, index, book, feed, market, now, demo }: Props, location
 }
 
 export function TradeFinder(props: Props) {
-  const { all, index, market, change, load, busy, demo } = props;
+  const { all, index, market, change, load, busy, demo, unique, setUnique } = props;
   const { money, rate } = useCurrency();
   const [location, setLocation] = useState('');
   const [grade, setGrade] = useState('');
@@ -95,6 +98,8 @@ export function TradeFinder(props: Props) {
     }
     async function run() {
       const quotes = { ...prices };
+      const fees = feeSchedule(market, demo, active);
+      if (market !== 'steam' && market !== 'skinport' && !fees.eurPerUnit) return fail();
       // Read only the existing local catalog. Never query Steam per combination.
       for (let i = 0; i < missing.length; i += 2048) {
         const batch = await window.vault!.tradePrices(market, missing.slice(i, i + 2048));
@@ -107,6 +112,7 @@ export function TradeFinder(props: Props) {
         )
           throw Error('Price snapshot changed');
         Object.assign(quotes, batch.prices);
+        if (fees.nativeCents) Object.assign(fees.nativeCents, batch.nativeCents);
       }
       worker = new Worker(new URL('./finder.worker.ts', import.meta.url), { type: 'module' });
       worker.onerror = fail;
@@ -124,7 +130,7 @@ export function TradeFinder(props: Props) {
         index: { pools: index.pools },
         prices: quotes,
         deep,
-        steam: market === 'steam',
+        fees,
       });
     }
     void run().catch(fail);
@@ -133,12 +139,12 @@ export function TradeFinder(props: Props) {
       worker?.terminate();
     };
   }, [key, retry]);
-  const matches = useMemo(() => {
-    const list = data?.matches.filter((x) => x.chance * 100 + 1e-8 >= minimum) ?? [];
-    if (sort === 'chance') list.sort((a, b) => b.chance - a.chance);
-    if (sort === 'roi') list.sort((a, b) => b.gain / b.cost - a.gain / a.cost);
-    return list.slice(0, 50);
-  }, [data, minimum, sort]);
+  const filtered = useMemo(
+    () => selectMatches(data?.matches ?? [], minimum, sort, unique),
+    [data, minimum, sort, unique]
+  );
+  const matches = filtered.slice(0, 50);
+  const feeMoney = (v: number) => (v > 0 && v * rate < 0.005 ? '<' + money(0.01 / rate) : money(v));
   const byID = new Map(rows.map((x) => [x.item.id, x]));
   return (
     <>
@@ -148,7 +154,9 @@ export function TradeFinder(props: Props) {
           <div>
             <h2>{tr('Profit finder')}</h2>
             <small>
-              {market === 'steam' ? tr('Full input cost · Steam sale fee deducted') : tr('before fees')}
+              {market === 'steam'
+                ? tr('Full input cost · Steam sale fee deducted')
+                : tr('Sale fee deducted') + ' · ' + feeLabels[market]}
             </small>
           </div>
         </div>
@@ -231,9 +239,28 @@ export function TradeFinder(props: Props) {
             <option value="roi">ROI ↓</option>
           </select>
         </div>
+        <div className="finder-distinct">
+          <label>
+            <input type="checkbox" checked={unique} onChange={(e) => setUnique(e.target.checked)} />
+            {tr('No shared items')}
+          </label>
+          {data && (
+            <small>
+              {tr('Showing')} {count(matches.length)} / {count(filtered.length)}
+            </small>
+          )}
+          {unique && matches.length > 0 && (
+            <b>
+              {tr('Combined expected profit')} +{feeMoney(matches.reduce((s, m) => s + m.gain, 0))}
+            </b>
+          )}
+        </div>
         <p>
+          {unique
+            ? tr('Keeps the highest ranked contracts first. Each item is used at most once.')
+            : tr('Contracts may share items.')}{' '}
           {tr(
-            'Estimates only. You can lose money. Results may share items. Loading a contract replaces your selection without moving or consuming skins.'
+            'Estimated after sale fees. Withdrawal fees excluded. Losses are possible. Loading replaces your selection only.'
           )}
         </p>
         <div role="status">
@@ -295,6 +322,9 @@ export function TradeFinder(props: Props) {
                 <b className="finder-up">
                   +{m.gain * rate < 0.005 ? '<' + money(0.01 / rate) : money(m.gain)}
                 </b>
+                <small>
+                  {tr('Avg. fee')} {feeMoney(m.fee)}
+                </small>
                 <small>ROI {percentLabel((100 * m.gain) / m.cost, 1)}</small>
               </div>
               <div>

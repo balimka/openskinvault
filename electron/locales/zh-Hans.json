@@ -900,5 +900,15 @@
   "Quick scan": "快速扫描",
   "Deep Scan": "深度扫描",
   "Optimizes collection mixes across wear ranges. Up to 60,000 combinations.": "根据磨损区间优化收藏品组合。最多检查 60,000 种组合。",
-  "Quick scan by price and float.": "按价格和磨损值快速扫描。"
+  "Quick scan by price and float.": "按价格和磨损值快速扫描。",
+  "Sale fee deducted": "已扣除出售手续费",
+  "Deduct sale fee": "扣除出售手续费",
+  "Complete the selection to see estimated profit after sale fees.": "完成选择即可查看扣除出售手续费后的预期利润。",
+  "No shared items": "物品不重复",
+  "Showing": "显示",
+  "Combined expected profit": "预期总利润",
+  "Keeps the highest ranked contracts first. Each item is used at most once.": "优先选取排名靠前的合同。每件物品最多使用一次。",
+  "Contracts may share items.": "不同合同可能使用相同物品。",
+  "Estimated after sale fees. Withdrawal fees excluded. Losses are possible. Loading replaces your selection only.": "估算已扣除出售手续费，不含提现费用。可能亏损。载入仅替换当前选择。",
+  "Avg. fee": "平均手续费"
 }

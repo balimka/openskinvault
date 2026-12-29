@@ -900,5 +900,15 @@
   "Quick scan": "Schnellsuche",
   "Deep Scan": "Tiefensuche",
   "Optimizes collection mixes across wear ranges. Up to 60,000 combinations.": "Optimiert Sammlungen nach Abnutzung. Bis zu 60.000 Kombinationen.",
-  "Quick scan by price and float.": "Schnellsuche nach Preis und Float."
+  "Quick scan by price and float.": "Schnellsuche nach Preis und Float.",
+  "Sale fee deducted": "Verkaufsgebühr abgezogen",
+  "Deduct sale fee": "Verkaufsgebühr abziehen",
+  "Complete the selection to see estimated profit after sale fees.": "Vervollständige die Auswahl für den geschätzten Gewinn nach Verkaufsgebühren.",
+  "No shared items": "Keine mehrfach verwendeten Gegenstände",
+  "Showing": "Angezeigt",
+  "Combined expected profit": "Erwarteter Gesamtgewinn",
+  "Keeps the highest ranked contracts first. Each item is used at most once.": "Höher platzierte Verträge haben Vorrang. Jeder Gegenstand wird höchstens einmal verwendet.",
+  "Contracts may share items.": "Verträge können dieselben Gegenstände enthalten.",
+  "Estimated after sale fees. Withdrawal fees excluded. Losses are possible. Loading replaces your selection only.": "Schätzung nach Verkaufsgebühren, ohne Auszahlungsgebühren. Verluste sind möglich. Laden ersetzt nur die Auswahl.",
+  "Avg. fee": "Ø Gebühr"
 }

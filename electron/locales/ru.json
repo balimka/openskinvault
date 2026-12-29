@@ -900,5 +900,15 @@
   "Quick scan": "Hızlı tarama",
   "Deep Scan": "Derin tarama",
   "Optimizes collection mixes across wear ranges. Up to 60,000 combinations.": "Farklı aşınma aralıklarında koleksiyonları karşılaştırır. En fazla 60.000 kombinasyon.",
-  "Quick scan by price and float.": "Fiyat ve aşınmaya göre hızlı tarama."
+  "Quick scan by price and float.": "Fiyat ve aşınmaya göre hızlı tarama.",
+  "Sale fee deducted": "Satış ücreti düşüldü",
+  "Deduct sale fee": "Satış ücretini düş",
+  "Complete the selection to see estimated profit after sale fees.": "Satış ücretinden sonraki tahmini kârı görmek için seçimi tamamla.",
+  "No shared items": "Ortak eşya olmasın",
+  "Showing": "Gösterilen",
+  "Combined expected profit": "Toplam beklenen kâr",
+  "Keeps the highest ranked contracts first. Each item is used at most once.": "Üst sıradaki sözleşmeler önceliklidir. Her eşya en fazla bir kez kullanılır.",
+  "Contracts may share items.": "Sözleşmeler aynı eşyaları içerebilir.",
+  "Estimated after sale fees. Withdrawal fees excluded. Losses are possible. Loading replaces your selection only.": "Satış ücreti düşülür, para çekme ücretleri hariçtir. Zarar edebilirsin. Yüklemek yalnızca seçimini değiştirir.",
+  "Avg. fee": "Ort. ücret"
 }

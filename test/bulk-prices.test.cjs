@@ -247,3 +247,22 @@ test('market and output quotes share a fresh revision after a rate-only update',
   assert.equal(last.fetched, service.quotes(['Other']).fetched);
   assert.equal(service.quotes(['Other']).prices.Other, 0.95);
 });
+
+test('seller fees retain native prices for inputs and outcome batches without exposing unrelated entries', async (t) => {
+  const dir=await fs.promises.mkdtemp(path.join(os.tmpdir(),'fee-quotes-'));
+  t.after(()=>fs.promises.rm(dir,{recursive:true,force:true}));
+  for (const market of ['csfloat','buff163','csmoney']) {
+    let latest;
+    const row=market==='csmoney'?{price:1000}:{starting_at:{price:1.10}};
+    const service=createBulkPrices({dir,market,emit:data=>{latest=data;},
+      fetch:url=>response(url.endsWith('exchange_rates.json')?{EUR:0.9,CNY:7,USD:1}:{Case:row,Other:row,Unused:row})});
+    t.after(()=>service.pause());
+    await service.update({items:[{marketName:'Case'}],units:[]});
+    const output=service.quotes(['Other']);
+    const expected=market==='csmoney'?100000:market==='buff163'?770:110;
+    assert.deepEqual({...latest.nativeCents},{Case:expected});
+    assert.deepEqual({...output.nativeCents},{Other:expected});
+    assert.equal(latest.eurPerUnit,market==='buff163'?0.9/7:0.9);
+    assert.equal(latest.eurPerUnit,output.eurPerUnit);
+  }
+});

@@ -1,4 +1,5 @@
 import { forecast, outputName, size, type Picked, type TradeIndex } from './trade.ts';
+import type { Market, Catalog } from './model';
 import { steamPayout } from './steamFees.ts';
 
 export function safeInput(x: Picked, now: number) {
@@ -15,27 +16,90 @@ function valid(value?: number): value is number {
   return value != null && Number.isFinite(value) && value > 0;
 }
 
-export function outcomePrice(value: number | undefined, steam: boolean) {
-  if (!valid(value)) return;
-  if (!steam) return value;
-  const payout = steamPayout(value.toFixed(2));
-  if (payout) return payout.net / 100;
+export type SaleFees = { market: Market; eurPerUnit?: number; nativeCents?: Record<string, number> };
+
+// Public sales only. The fee is charged on the single outcome, in its settlement currency.
+export function feeCents(market: Exclude<Market, 'steam'>, cents: number) {
+  const bps =
+    market === 'csfloat'
+      ? 200
+      : market === 'buff163'
+      ? 150
+      : market === 'skinport'
+      ? cents >= 100000
+        ? 600
+        : 800
+      : cents >= 100000
+      ? 300
+      : 500;
+  return Math.ceil((cents * bps) / 10000);
 }
+
+export function feeSchedule(market: Market, demo: boolean, feed?: Catalog | null, other?: Catalog): SaleFees {
+  if (market === 'steam' || market === 'skinport') return { market };
+  // Demo prices are synthetic. Live prices use the rate from the same catalog revision.
+  if (demo) return { market, eurPerUnit: market === 'buff163' ? 0.125 : 0.9 };
+  return {
+    market,
+    eurPerUnit: feed?.eurPerUnit,
+    nativeCents: { ...feed?.nativeCents, ...other?.nativeCents },
+  };
+}
+
+export function outcomePrice(value: number | undefined, fees: SaleFees | null, name = '') {
+  if (!valid(value)) return;
+  if (!fees) return value;
+  const { market } = fees;
+  if (market === 'steam') {
+    const payout = steamPayout(value.toFixed(2));
+    return payout && payout.net / 100;
+  }
+  const rate = market === 'skinport' ? 1 : fees.eurPerUnit;
+  if (!valid(rate)) return;
+  const cents = fees.nativeCents?.[name] ?? Math.round((value * 100) / rate);
+  if (!Number.isSafeInteger(cents) || cents < 1) return;
+  const fee = feeCents(market, cents);
+  if (fee >= cents) return 0;
+  // Retain sub-cent fees in EUR. Only round for display, not before computing EV.
+  return Math.max(0, Math.round((value - (fee * rate) / 100) * 1e8) / 1e8);
+}
+
+export const feeLabels = {
+  csfloat: '2%',
+  buff163: '1.5%',
+  skinport: '8% · ≥ €1,000: 6%',
+  csmoney: '5% · ≥ $1,000: 3%',
+};
 
 export type SearchData = {
   rows: Picked[];
   index: TradeIndex;
   prices: Record<string, number>;
-  steam: boolean;
+  fees: SaleFees | null;
   deep?: boolean;
 };
 export type Match = {
   ids: string[];
   cost: number;
   gain: number;
+  fee: number;
   chance: number;
   worst: number;
 };
+
+// Greedy in the chosen display order. Never truncate before resolving conflicts.
+export function selectMatches(matches: Match[], minimum: number, sort: string, unique: boolean) {
+  const list = matches.filter((m) => m.chance * 100 + 1e-8 >= minimum);
+  if (sort === 'chance') list.sort((a, b) => b.chance - a.chance);
+  else if (sort === 'roi') list.sort((a, b) => b.gain / b.cost - a.gain / a.cost);
+  if (!unique) return list;
+  const used = new Set<string>();
+  return list.filter((m) => {
+    if (m.ids.some((id) => used.has(id))) return false;
+    for (const id of m.ids) used.add(id);
+    return true;
+  });
+}
 
 function normalized(x: Picked) {
   return (x.trade.wear - x.src.min) / (x.src.max - x.src.min);
@@ -223,7 +287,7 @@ function* deepSuggestions(
 }
 
 export function findTrades(
-  { rows, index, prices, steam, deep = false }: SearchData,
+  { rows, index, prices, fees, deep = false }: SearchData,
   progress?: (checked: number) => void
 ) {
   const price = (x: Picked) => prices[x.item.marketName!];
@@ -249,7 +313,7 @@ export function findTrades(
   const extra: Generator<Picked[]>[] = [];
   const outputs = new Map<string, number | undefined>();
   function payout(name: string) {
-    if (!outputs.has(name)) outputs.set(name, outcomePrice(prices[name], steam));
+    if (!outputs.has(name)) outputs.set(name, outcomePrice(prices[name], fees, name));
     return outputs.get(name);
   }
   for (const group of groups.values()) {
@@ -284,6 +348,7 @@ export function findTrades(
       if (checked % 2000 === 0) progress?.(checked);
       const cost = batch.reduce((sum, x) => sum + Math.round(price(x) * 100), 0) / 100;
       let gain = 0,
+        fee = 0,
         chance = 0,
         worst = Infinity;
       for (const o of outcomes) {
@@ -296,11 +361,19 @@ export function findTrades(
         const delta = net - cost;
         worst = Math.min(worst, delta);
         gain += delta * o.chance;
+        fee += (prices[o.name] - net) * o.chance;
         if (delta > 0) chance += o.chance;
       }
       // Suppress floating point noise on break-even trades.
       if (gain > 1e-9)
-        matches.push({ ids: batch.map((x) => x.item.id), gain, chance: Math.min(1, chance), cost, worst });
+        matches.push({
+          ids: batch.map((x) => x.item.id),
+          gain,
+          chance: Math.min(1, chance),
+          cost,
+          worst,
+          fee,
+        });
     }
   }
   scan(streams, 12000, 30000);

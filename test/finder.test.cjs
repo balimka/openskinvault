@@ -16,7 +16,7 @@ const output = (name) => ({ name, min: 0, max: 1, vanilla: true, st: true });
 const index = { pools: { a: [output('High'), output('Low')], b: [output('Other')] } };
 const prices = { Skin: 1, High: 12, Low: 2, Other: 3 };
 function scan(rows = items, quotes = prices, steam = false, data = index) {
-  return findTrades({ rows, prices: quotes, steam, index: data });
+  return findTrades({ rows, prices: quotes, fees: steam ? { market: 'steam' } : null, index: data });
 }
 test('only positive expected profit, with chance and loss calculated separately', () => {
   const [best] = scan().matches;
@@ -26,8 +26,8 @@ test('only positive expected profit, with chance and loss calculated separately'
   assert.equal(best.cost, 5);
   assert.equal(scan(items, { ...prices, High: 8 }).matches.length, 0);
   assert.equal(scan(items, { ...prices, High: 8.2 }, true).matches.length, 0);
-  assert.equal(outcomePrice(0.03, true), 0.01);
-  assert.equal(outcomePrice(0.02, true), undefined);
+  assert.equal(outcomePrice(0.03, { market: 'steam' }), 0.01);
+  assert.equal(outcomePrice(0.02, { market: 'steam' }), undefined);
 });
 test('incomplete and invalid quotes cannot manufacture profit', () => {
   for (const bad of [0, -1, NaN, undefined, Infinity]) {
@@ -113,7 +113,7 @@ test('deep scan finds a profitable mix of many collections missed by price and w
     pools[row.src.pool] = [output('out' + i)];
     quotes['out' + i] = i >= 20 && i < 30 ? 13 : 1;
   });
-  const input = { rows, prices: quotes, steam: false, index: { pools } };
+  const input = { rows, prices: quotes, fees: null, index: { pools } };
   const quick = findTrades(input);
   const deep = findTrades({ ...input, deep: true });
   assert.equal(quick.matches.length, 0);
@@ -128,7 +128,7 @@ test('deep scan finds a profitable mix of many collections missed by price and w
 });
 test('deep scan exhausts medium groups and retains the quick scan results', () => {
   const rows = Array.from({ length: 16 }, (_, i) => skin(i));
-  const input = { rows, prices, index, steam: false };
+  const input = { rows, prices, index, fees: null };
   const quick = findTrades(input);
   const deep = findTrades({ ...input, deep: true });
   assert.equal(deep.checked, 4368);
@@ -159,7 +159,7 @@ test('deep scan recovers the optimal mix across wear ranges in the 24-skin fixtu
     ].entries())
       prices[name + ' (' + v + ')'] = Math.round((((24 - k * 5) * (j + 1)) / 8) * 100) / 100;
   }
-  const input = { rows, index: { pools }, prices, steam: false };
+  const input = { rows, index: { pools }, prices, fees: null };
   let best = -Infinity;
   function compare(start, batch) {
     if (batch.length === 5) {
@@ -176,4 +176,53 @@ test('deep scan recovers the optimal mix across wear ranges in the 24-skin fixtu
   const deep = findTrades({ ...input, deep: true });
   assert(Math.abs(deep.matches[0].gain - best) < 1e-8);
   assert(deep.limited);
+});
+
+test('native sale fees use the right tier and round per item, not on the average', () => {
+  const { feeCents } = require('../src/finder.ts');
+  assert.equal(feeCents('skinport', 1), 1);
+  assert.equal(feeCents('skinport', 101), 9);
+  assert.equal(feeCents('skinport', 99999), 8000);
+  assert.equal(feeCents('skinport', 100000), 6000);
+  assert.equal(feeCents('csmoney', 100000), 3000);
+  assert.equal(feeCents('csmoney', 99999), 5000);
+  assert.equal(feeCents('csmoney', 3), 1);
+  assert.equal(feeCents('csfloat', 51), 2);
+  assert.equal(feeCents('buff163', 101), 2);
+  const fees = { market: 'skinport' };
+  const result = findTrades({ rows: items, index, prices: { Skin: 1, High: 10.01, Low: 1.13 }, fees });
+  assert.equal(result.matches.length, 1);
+  assert(Math.abs(result.matches[0].fee - 0.455) < 1e-8);
+  assert(Math.abs(result.matches[0].gain - 0.115) < 1e-8);
+  assert.equal(result.matches[0].chance, 0.5);
+  assert.equal(
+    findTrades({ rows: items, index, prices: { Skin: 1, High: 9, Low: 1.6 }, fees, deep: true }).matches
+      .length,
+    0
+  );
+});
+test('use the original currency for tiers and fractional euro fees, reject missing FX', () => {
+  const usd = { market: 'csmoney', eurPerUnit: 0.9, nativeCents: { A: 100000 } };
+  assert.equal(outcomePrice(900, usd, 'A'), 873);
+  assert.equal(outcomePrice(900, { market: 'csmoney' }, 'A'), undefined);
+  const cny = { market: 'buff163', eurPerUnit: 0.125, nativeCents: { A: 16 } };
+  assert.equal(outcomePrice(0.02, cny, 'A'), 0.01875);
+});
+test('non-overlapping mode respects rank and chance, scans beyond first 50 and uses exact asset IDs', () => {
+  const { selectMatches } = require('../src/finder.ts');
+  const a = '9007199254740992',
+    b = '9007199254740993';
+  const picks = Array.from({ length: 60 }, (_, i) => ({
+    ids: [a, String(i)],
+    cost: 1,
+    gain: 2 - i / 100,
+    chance: 0.5,
+  }));
+  picks.push({ ids: [b, '1'], cost: 0.1, gain: 1, chance: 0.9 });
+  assert.equal(selectMatches(picks, 0, 'gain', false).length, 61);
+  const selected = selectMatches(picks, 0, 'gain', true);
+  assert.deepEqual(selected, [picks[0], picks[60]]);
+  assert.deepEqual(selectMatches(picks, 75, 'gain', true), [picks[60]]);
+  for (const order of ['chance', 'roi']) assert.equal(selectMatches(picks, 0, order, true)[0], picks[60]);
+  assert.equal(picks[0].ids[0], a);
 });

@@ -378,6 +378,25 @@ app.once('browser-window-created', (_, win) => {
     await waitForElement('.finder-load');
     assert(await js("document.querySelector('.finder-deep').getAttribute('aria-pressed')==='true'"));
     await check('Optimizes collection mixes across wear ranges. Up to 60,000 combinations.');
+    await click('.finder-distinct input');
+    await check('Combined expected profit');
+    await check('Avg. fee');
+    for (const [market,label] of [['csfloat','2%'],['buff163','1.5%'],['skinport','8%'],['csmoney','5%'],['steam','Steam sale fee deducted']]) {
+      await preference('Trade-up market',market);
+      await waitForElement('.finder-load');
+      await check(label);
+      assert(await js("document.querySelector('.finder-distinct input').checked"));
+      if (market==='skinport') {
+        await capture('finder-net');
+        await click('.finder-load');
+        await check('Deduct sale fee');
+        assert(await js("document.querySelector('.tu-fees input').checked"));
+        await click('.tu-views button:nth-child(2)');
+        await waitForElement('.finder-load');
+        await click('.finder-deep');
+        await waitForElement('.finder-load');
+      }
+    }
     await capture('trade-finder');
     await js("const minChance=document.querySelectorAll('.finder-tools select')[2];minChance.value='75';minChance.dispatchEvent(new Event('change',{bubbles:true}));true");
     await waitForElement('.finder-empty');

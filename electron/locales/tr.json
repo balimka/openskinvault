@@ -900,5 +900,15 @@
   "Quick scan": "Быстрый поиск",
   "Deep Scan": "Глубокий поиск",
   "Optimizes collection mixes across wear ranges. Up to 60,000 combinations.": "Подбирает сочетания коллекций с учётом износа. До 60 000 комбинаций.",
-  "Quick scan by price and float.": "Быстрый поиск по цене и износу."
+  "Quick scan by price and float.": "Быстрый поиск по цене и износу.",
+  "Sale fee deducted": "За вычетом комиссии за продажу",
+  "Deduct sale fee": "Вычесть комиссию за продажу",
+  "Complete the selection to see estimated profit after sale fees.": "Завершите выбор, чтобы увидеть ожидаемую прибыль за вычетом комиссии за продажу.",
+  "No shared items": "Без общих предметов",
+  "Showing": "Показано",
+  "Combined expected profit": "Общая ожидаемая прибыль",
+  "Keeps the highest ranked contracts first. Each item is used at most once.": "Приоритет у контрактов в начале списка. Каждый предмет используется не более одного раза.",
+  "Contracts may share items.": "В контрактах могут повторяться предметы.",
+  "Estimated after sale fees. Withdrawal fees excluded. Losses are possible. Loading replaces your selection only.": "Оценка после комиссии за продажу, без комиссии за вывод. Возможны убытки. Загрузка только заменяет выбор.",
+  "Avg. fee": "Средняя комиссия"
 }

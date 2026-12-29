@@ -6,7 +6,7 @@ import { useCurrency } from './useCurrency';
 import { MarketSelect } from './Price';
 import { RollingNumber } from './RollingNumber';
 import { TradeFinder } from './TradeFinder';
-import { outcomePrice } from './finder';
+import { feeLabels, feeSchedule, outcomePrice } from './finder';
 import { TradeHistory, TradeViews, type TradeView } from './TradeHistory';
 import { forecast, valueContract, candidates, size, fits, type TradeIndex, type Picked } from './trade';
 import { example, demoQuote, samples } from './tradeDemo';
@@ -96,6 +96,7 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
   const [error, setError] = useState('');
   const [result, setResult] = useState<string | Receipt>('');
   const [view, setView] = useState<TradeView>('builder');
+  const [unique, setUnique] = useState(false);
   const [deductFees, setDeductFees] = useState(false);
   const [market, setMarket] = useState(primary);
   const [ids, setIds] = useState<string[]>(demo ? samples.slice(0, 10).map((x) => x.item.id) : []);
@@ -168,9 +169,11 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
     );
   }
   const inputPrice = (x: Picked) => (x.item.marketName ? price(x.item.marketName) : undefined);
-  const net = market === 'steam' && deductFees;
-  const basis = net ? tr('Full input cost · Steam sale fee deducted') : tr('before fees');
-  const priced = outcomes.map((x) => ({ ...x, price: outcomePrice(price(x.name), net) }));
+  const net = deductFees;
+  const basis = !net ? tr('before fees') : market === 'steam' ? tr('Full input cost · Steam sale fee deducted')
+    : tr('Sale fee deducted') + ' · ' + feeLabels[market];
+  const fees = net ? feeSchedule(market, demo, feed, quotes?.key===quoteKey && quotes.data.expires>now ? quotes.data : undefined) : null;
+  const priced = outcomes.map((x) => ({ ...x, price: outcomePrice(price(x.name), fees, x.name) }));
   const { cost, expected, gain } = valueContract(picks.map(inputPrice), priced);
   const ready = !!outcomes.length;
   const canAct = !demo && !!account && state.status === 'connected' && !busy;
@@ -257,7 +260,7 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
     );
   if (view === 'finder') return <div className="tu">
     {tabs}
-    <TradeFinder all={all} index={index} book={books[market]} feed={feed} now={now}
+    <TradeFinder unique={unique} setUnique={setUnique} all={all} index={index} book={books[market]} feed={feed} now={now}
       busy={busy} demo={demo} market={market} change={setMarket}
       load={selection => {
         setIds(selection);
@@ -267,7 +270,7 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
         setResult('');
         setConsent(false);
         setReview('');
-        setDeductFees(market === 'steam');
+        setDeductFees(true);
         setView('builder');
         window.scrollTo(0,0);
       }}/>
@@ -312,10 +315,9 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
         </div>
         <MarketSelect label={tr('Trade-up market')} market={market} change={setMarket} />
       </section>
-      {market === 'steam' && (
-        <label className="tu-fees"><input type="checkbox" checked={deductFees} disabled={busy}
-          onChange={e=>setDeductFees(e.target.checked)}/>{tr('Deduct Steam sale fee from outcomes')}</label>
-      )}
+      <label className="tu-fees"><input type="checkbox" checked={deductFees} disabled={busy}
+        onChange={e=>setDeductFees(e.target.checked)}/>
+        {market==='steam' ? tr('Deduct Steam sale fee from outcomes') : tr('Deduct sale fee')+' · '+feeLabels[market]}</label>
       {!!index.excluded && (
         <div className="tu-note" role="status">
           {tr('Some collections are unavailable because their outcome data is incomplete. Only complete contracts are shown.')}
@@ -497,7 +499,7 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
               {ready && <small>{priced.filter((x) => x.price != null).length} {tr('priced')}</small>}
             </div>
             {!ready ? (
-              <p>{tr('Complete the selection to see estimated odds, output floats and profit before fees.')}</p>
+              <p>{net ? tr('Complete the selection to see estimated profit after sale fees.') : tr('Complete the selection to see estimated odds, output floats and profit before fees.')}</p>
             ) : (
               <>
                 {gain != null && cost != null && (

@@ -144,7 +144,7 @@ Collection and container mappings use public [ByMykel/CSGO-API](https://github.c
 Open **Trade Ups** in demo mode to experiment with sample prices and a limited set of outcomes. Clear the example to try a five-item Covert contract.
 
 1. With Steam connected, select eligible skins from Inventory or loaded storage units. The first skin sets the rarity and StatTrak type. Standard contracts take ten skins, Covert contracts take five. Collections without a mapped upgrade are excluded.
-2. Select a price source to estimate cost, outcome prices and profit in the selected display currency before fees. The simulator normalizes each input float within its wear range, averages those values and scales the result to each output range. Each input gets an equal share, split across the next tier of its collection. Rare finishes use the same approximation and phases share a market listing. Actual odds, wear and sale prices may differ. Missing quotes suppress expected profit.
+2. Select a price source to estimate cost, outcome prices and profit in the selected display currency. The Builder can show values before or after selling fees. The simulator normalizes each input float within its wear range, averages those values and scales the result to each output range. Each input gets an equal share, split across the next tier of its collection. Rare finishes use the same approximation and phases share a market listing. Actual odds, wear and sale prices may differ. Missing quotes suppress expected profit.
 3. **Withdraw** moves one stored skin into Inventory immediately. Verify it and select it again if its ID changed. **Review trade-up** lists the exact IDs and floats. Read the warning, check the box and continue to the separate confirmation window. Check the Steam ID, skin names, floats and item IDs before committing. Cancel is the default. Escape or closing the window cancels. A catalog change requires a fresh review.
 
 [Preview the final confirmation with example items](docs/trade-confirmation.png)
@@ -155,7 +155,19 @@ The tab caches public [CSGO-API](https://github.com/ByMykel/CSGO-API) collection
 
 **Trade Ups → Profit finder** checks owned skins in Inventory and loaded storage units. It excludes locked, equipped, customized and Souvenir items. Select a market, location, rarity and minimum probability of profit. Sort up to 50 suggestions by expected profit, ROI or chance of profit. **Load in builder** replaces your selection. It never withdraws skins or submits a contract.
 
-The finder subtracts the full market cost of inputs from the probability-weighted value of the outcomes. For Steam, it first deducts the estimated sale fee from each possible output. Other markets show gross values before fees. Builder uses the same setting when you load a suggestion. The finder uses cached prices, which can include estimates, and skips contracts missing any price. Positive expected profit can still mean a loss on a single contract. Results can overlap, so their profits cannot be added together.
+Profit finder deducts each possible output’s estimated public sale fee before calculating expected profit, ROI, chance of profit and worst result. It uses full input prices and shows the probability-weighted **Avg. fee**. Loading a suggestion enables the same fee calculation in Builder. A positive estimate can still mean a loss on a single contract.
+
+| Market | Estimated seller fee |
+| --- | --- |
+| Steam | Existing Steam and game fee calculator |
+| [CSFloat](https://csfloat.com/sell) | 2% |
+| [BUFF163](https://cspriceapi.com/markets/buff163) | 1.5% since the April 2026 fee change |
+| [Skinport](https://skinport.com/faq) | 8%, reduced to 6% [from €1,000](https://skinport.com/blog/reduced-fee-high-tier-items) |
+| [CS.MONEY Market](https://cs.money/tos/) | 5%, reduced to 3% from US$1,000 |
+
+These estimates exclude withdrawals, private sales and promotions. Catalog prices can differ from actual sale prices. Fees are rounded up per sale to the next cent or fen using the catalog’s exchange rates. BUFF163 prices are converted back to yuan from USD quotes. The finder skips contracts with incomplete prices. Currency conversion, fee rounding and marketplace-specific limits can affect the actual payout.
+
+**No shared items** works across all matching results before the 50-row display limit. In your chosen sort order, it keeps a contract only when none of its asset IDs has already been used. Identically named copies with different IDs remain eligible. **Combined expected profit** sums the displayed contracts only. This selection favors the first matches in the ranking and may miss a higher combined total.
 
 **Quick scan** checks up to 12,000 combinations using price and normalized wear. **Deep Scan** keeps those results and checks up to 60,000 combinations in total. It enumerates small groups and searches larger groups for profitable mixes across collections and wear ranges. It checks final outcomes using the exact input floats. Both modes can miss contracts when the search is limited. Switch back to Quick scan to stop a deep scan.
 

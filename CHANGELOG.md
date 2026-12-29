@@ -8,6 +8,7 @@ The entries under Unreleased describe the development build. Dates refer to publ
 
 ### Added
 
+- Profit finder deducts estimated sale fees on all five markets. Select **No shared items** to see contracts with distinct inventory copies and their combined expected profit.
 - Use Deep Scan to explore additional collection and wear combinations. Filter Profit & loss by the presence of an average purchase price.
 - Search for trade-ups with positive estimated profit across Inventory and loaded storage units. Filter by location, rarity and profit probability, then load the inputs into Builder for manual review. Steam estimates in the finder deduct the output sale fee.
 - Start with a skippable walkthrough available in eight languages. Replay it from the home screen or Settings.

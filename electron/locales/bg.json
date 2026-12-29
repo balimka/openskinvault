@@ -900,5 +900,15 @@
   "Quick scan": "Бързо търсене",
   "Deep Scan": "Подробно търсене",
   "Optimizes collection mixes across wear ranges. Up to 60,000 combinations.": "Сравнява колекции при различна степен на износване. До 60 000 комбинации.",
-  "Quick scan by price and float.": "Бързо сравнение по цена и износване."
+  "Quick scan by price and float.": "Бързо сравнение по цена и износване.",
+  "Sale fee deducted": "След таксата за продажба",
+  "Deduct sale fee": "Приспадай таксата за продажба",
+  "Complete the selection to see estimated profit after sale fees.": "Избери останалите предмети, за да видиш очакваната печалба след таксата за продажба.",
+  "No shared items": "Без повтарящи се предмети",
+  "Showing": "Показани",
+  "Combined expected profit": "Обща очаквана печалба",
+  "Keeps the highest ranked contracts first. Each item is used at most once.": "Първо се избират договорите начело на списъка. Всяка бройка участва само веднъж.",
+  "Contracts may share items.": "Един предмет може да участва в няколко договора.",
+  "Estimated after sale fees. Withdrawal fees excluded. Losses are possible. Loading replaces your selection only.": "Прогноза след таксата за продажба, без такси за теглене. Възможна е загуба. Зареждането само заменя избора ти.",
+  "Avg. fee": "Средна такса"
 }

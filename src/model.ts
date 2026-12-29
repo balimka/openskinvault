@@ -52,6 +52,8 @@ export type Quote = {
   salesPeriod?: SalesPeriod;
 };
 export type Catalog = {
+  eurPerUnit?: number;
+  nativeCents?: Record<string, number>;
   fetched?: number;
   prices: Record<string, number>;
   at: number;
