@@ -19,6 +19,12 @@ const items = [
 const state = { status: 'connected', account: { id: 'A' }, items };
 const selection = items.map(({ id, name }) => ({ id, name }));
 
+test('a stale selection cannot list a GC faux item even with a matching market name', () => {
+  const phantom = { ...items[0], id: '17293822569102708641' };
+  assert.throws(() => listingUrl({ ...state, items: [phantom] }, 'A',
+    [{ id: phantom.id, name: phantom.marketName }]), /Selection changed/);
+});
+
 test('Steam MultiSell groups selected copies and safely encodes names and quantities', () => {
   const url = new URL(listingUrl(state, 'A', selection.slice(0, 3)));
   assert.equal(url.origin, 'https://steamcommunity.com');

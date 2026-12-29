@@ -1,0 +1,157 @@
+:root {
+  --surface: #fff;
+  --control: #fff;
+  --hover: #f1f6f9;
+  --accent-ink: #002340;
+  --positive: #007156;
+  --negative: #c03747;
+  --accent-soft: #e7f6d5;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --paper: #081823;
+  --surface: #10283a;
+  --control: #142f43;
+  --hover: #1e3c52;
+  --ink: #f2f8fc;
+  --rule: #28465c;
+  --muted: #a9bfce;
+  --positive: #5ce1ba;
+  --negative: #ff968a;
+  --series-blue: #699be2;
+  --accent-soft: #244431;
+  color: var(--ink);
+  background: var(--paper);
+  scrollbar-color: #47667b var(--paper);
+}
+
+/* Preserve the original brand colors on the navy and lime sections. */
+:root[data-theme='dark'] :is(aside, .welcome, .vault-intro, .support-bubble, .tu-art, .tu-scale, .notice) {
+  --ink: var(--accent-ink);
+}
+
+:root[data-theme='dark'] {
+  & :is(.panel, dialog, .support-pop, .commands, .plot-tip) {
+    background: var(--surface);
+    box-shadow: 0 0 0 1px #ffffff0a, 0 4px 16px #0001;
+  }
+  & :is(.trend, .inv-selection, .tu-summary, .market-totals .panel:first-child, .listing-totals, .profit-page .profit-summary) {
+    background: var(--accent-ink);
+    color: white;
+  }
+  & .support-hero {
+    color: var(--accent-ink);
+    background: var(--lime);
+  }
+  & .support-hero .primary {
+    background: var(--accent-ink);
+    color: white;
+  }
+  & :is(.primary, .inv-selection .soft, .support-pop .primary + .primary:hover) {
+    background: var(--lime);
+    color: var(--accent-ink);
+  }
+  & .primary:hover:not(:disabled) {
+    background: #d3ff6a;
+    color: var(--accent-ink);
+  }
+  & .support-pop .primary svg { color: currentColor; }
+  & .primary svg[viewBox='0 0 32 32'] g { fill: var(--lime); stroke: var(--lime); }
+  & :is(.unit-row, .item-row) { border-color: var(--rule); }
+  & .support-bubble { box-shadow: 0 0 0 3px var(--rule), 0 5px 16px #0005; }
+  & .switch { background: #415e72; }
+  & .switch[aria-checked='true'] { background: var(--lime); }
+  & .switch[aria-checked='true'] span { background: var(--accent-ink); }
+  & :is(.metric:first-child > span, .soft:hover, .segments button[aria-pressed='true'], .price-cell.fetching svg,
+    .inv-expand[aria-expanded='true'], .inv-expand:hover, .command-option[aria-selected='true'],
+    .command-option[aria-selected='true'] small, .command-search button:hover kbd, .tu-confirmed svg) {
+    color: var(--accent-ink);
+  }
+  & :is(.pricing-banner, .market-badge, .tu-row[aria-pressed='true']) {
+    background: var(--accent-soft);
+    color: #daffa6;
+  }
+  & .tu-row[aria-pressed='true'] svg { color: var(--lime); }
+  & .tu-received h2 { color: color-mix(in srgb, var(--grade) 63%, white); }
+  & :is(.change.pos, .ok, .inv-list .inv-float, .listing-net strong, .support-ways button:hover span:first-child) {
+    color: var(--positive);
+  }
+  & :is(.change.neg, .dialog-inner p[role='alert']) { color: var(--negative); }
+  & :is(.command-footer, .commands kbd, .columns, .inv-details, .inv-batch-list, .inv-target,
+    .inv-stickers span, .market-list thead th, .inv-first .unit-title:has(.inv-lock) .art) {
+    background: var(--paper);
+    border-color: var(--rule);
+  }
+  & :is(.unit-row:hover, .market-list tbody tr:hover, .tu-row:hover:not(:disabled)) { background: var(--hover); }
+  & :is(.tu-note, .inv-report, .listing-dialog [role='status']) { background: #193e55; }
+  & :is(.inv-list .item-row:has(.inv-lock), .inv-asset:has(.inv-lock)) { background: #312e2b; }
+  & :is(.banner, .listing-dialog .listing-warning, .inv-lock-filter, .inv-list .inv-lock) {
+    color: #ffd894;
+    background: #493316;
+    border-color: #946c36;
+  }
+  & .inv-lock-filter:is(:hover, [aria-pressed='true']) {
+    background: #ffd894;
+    color: #462808;
+  }
+  & .inv-lock-filter[aria-pressed='true'] svg { color: currentColor; }
+  & .inv-expand:not(:hover, [aria-expanded='true']) { background: var(--hover); }
+  & .inv-asset { border-color: var(--rule); }
+  & .meter i { background: #40c9b0; }
+  & :is(.demo, .last, .legend div, .market-caption, .unit-row .price-cell small, .command-search,
+    .command-option small, .command-footer, .command-empty, .inv-tools > span, .inv-asset small, .inv-target small,
+    .inv-dialog small, .listing-dialog small, .listing-labels, .listing-grid label, .listing-price label,
+    .market-list thead th, .markets small, .market-help, .tu p, .tu small, .tu-review:disabled, .support-pop p,
+    .support-pop .link:last-child, .support-ways button span:last-child, .support-policy p, .support-partner p,
+    .license-reader p, .license-reader summary) { color: var(--muted); }
+  & :is(select, .market-list input, .market-tools select, .listing-grid input, .listing-price label) {
+    --select-surface: var(--control);
+    background-color: var(--control);
+    border-color: var(--rule);
+    color: var(--ink);
+  }
+  & select:disabled { color: var(--muted); }
+  & select:enabled:is(:hover, :open, :focus-visible) { border-color: #79b4ba; }
+  & ::picker(select) {
+    border-color: var(--rule);
+    background: var(--surface);
+    color: var(--ink);
+  }
+  & select option:enabled:not(:checked):is(:hover, :focus-visible) { background: var(--hover); }
+  & select option:checked { color: var(--accent-ink); }
+  & .command-search input::placeholder, & input::placeholder { color: #91aaba; }
+  & input[type='checkbox'] { accent-color: var(--lime); }
+  & img[alt*="QR"] { background: white; }
+}
+
+:root:is(:lang(bg), :lang(ru)) {
+  font-family: 'DM Sans Variable', 'Segoe UI', sans-serif;
+}
+:root:lang(zh) {
+  font-family: 'DM Sans Variable', 'Microsoft YaHei UI', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+}
+.setting .language-select { flex: 0 0 210px; }
+.setting > div { min-width: 0; overflow-wrap: anywhere; }
+@media (min-width: 976px) {
+  :root:not(:lang(en)) nav button {
+    font-size: 13px;
+    gap: 9px;
+    line-height: 1.15;
+    white-space: normal;
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+  :root:not(:lang(en)) nav button svg { flex: none; }
+}
+:root:not(:lang(en)) .trend .hero-value { font-size: clamp(24px, 2.85vw, 46px); }
+:root:not(:lang(en)) .setting > select {
+  /* Leave room for longer translations and the custom picker arrow. */
+  flex: 0 0 clamp(230px, 22vw, 270px);
+}
+:root:not(:lang(en)) .profit-row > .soft { padding-inline: 8px; gap: 5px; }
+@media (max-width: 1280px) {
+  :root:not(:lang(en)) .metric { gap: 10px; padding-inline: 14px; }
+  :root:not(:lang(en)) .metric > span { padding: 9px; }
+  :root:not(:lang(en)) .command-trigger { padding-inline: 8px; gap: 6px; }
+}

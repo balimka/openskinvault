@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ArrowRight } from 'lucide-react';
 import type { State } from './model';
@@ -78,10 +79,10 @@ export function Welcome({
   const [slow, setSlow] = useState(false);
   const [shown, setShown] = useState('');
   const ready = received && (!!live.account || (live.status === 'offline' && !live.remembered));
-  const name = live.account?.name || live.preparing?.name || (ready ? 'Guest' : '');
+  const name = live.account?.name || live.preparing?.name || (ready ? tr('Guest') : '');
   const { read = 0, total = 0 } = live.preparing || {};
   const measured = total > 0;
-  const label = name ? 'Welcome, ' + name : 'Welcome';
+  const label = name ? tr('Welcome, ') + name : tr('Welcome');
   const skip = live.status === 'paused' || live.status === 'error' || !!live.qr;
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const [intro, setIntro] = useState(cinematic && window.location.hash === '#intro' && !reduced);
@@ -148,19 +149,19 @@ export function Welcome({
           onError={() => setIntro(false)}
         />
         <button type="button" onClick={() => setIntro(false)} aria-keyshortcuts="Escape">
-          Skip intro <ArrowRight size={16} />
+          {tr('Skip intro')} <ArrowRight size={16} />
         </button>
       </div>
     );
   const status = ready
-    ? 'Opening overview'
+    ? tr('Opening overview')
     : measured
-    ? 'Reading storage units'
+    ? tr('Reading storage units')
     : live.status === 'connected'
-    ? 'Loading inventory'
+    ? tr('Loading inventory')
     : received
-    ? 'Connecting to Steam'
-    : 'Starting OpenSkinVault';
+    ? tr('Connecting to Steam')
+    : tr('Starting OpenSkinVault');
   return (
     <div
       className={'welcome' + (leaving ? ' leaving' : '') + (revealing ? ' revealing' : '')}
@@ -204,7 +205,7 @@ export function Welcome({
       )}
       {slow && !ready && (
         <button className="welcome-skip" onClick={() => finish(false)}>
-          Continue in background <ArrowRight size={17} />
+          {tr('Continue in background')} <ArrowRight size={17} />
         </button>
       )}
     </div>

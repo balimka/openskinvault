@@ -11,8 +11,9 @@ const assert = require('node:assert/strict');
 async function launch() {
   const local = process.platform === 'win32' && process.argv[2] === '--local-windows';
   assert(local || process.env.GITHUB_ACTIONS === 'true', 'Expected CI or --local-windows');
+  const { folder } = require('./preview.cjs');
   const executable = local
-    ? path.resolve(__dirname, '../out/local-windows/win-unpacked', require('../package.json').build.win.executableName + '.exe')
+    ? path.resolve(__dirname, '../out', folder, 'win-unpacked', require('../package.json').build.win.executableName + '.exe')
     : path.resolve(process.argv[2]);
   assert(fs.existsSync(executable), 'Missing packaged application');
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'openvault-launch-'));

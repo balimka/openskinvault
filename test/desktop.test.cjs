@@ -6,6 +6,41 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createRuntime, windowsStartup, localSession, configureProfile } = require('../electron/main.cjs');
+const { trackTransfer } = require('../electron/transfer-progress.cjs');
+
+test('taskbar progress follows confirmations and background notifications distinguish partial moves', async () => {
+  const bars = [], alerts = [];
+  const win = {
+    setProgressBar: value => bars.push(value), isDestroyed: () => false,
+    isVisible: () => true, isMinimized: () => false, isFocused: () => false,
+  };
+  const notify = (...args) => alerts.push(args);
+  const partial = { done: 1, message: 'Stopped.' };
+  assert.equal(await trackTransfer(win, 4, report => { report(1); return partial; }, notify), partial);
+  assert.deepEqual(bars, [0, 0.25, -1]);
+  assert.deepEqual(alerts, [['Transfer stopped', 1, 4]]);
+  await assert.rejects(trackTransfer(win, 4, report => {
+    report(2);
+    throw Error('unconfirmed');
+  }, notify), /unconfirmed/);
+  assert.deepEqual(alerts[1], ['Transfer interrupted', 2, 4]);
+  assert.equal(bars.at(-1), -1);
+  win.isFocused = () => true;
+  await trackTransfer(win, 1, async () => {}, notify);
+  assert.equal(alerts.length, 2);
+  win.isVisible = () => false;
+  await trackTransfer(win, 1, async () => {}, notify);
+  assert.deepEqual(alerts[2], ['Transfer complete', 1, 1]);
+});
+
+test('unavailable taskbar and notification services cannot fail or repeat a confirmed transfer', async () => {
+  let calls = 0;
+  const fail = () => { throw Error('unavailable'); };
+  const win = { isDestroyed: () => false, setProgressBar: fail, isVisible: () => false };
+  const result = await trackTransfer(win, 2, () => { calls++; return { done: 2 }; }, fail);
+  assert.equal(calls, 1);
+  assert.equal(result.done, 2);
+});
 
 test('the renamed app keeps the existing profile and respects isolated profiles', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'profile-test-'));
@@ -80,7 +115,7 @@ function setup(t, createBulkPrices) {
   return { runtime, calls, emit, status };
 }
 
-test('inventory starts both alternative feeds in the background without opening Markets', (t) => {
+test('inventory starts all alternative feeds in the background without opening Markets', (t) => {
   const feeds = [],
     stopped = [];
   const { runtime, emit, status } = setup(t, ({ market, emit: notify }) => ({
@@ -94,7 +129,7 @@ test('inventory starts both alternative feeds in the background without opening 
   }));
   status('connected');
   emit(snapshot);
-  assert.deepEqual(feeds, [undefined, 'csfloat', 'buff163']);
+  assert.deepEqual(feeds, [undefined, 'csfloat', 'buff163', 'skinport', 'csmoney']);
   const s = runtime.read();
   assert.equal(s.markets.csfloat.prices.Crate, 2);
   assert.equal(s.markets.buff163, null);
@@ -102,7 +137,7 @@ test('inventory starts both alternative feeds in the background without opening 
   assert.equal(s.prices.Crate.value, 5);
   status('offline');
   assert.equal(runtime.read().markets, undefined);
-  assert.deepEqual(stopped, [undefined, 'csfloat', 'buff163']);
+  assert.deepEqual(stopped, feeds);
   runtime.close();
 });
 
@@ -264,7 +299,7 @@ test('real desktop modules start offline without a remembered account', async (t
   });
 });
 
-test('desktop defaults to parallel catalog loading and no Steam price queue, with an opt-in switch', async (t) => {
+test('desktop defaults to Smart Hybrid, with separate sales and listing modes', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openvault-fast-'));
   let send;
   const calls = [];
@@ -294,12 +329,12 @@ test('desktop defaults to parallel catalog loading and no Steam price queue, wit
     runtime.close();
     fs.rmSync(dir, { recursive: true, force: true });
   });
-  assert.equal(runtime.read().steamSource, 'sales');
+  assert.equal(runtime.read().steamSource, 'hybrid');
   send({ type: 'status', status: 'connected' });
   assert.deepEqual(calls, ['preload']);
   send({ ...snapshot, items: [], units: [{ ...unit, items: [{ marketName: 'Case' }] }] });
   assert.equal(runtime.read().history.total[0].value, 2.5);
-  assert.equal(runtime.read().priceSync, undefined);
+  assert.deepEqual(runtime.read().priceSync.waiting, ['Case']);
   runtime.setSteamSource('listings');
   assert.deepEqual(runtime.read().priceSync.waiting, ['Case']);
   assert.deepEqual(runtime.read().history, {});

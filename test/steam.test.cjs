@@ -5,7 +5,7 @@ const { createSteam } = require('../electron/steam.cjs');
 const { describeItem } = require('../electron/catalog.cjs');
 
 const catalog = {
-  crates: { 4904: { name: 'Kilowatt Case', marketable: true } },
+  crates: { 4904: { name: 'Kilowatt Case', marketable: true }, 4001: { name: 'CS:GO Weapon Case', marketable: true } },
   skins: { 7: { 282: { name: 'AK-47 | Redline', marketable: true } } },
   stickers: { 3: { name: 'Sticker | Test', marketable: true } },
 };
@@ -61,6 +61,48 @@ test('resolves wear, stickers and cases without assigning prices to unknown item
   );
   assert.equal(describeItem({ def_index: 4904 }, catalog).marketName, 'Kilowatt Case');
   assert.equal(describeItem({ def_index: 9999 }, catalog).marketName, undefined);
+});
+
+test('GC faux items never inflate value, block inventory slots or replace real copies of the same case', async t => {
+  const { priceSum } = require('../src/model.ts');
+  const { app, user, gc, events } = setup(t);
+  const ghost = { id: '17293822569102708641', def_index: 4001, origin: 8, flags: 24 };
+  const real = { id: '9007199254740993', def_index: 4001, flags: 16, tradable_after: new Date('2032-01-01') };
+  gc.inventory = [unit, ghost, real, { id: '17293822569110896676', def_index: 36, paint_index: 125 }];
+  const prices = { 'CS:GO Weapon Case': { value: 129.37 } };
+  app.resume();
+  user.emit('loggedOn');
+  t.mock.timers.tick(5000);
+  gc.emit('connectedToGC');
+  await app.refresh();
+  const read = () => events.filter(e => e.type === 'inventory').at(-1);
+  assert.deepEqual(read().items.map(i => i.id), [real.id]);
+  assert.ok(read().items[0].tradableAfter);
+  assert.equal(priceSum(read().items, prices).value, 129.37);
+  assert.equal(gc.inventory.length, 4);
+  await assert.rejects(app.move(unit.id, ghost.id, 'in'), /Refresh/);
+  gc.inventory = [unit, ghost];
+  await app.refresh();
+  assert.deepEqual(read().items, []);
+  assert.equal(priceSum(read().items, prices).value, 0);
+  assert.equal(read().units[0].items.length, 1);
+});
+
+test('only actual assets count toward storage completeness', async t => {
+  const { app, user, gc, events } = setup(t);
+  const real = { id: '34', casket_id: unit.id, def_index: 4001 };
+  const placeholder = { ...real, id: '17293822569102708641' };
+  gc.getCasketContents = (_, reply) => reply(null, [placeholder, real]);
+  app.resume();
+  user.emit('loggedOn');
+  t.mock.timers.tick(5000);
+  gc.emit('connectedToGC');
+  await app.refresh();
+  assert.deepEqual(events.at(-1).units[0].items.map(i => i.id), [real.id]);
+  gc.getCasketContents = (_, reply) => reply(null, [placeholder]);
+  await app.refresh();
+  assert.equal(events.at(-1).units[0].loaded, false);
+  assert.deepEqual(events.at(-1).units[0].items, []);
 });
 
 test('rejects late QR completion after cancellation', async (t) => {

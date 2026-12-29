@@ -56,8 +56,101 @@ function setup(t, respond) {
       db.close();
     }
   };
-  return { h, open, calls, tick, seedQuotes, progressEvents, patches };
+  return { h, open, calls, tick, seedQuotes, progressEvents, patches, dir };
 }
+
+const hour = day / 24;
+const salesFeed = prices => ({ prices, at: start, expires: start + day });
+
+test('Smart Hybrid waits for estimates and targets 80% by holding across locations, preserving separate history', async t => {
+  const { h, calls, tick } = setup(t, () => price('2,50€'));
+  h.setSteamSource('hybrid');
+  const loose = { marketName: 'Loose' };
+  const stock = { ...snapshot, items: [crate, crate, loose, { marketName: 'Unknown' }] };
+  h.update(stock);
+  await tick(3000);
+  assert.equal(calls.length, 0);
+  const feed = salesFeed({ [crate.marketName]: 2, Loose: 2 });
+  h.setEstimates(feed);
+  h.recordMarket('sales', feed);
+  assert.equal(h.get('A').history.total.at(-1).value, 4);
+  assert.deepEqual(h.progress('A').waiting, [crate.marketName]);
+  await tick(1);
+  assert.equal(h.get('A').history.total.at(-1).value, 5);
+  await tick(8000);
+  assert.equal(calls.length, 1);
+  h.update({ ...stock, items: [loose, loose] });
+  assert.deepEqual(h.progress('A').waiting, ['Loose']);
+  h.setSteamSource('sales');
+  assert.equal(h.get('A').history.total.at(-1).value, 4);
+  h.setSteamSource('listings');
+  assert.equal(h.get('A').history.total.at(-1).value, 5);
+  h.setSteamSource('hybrid');
+  assert.equal(h.get('A').history.total[0].value, 4);
+  assert.equal(h.get('A').history.total.at(-1).value, 5);
+});
+
+test('Smart Hybrid backs off globally, honors longer Retry-After, retains estimates and resumes', async t => {
+  const { h, calls, tick } = setup(t, n => n <= 5
+    ? { ok: false, status: 429, headers: { get: () => n === 5 ? '23400' : null } }
+    : price('5,00€'));
+  h.setSteamSource('hybrid');
+  h.update(snapshot);
+  h.setEstimates(salesFeed({ [crate.marketName]: 1 }));
+  await tick(0);
+  for (const [i, hours] of [1, 2, 4, 6, 6.5].entries()) {
+    assert.equal(h.progress('A').retryAt, Date.now() + hours * hour);
+    assert.equal(h.get('A').history.total.at(-1).value, 2);
+    h.refresh();
+    await tick(hours * hour - 1);
+    assert.equal(calls.length, i + 1);
+    await tick(1);
+  }
+  assert.equal(calls.length, 6);
+  assert.equal(h.get('A').history.total.at(-1).value, 10);
+  assert.equal(h.progress('A'), undefined);
+});
+
+test('hybrid alerts use the listing observation and ignore older estimates after a price miss', async t => {
+  const { h, tick, calls } = setup(t, n => n === 1 ? price('2,50€') : { ok: false, status: 404 });
+  h.setSteamSource('hybrid');
+  h.update(snapshot);
+  h.setEstimates(salesFeed({ [crate.marketName]: 1 }));
+  h.changeAlert('A', { action: 'add', source: 'hybrid', name: crate.marketName, side: 'above', target: 200 });
+  await tick(1);
+  assert.equal(h.get('A').priceAlerts[0].firedAt, start + 1);
+  await tick(12 * hour);
+  assert.equal(calls.length, 2);
+  assert.equal(h.get('A').history.total.at(-1).value, 2);
+  assert.equal(h.get('A').priceAlerts[0].firedAt, start + 1);
+  await tick(day);
+  assert.equal(calls.length, 2);
+  assert.equal(h.progress('A'), undefined);
+});
+
+test('legacy Steam choice and 429 migrate once, without restarting the pause', async t => {
+  const { h, dir, open, tick } = setup(t, () => price('0,35€'));
+  h.close();
+  const db = new (require('node:sqlite').DatabaseSync)(path.join(dir, 'openvault.sqlite'));
+  db.exec(`DROP TABLE steam_source;
+    CREATE TABLE steam_source (id INTEGER PRIMARY KEY, source TEXT CHECK(source IN ('sales','listings')));
+    INSERT INTO steam_source VALUES (1,'sales');
+    INSERT INTO steam_pacing VALUES (1,120000,'HTTP 429');
+    UPDATE limits SET next=${start + 120000}, blocked=${start + 1800000}, errors=5;`);
+  db.close();
+  const first = open();
+  assert.equal(first.steamSource, 'sales');
+  first.setSteamSource('hybrid');
+  first.close();
+  await tick(hour);
+  const next = open();
+  try {
+    assert.equal(next.steamSource, 'hybrid');
+    next.update(snapshot);
+    next.setEstimates(salesFeed({ [crate.marketName]: 1 }));
+    assert.equal(next.progress('A').retryAt, start + 6 * hour);
+  } finally { next.close(); }
+});
 
 test('due holdings use total value and refresh preserves progress', async (t) => {
   const { h, calls, tick, seedQuotes, patches } = setup(t, () => price('0,35€'));
@@ -168,7 +261,7 @@ test('successful requests accelerate gradually, a 429 honors Retry-After and res
     await tick(1);
     assert.equal(calls.length, i + 2);
   }
-  await tick(119999);
+  await tick(hour - 1);
   assert.equal(calls.length, 22);
   assert.equal(h.progress('A').pauseReason, 'HTTP 429');
   assert.equal(h.progress('A').gapMs, 14400);
@@ -247,11 +340,11 @@ test('cooldown keeps an expired refresh queued, missing listings stop spinning a
   assert.equal(h.progress('A'), undefined);
   h.refresh();
   await tick(1);
-  assert.equal(h.progress('A').retryAt, start + 90001);
-  assert.equal(h.progress('A').nextAt, start + 90001);
+  assert.equal(h.progress('A').retryAt, start + hour + 1);
+  assert.equal(h.progress('A').nextAt, start + hour + 1);
   assert.deepEqual(h.progress('A').waiting, [crate.marketName]);
   assert.equal(h.progress('A').done, 0);
-  await tick(90000);
+  await tick(hour);
   assert.deepEqual(h.progress('A').waiting, []);
   assert.deepEqual(h.progress('A').unavailable, [crate.marketName]);
   assert.equal(h.get('A').prices[crate.marketName].value, 0.25);
@@ -349,7 +442,7 @@ test('refresh respects request spacing and cooldown even across restart', async 
   const two = { ...snapshot, items: [{ marketName: 'Second' }] };
   h.update(two);
   await tick(0);
-  assert.equal(h.get('A').retryAt, start + 180000);
+  assert.equal(h.get('A').retryAt, start + hour);
   h.close();
   const next = open();
   try {
@@ -357,7 +450,7 @@ test('refresh respects request spacing and cooldown even across restart', async 
     next.refresh();
     assert.equal(next.progress('A').gapMs, 16000);
     assert.equal(next.progress('A').pauseReason, 'HTTP 429');
-    await tick(179999);
+    await tick(hour - 1);
     assert.equal(calls.length, 1);
     await tick(1);
     assert.equal(calls.length, 2);
@@ -366,7 +459,7 @@ test('refresh respects request spacing and cooldown even across restart', async 
     assert.equal(calls.length, 2);
     await tick(1000);
     assert.equal(calls.length, 3);
-    assert.deepEqual(next.get('A').history.total, [{ value: 0.7, at: start + 180000 }]);
+    assert.deepEqual(next.get('A').history.total, [{ value: 0.7, at: start + hour }]);
   } finally {
     next.close();
   }

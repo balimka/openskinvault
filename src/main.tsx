@@ -1,3 +1,7 @@
+import { desktopMessage, tr } from './i18n';
+import { AccountTools, HistoryFiles } from './AccountTools';
+import { ProfitLoss } from './ProfitLoss';
+import type { Costs } from './profit';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QRCodeSVG } from 'qrcode.react';
@@ -35,6 +39,7 @@ import {
   X,
 } from 'lucide-react';
 import { saveInventory } from './InventoryTools';
+import { useMoveProgress } from './MoveProgress';
 import { CommandMenu, type Command } from './CommandMenu';
 import { transitionPage } from './navigation';
 import { RollingNumber } from './RollingNumber';
@@ -42,12 +47,14 @@ import { currencies, type Currency } from './currency';
 import { CurrencyContext, useCurrency, useDisplayCurrency } from './useCurrency';
 import { storageCsv } from './csv';
 import { sample } from './demo';
-import { UpdateSetting, useUpdates } from './Updates';
+import { UpdateNotice, UpdateSetting, useUpdates } from './Updates';
 import {
   applyPrices,
   marketNames,
   type Market,
   type SteamSource,
+  locale,
+  percentLabel,
   count,
   empty,
   key,
@@ -58,7 +65,7 @@ import {
   type Row,
 } from './model';
 import { Trend } from './Chart';
-import { Price, PriceContext, MarketSelect, saveMarket, savedMarket } from './Price';
+import { EstimateHelp, Price, PriceContext, MarketSelect, marketDisplayNames, saveMarket, savedMarket } from './Price';
 import { TradeUps } from './TradeUps';
 import { Markets } from './Markets';
 import { Breakdown, InventoryList, UnitTable, type Transfer, Art } from './Portfolio';
@@ -67,6 +74,8 @@ import './app.css';
 import { Support, SupportBubble, SponsorTile, supportPreview, licensePreview, useSponsor, useSupportBubble } from './Support';
 import { LicenseReader } from './LicenseReader';
 import { Welcome, savedStartupAnimation, saveStartupAnimation, type StartupAnimation } from './Welcome';
+import { AppearanceSettings, useAppearance } from './Appearance';
+import './theme.css';
 
 type Page =
   | 'Overview'
@@ -75,6 +84,7 @@ type Page =
   | 'Price history'
   | 'Markets'
   | 'Trade Ups'
+  | 'Profit & loss'
   | 'Support'
   | 'Settings';
 const pages = [
@@ -84,6 +94,7 @@ const pages = [
   ['Price history', ChartNoAxesCombined],
   ['Markets', Store],
   ['Trade Ups', FlaskConical],
+  ['Profit & loss', Coins],
 ] as const;
 const api = window.vault;
 const startupName = api?.platform === 'win32' ? 'Start with Windows' : 'Start at login';
@@ -102,15 +113,17 @@ function NextCheck({ at }: { at?: number }) {
     return () => clearTimeout(timer);
   }, [now, at]);
   const seconds = at && Math.ceil((at - now) / 1000);
-  return <>{seconds && seconds > 0 ? 'Next check in ' + seconds + 's.' : 'Preparing next check…'}</>;
+  return <>{seconds && seconds > 0 ? tr('Next check in ') + seconds + tr('s.') : tr('Preparing next check…')}</>;
 }
 
-function PriceProgress({ sync }: { sync: PriceSync }) {
+function PriceProgress({ sync, hybrid }: { sync: PriceSync; hybrid: boolean }) {
   const { code } = useCurrency();
   const total = sync.done + sync.waiting.length;
   const percent = Math.floor((sync.done * 100) / total);
-  const retry = sync.retryAt && new Date(sync.retryAt).toLocaleTimeString('en-GB');
-  const label = retry ? 'Prices paused' : 'Updating prices';
+  const retry = sync.retryAt && new Date(sync.retryAt).toLocaleTimeString(locale('en-GB'));
+  const label = hybrid
+    ? retry ? tr('Steam checks paused') : tr('Checking Steam')
+    : retry ? tr('Prices paused') : tr('Updating prices');
   const minutes = Math.ceil((sync.remainingMs ?? 0) / 60000);
   return (
     <div className={'price-progress' + (retry ? ' cooling' : '')}>
@@ -119,17 +132,19 @@ function PriceProgress({ sync }: { sync: PriceSync }) {
         <span>
           {count(sync.done)} / {count(total)}
         </span>
-        <b>{percent}%</b>
+        <b>{percentLabel(percent, 0)}</b>
       </div>
-      <progress aria-label="Steam prices checked" max={total} value={sync.done} />
+      <progress aria-label={tr('Steam prices checked')} max={total} value={sync.done} />
       {!retry && minutes > 0 && (
-        <small>{minutes === 1 ? 'Under a minute left' : 'About ' + minutes + ' min left'}</small>
+        <small>{minutes === 1 ? tr('Under a minute left') : tr('About ') + minutes + tr(' min left')}</small>
       )}
       <small title={sync.current} role="status">
         {retry
-          ? 'Retry at ' + retry
+          ? tr('Retry at ') + retry
           : sync.current ||
-            (sync.gapMs ? 'Steam · ' + (sync.gapMs / 1000).toFixed(1) + 's interval' : 'Steam Market · ' + code)}
+            (sync.gapMs ? 'Steam · ' + (sync.gapMs / 1000).toLocaleString(locale('en-US'), {
+              minimumFractionDigits: 1, maximumFractionDigits: 1,
+            }) + tr('s interval') : 'Steam Market · ' + code)}
       </small>
     </div>
   );
@@ -171,7 +186,7 @@ function Dialog({ close, title, children }: { close: () => void; title: string; 
       <div className="dialog-inner">
         <div className="section-title">
           <h2>{title}</h2>
-          <button className="icon-btn" onClick={close} aria-label="Close dialog">
+          <button className="icon-btn" onClick={close} aria-label={tr('Close dialog')}>
             <X size={20} />
           </button>
         </div>
@@ -181,7 +196,9 @@ function Dialog({ close, title, children }: { close: () => void; title: string; 
   );
 }
 function App() {
+  const appearance = useAppearance();
   const [live, setLive] = useState<State>(empty);
+  const liveMessage = live.message && desktopMessage(live.message);
   const [receivedState, setReceivedState] = useState(!api);
   const [animation, setAnimation] = useState(savedStartupAnimation);
   const [welcome, setWelcome] = useState<'cinematic' | 'classic' | false>(
@@ -208,9 +225,11 @@ function App() {
   const [transfer, setTransfer] = useState<Transfer>();
   const [dest, setDest] = useState('');
   const [busy, setBusy] = useState(false);
+  const moves = useMoveProgress(act);
   const [notice, setNotice] = useState('');
   const [time, setTime] = useState(Date.now);
   const [demoAt] = useState(Date.now);
+  const [demoCosts, setDemoCosts] = useState<Costs>();
   const preview = useMemo(() => sample(demoAt), [demoAt]);
   const isDemo = !live.account;
   const s = isDemo ? preview : live;
@@ -227,13 +246,15 @@ function App() {
     inventory,
     stored,
     estimateCount,
+    confirmedShare,
     totalEstimated,
     inventoryValue,
     inventoryEstimated,
   } = useMemo(() => summarize(s, now, market), [s, now, market]);
   const steamView = market === 'steam' || page === 'Markets';
   const sales = s.steamSource === 'sales';
-  const feed = steamView && sales ? s.estimates : market === 'steam' ? undefined : s.markets?.[market];
+  const hybrid = s.steamSource === 'hybrid';
+  const feed = steamView && (sales || hybrid) ? s.estimates : market === 'steam' ? undefined : s.markets?.[market];
   const coverage =
     page === 'Inventory'
       ? inventory
@@ -243,19 +264,19 @@ function App() {
   const itemSync = market === 'steam' && !isDemo && live.status === 'connected' ? live.priceSync : undefined;
   const estimateNote =
     estimateCount && s.estimates
-      ? '≈ CSGO Trader · Steam sales · ' +
+      ? <>{tr('≈ CSGO Trader · Steam sales · ') +
         timestamp(s.estimates.at) +
         ' · ' +
         count(estimateCount) +
-        (estimateCount === 1 ? ' estimate. ' : ' estimates. ')
+        (estimateCount === 1 ? tr(' estimate. ') : tr(' estimates. '))}<EstimateHelp />{' '}</>
       : '';
   const unit = rows.find((u) => u.id === unitID);
   const selected = rows.find((r) => r.id === series);
-  const qtimes = Object.values(steamView && !sales ? s.prices : displayPrices).map((q) => q.at);
+  const qtimes = Object.values(steamView && !sales ? hybrid ? usablePrices : s.prices : displayPrices).map((q) => q.at);
   const latest = Math.max(0, ...qtimes);
   const stale = qtimes.some((at) => now - at >= (s.valuationAge ?? 900000));
   const oldest = Math.min(...qtimes);
-  const quoteWarning = stale ? 'Last known prices · Oldest quote ' + timestamp(oldest) + '.' : '';
+  const quoteWarning = stale ? tr('Last known prices · Oldest quote ') + timestamp(oldest) + '.' : '';
   const connected = live.status === 'connected';
   const priceSync = !isDemo && connected ? live.priceSync : undefined;
   const pricing = priceSync && priceSync.waiting.length > 0;
@@ -266,6 +287,8 @@ function App() {
   const selectedUnit = transfer?.unit
     ? rows.find((u) => u.id === transfer.unit?.id)
     : rows.find((u) => u.id === dest);
+  const targetUnit = rows.find((u) => u.id === dest && u.id !== transfer?.unit?.id);
+  const transitFull = !!transfer?.unit && s.items.length + s.units.length >= 1000;
   useEffect(() => {
     if (!api) return;
     let received = false;
@@ -287,7 +310,7 @@ function App() {
       })
       .catch(() => {
         setReceivedState(true);
-        setNotice('Desktop connection unavailable.');
+        setNotice(tr('Desktop connection unavailable.'));
       });
     return () => {
       off();
@@ -327,7 +350,7 @@ function App() {
     return () => clearInterval(t);
   }, [isDemo]);
   function go(p: Page, r?: Row) {
-    if (busy && ['Trade Ups', 'Inventory', 'Storage units'].includes(page)) return;
+    if (busy && !moves.active && ['Trade Ups', 'Inventory', 'Storage units'].includes(page)) return;
     const target = r?.id || '';
     if (p === page && unitID === target) {
       window.scrollTo(0, 0);
@@ -351,7 +374,7 @@ function App() {
       await run();
       if (success) setNotice(success);
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : 'Could not finish the request.');
+      setNotice(e instanceof Error ? desktopMessage(e.message) : tr('Could not finish the request.'));
     } finally {
       setBusy(false);
     }
@@ -364,24 +387,33 @@ function App() {
     if (!api || !connected || busy) return;
     void act(
       () => api.refresh(),
-      sales ? 'Inventory refreshed.' : 'Inventory refreshed. Prices update in the background.'
+      sales ? tr('Inventory refreshed.') : tr('Inventory refreshed. Prices update in the background.')
     );
   }
   function closeLogin() {
     setLogin(false);
-    if (pending && !live.account && api) void act(() => api.logout());
+    if (pending && !live.account && api) {
+      void act(() => live.selectedProfile && live.remembered ? api.switchProfile(null, null) : api.logout());
+    }
   }
   function move(t: Transfer) {
     setDest('');
     setTransfer(t);
   }
   function confirm() {
-    if (!transfer || !selectedUnit || !api || !canMove) return;
+    if (!transfer || !selectedUnit || !api || !canMove || busy) return;
     const direction = transfer.unit ? 'out' : 'in';
-    void act(async () => {
-      setTransfer(undefined);
-      await api.move(selectedUnit.id, transfer.item.id, direction);
-    }, 'Transfer confirmed by CS2.');
+    setTransfer(undefined);
+    moves.start({ items: [transfer.item], batch: false,
+      from: transfer.unit?.name, to: transfer.unit ? targetUnit?.name : selectedUnit.name }, async () => {
+      if (transfer.unit && dest) {
+        if (!s.account || !targetUnit?.loaded || transitFull) throw Error(tr('Check the destination and inventory.'));
+        return api.manage(s.account.id, {
+          type: 'batch', direction: 'between', unit: selectedUnit.id,
+          destination: targetUnit.id, ids: [transfer.item.id],
+        });
+      } else await api.move(selectedUnit.id, transfer.item.id, direction);
+    });
   }
   const status = paused
     ? 'History paused'
@@ -397,10 +429,10 @@ function App() {
       points={r ? r.series : history.total || []}
       items={r?.items ?? stored}
       coverage={r ?? overall}
-      title={r ? r.name + ' value' : 'Total storage value'}
+      title={r ? r.name + tr(' value') : tr('Total storage value')}
       value={r ? r.value : total}
       estimated={r ? r.estimated : totalEstimated}
-      sales={sales}
+      sales={sales || hybrid}
       now={now}
       days={days}
       select={setDays}
@@ -417,7 +449,7 @@ function App() {
       ([name, icon]): Command => ({
         id: name,
         section: 'Pages',
-        label: name,
+        label: tr(name),
         keywords: name === 'Support' ? 'OpenSkinVault donate donations sponsor feedback github contribute' : undefined,
         icon,
         current: name === page && !unit,
@@ -427,7 +459,7 @@ function App() {
     {
       id: 'license',
       section: 'Actions',
-      label: 'Review license',
+      label: tr('Review license'),
       keywords: 'commercial source available terms personal notices',
       icon: Scale,
       run: () => setLicenseOpen(true),
@@ -437,7 +469,7 @@ function App() {
           {
             id: 'steam',
             section: 'Actions' as const,
-            label: isDemo ? 'Connect Steam' : 'Refresh inventory',
+            label: isDemo ? tr('Connect Steam') : tr('Refresh inventory'),
             icon: isDemo ? UserRound : RefreshCw,
             run: isDemo ? showLogin : refreshInventory,
           },
@@ -448,7 +480,7 @@ function App() {
         id: 'history-' + range,
         section: 'Actions',
         icon: ChartNoAxesCombined,
-        label: 'Price history · ' + (range === 1 ? '24 hours' : range + ' days'),
+        label: tr('Price history · ') + (range === 1 ? tr('24 hours') : range + tr(' days')),
         keywords: range === 1 ? '24h 1d' : range + 'd',
         run: () => {
           setDays(range);
@@ -463,7 +495,7 @@ function App() {
         section: 'Storage units',
         icon: Box,
         label: row.name,
-        detail: count(row.count) + ' items',
+        detail: count(row.count) + tr(' items'),
         keywords: '#' + row.id,
         current: unit?.id === row.id,
         run: () => open(row),
@@ -474,12 +506,12 @@ function App() {
     <div className="shell" inert={!!welcome}>
       <aside>
         {brand}
-        <CommandMenu commands={commands} disabled={!!welcome || busy || !!login || !!transfer} />
+        <CommandMenu commands={commands} disabled={!!welcome || (busy && !moves.active) || !!login || !!transfer} />
         <nav>
           {pages.map(([name, Icon]) => (
             <button key={name} onClick={() => go(name)} aria-current={page === name ? 'page' : undefined}>
               <Icon />
-              {name}
+              {tr(name)}
               {name === 'Storage units' && <small>{rows.length}</small>}
             </button>
           ))}
@@ -489,36 +521,36 @@ function App() {
           <SponsorTile sponsor={sponsors.active} open={() => go('Support')} hide={sponsors.hide} />
         )}
         {pricing ? (
-          <PriceProgress sync={priceSync} />
+          <PriceProgress sync={priceSync} hybrid={hybrid} />
         ) : (
           <div className="rail-status">
             <div>
               <i className={paused || live.status === 'error' ? 'dot warning' : 'dot'} />
-              {status === 'Demo mode' ? 'Local storage' : status}
+              {status === 'Demo mode' ? tr('Local storage') : tr(status)}
             </div>
             <span>
               {status === 'Demo mode'
-                ? 'On this device'
+                ? tr('On this device')
                 : connected
                 ? sales
-                  ? 'Steam sales · ' + code
-                  : 'Steam Market · ' + code
-                : 'Waiting for Steam'}
+                  ? tr('Steam sales · ') + code
+                  : (hybrid ? 'Smart Hybrid · ' : 'Steam Market · ') + code
+                : tr('Waiting for Steam')}
             </span>
           </div>
         )}
-        <nav aria-label="Community">
-          <button title="Support OpenSkinVault" aria-current={page === 'Support' ? 'page' : undefined} onClick={() => go('Support')}>
+        <nav aria-label={tr('Community')}>
+          <button title={tr('Support OpenSkinVault')} aria-current={page === 'Support' ? 'page' : undefined} onClick={() => go('Support')}>
             <Heart />
-            Support
+            {tr('Support')}
           </button>
         </nav>
         <nav className="lower">
           <button aria-current={page === 'Settings' ? 'page' : undefined} onClick={() => go('Settings')}>
             <Settings2 />
-            Settings
+            {tr('Settings')}
             {['available', 'ready'].includes(update.status) && (
-              <small className="update-badge">{update.status === 'ready' ? 'Ready' : 'Update'}</small>
+              <small className="update-badge">{update.status === 'ready' ? tr('Ready') : tr('Update')}</small>
             )}
           </button>
         </nav>
@@ -527,10 +559,10 @@ function App() {
             {live.account?.avatar ? <img src={live.account.avatar} /> : <UserRound size={20} />}
           </span>
           <div>
-            <strong>{live.account?.name || 'Guest'}</strong>
-            <span>{live.account ? 'Steam account' : 'Not signed in'}</span>
+            <strong>{live.account?.name || tr('Guest')}</strong>
+            <span>{live.account ? tr('Steam account') : tr('Not signed in')}</span>
           </div>
-          <button onClick={() => (isDemo ? showLogin() : go('Settings'))} aria-label="Account options">
+          <button onClick={() => (isDemo ? showLogin() : go('Settings'))} aria-label={tr('Account options')}>
             <ChevronRight size={17} />
           </button>
         </div>
@@ -541,28 +573,29 @@ function App() {
             {unit && (
               <button className="link crumbs" onClick={() => go('Storage units')}>
                 <ArrowLeft size={15} />
-                Storage units
+                {tr('Storage units')}
               </button>
             )}
-            <h1>{unit?.name || (page === 'Support' ? 'Support OpenSkinVault' : page)}</h1>
+            <h1>{unit?.name || (page === 'Support' ? tr('Support OpenSkinVault') : tr(page))}</h1>
             <div className="subtitle">
               {page === 'Overview' && (
                 <>
-                  {count(rows.length)} storage units <i /> {count(quantity)} stored items
+                  {count(rows.length)} {tr('storage units')} <i /> {count(quantity)} {tr('stored items')}
                 </>
               )}
               {page === 'Storage units' &&
                 (unit
-                  ? count(unit.count) + ' of 1,000 slots used'
-                  : count(quantity) + ' items across ' + count(rows.length) + ' units')}
-              {page === 'Inventory' && count(s.items.length) + ' items outside storage'}
+                  ? count(unit.count) + tr(' of 1,000 slots used')
+                  : count(quantity) + tr(' items across ') + count(rows.length) + tr(' units'))}
+              {page === 'Inventory' && count(s.items.length) + tr(' items outside storage')}
               {page === 'Price history' &&
-                'Storage values in ' + code + (code === 'EUR' ? '' : ' at the current exchange rate')}
-              {page === 'Markets' && 'Compare market prices in ' + code + ' before fees'}
-              {page === 'Trade Ups' && 'Build and review a CS2 trade-up contract'}
-              {page === 'Settings' && 'Account, startup and local data'}
-              {page === 'Support' && 'Free for personal use · Source available'}
-              {page !== 'Support' && page !== 'Settings' && page !== 'Markets' && page !== 'Trade Ups' && (
+                tr('Storage values in ') + code + (code === 'EUR' ? '' : tr(' at the current exchange rate'))}
+              {page === 'Markets' && tr('Compare market prices in ') + code + tr(' before fees')}
+              {page === 'Trade Ups' && tr('Build and review a CS2 trade-up contract')}
+              {page === 'Profit & loss' && tr('Compare your purchase prices with current market quotes')}
+              {page === 'Settings' && tr('Account, startup and local data')}
+              {page === 'Support' && tr('Free for personal use · Source available')}
+              {market === 'steam' && page !== 'Support' && page !== 'Settings' && page !== 'Markets' && page !== 'Trade Ups' && page !== 'Profit & loss' && (
                 <span className="market-badge">
                   {marketNames[market]}
                   {code !== 'EUR' && ' · ' + code}
@@ -575,48 +608,75 @@ function App() {
               <>
                 <span className="demo">
                   <Eye size={16} />
-                  Demo mode
+                  {tr('Demo mode')}
                 </span>
                 <button className="primary" onClick={showLogin}>
                   <SteamIcon />
-                  {pending ? 'Steam connection' : 'Connect Steam'}
+                  {pending ? tr('Steam connection') : tr('Connect Steam')}
                 </button>
               </>
             ) : (
               <>
-                <span className="last">{latest ? 'Updated ' + timestamp(latest) : status}</span>
+                <span className="last">{latest ? tr('Updated ') + timestamp(latest) : tr(status)}</span>
                 <button
                   className="primary"
                   disabled={busy || !connected}
                   onClick={refreshInventory}
                 >
-                  <RefreshCw size={17} className={busy ? 'spin' : ''} />
-                  Refresh
+                  <RefreshCw size={17} className={busy && !moves.active ? 'spin' : ''} />
+                  {tr('Refresh')}
                 </button>
               </>
             )}
           </div>}
         </header>
+        {page !== 'Settings' && (
+          <UpdateNotice info={update} review={() => go('Settings')} disabled={busy} />
+        )}
         {missingRate && page !== 'Settings' && page !== 'Support' && (
           <div className="banner" role="status">
             {fx.loading
-              ? 'Loading ' + fx.preference + ' rates.'
-              : fx.preference + ' exchange rate unavailable.'}{' '}
-            Showing EUR.
+              ? tr('Loading ') + fx.preference + tr(' rates.')
+              : fx.preference + tr(' exchange rate unavailable.')}{' '}
+            {tr('Showing EUR.')}
           </div>
         )}
         {page === 'Support' ? (
           <Support sponsors={sponsors} readTerms={() => setLicenseOpen(true)} />
+        ) : page === 'Profit & loss' ? (
+          <ProfitLoss key={s.account?.id || 'demo'} state={s} books={books} primary={primary}
+            demo={demoCosts} setDemo={setDemoCosts} />
         ) : page === 'Trade Ups' ? (
           !isDemo &&
-          !connected && <div className="banner">{live.message || 'Reconnect to CS2 before trading up.'}</div>
+          !connected && <div className="banner">{liveMessage || tr('Reconnect to CS2 before trading up.')}</div>
+        ) : hybrid && steamView ? (
+          <div className="market-caption hybrid-caption" role="status">
+            <div>
+              <b>Smart Hybrid</b>
+              {confirmedShare !== undefined && <> · <b>{percentLabel(confirmedShare, 1)}</b> {tr('of priced portfolio value confirmed by Steam')}</>}
+              {pricing && (priceSync.retryAt && priceSync.retryAt > now
+                ? <> · {tr('Steam checks paused')}{priceSync.pauseReason && ' (' + tr(priceSync.pauseReason) + ')'}{tr('. Next attempt ')}{timestamp(priceSync.retryAt)}</>
+                : <> · {count(priceSync.waiting.length)} {tr('pending.')} {priceSync.current || <NextCheck at={priceSync.nextAt} />}</>)}
+            </div>
+            <div>
+              {feed && now < feed.expires ? (
+                <>
+                  ≈ {count(estimateCount)} {tr('estimated prices')}<EstimateHelp /> · {tr('Catalog')} {timestamp(feed.at)}
+                  {!!feed.fetched && <> · {tr('Downloaded')} {timestamp(feed.fetched)}</>}
+                </>
+              ) : feed === undefined && connected ? tr('Loading sales catalog…') : tr('No current sales catalog available.')}
+              {market === 'steam' && page !== 'Markets' && coverage.partial &&
+                ' · ' + count(coverage.priced) + ' / ' + count(coverage.quantity) + tr(' items priced. Missing prices excluded.')}
+            </div>
+            {liveMessage && <div>{liveMessage}</div>}
+          </div>
         ) : sales && steamView ? (
           <div className="market-caption">
-            {live.message && <span>{live.message} </span>}
-            <b>Steam sales</b> ·{' '}
+            {liveMessage && <span>{liveMessage} </span>}
+            <b>{tr('Steam sales')}</b> ·{' '}
             {feed && now < feed.expires ? (
               <>
-                CSGO Trader · {timestamp(feed.at)} · {count(estimateCount)} estimated prices
+                CSGO Trader · {timestamp(feed.at)} · {count(estimateCount)} {tr('estimated prices')}<EstimateHelp />
                 {market === 'steam' &&
                   page !== 'Markets' &&
                   coverage.partial &&
@@ -624,37 +684,37 @@ function App() {
                     count(coverage.priced) +
                     ' / ' +
                     count(coverage.quantity) +
-                    ' items priced. Missing prices excluded.'}
+                    tr(' items priced. Missing prices excluded.')}
               </>
             ) : feed === undefined && connected ? (
-              'Loading sales catalog…'
+              tr('Loading sales catalog…')
             ) : (
-              'No current sales catalog available.'
+              tr('No current sales catalog available.')
             )}
           </div>
         ) : !steamView && page !== 'Settings' ? (
           <div className="market-caption">
-            {live.message && <span>{live.message} </span>}
-            <b>{marketNames[market]}</b> ·{' '}
+            {liveMessage && <span>{liveMessage} </span>}
+            <b>{marketDisplayNames(isDemo)[market]}</b> ·{' '}
             {feed && now < feed.expires ? (
               <>
-                Catalog {timestamp(feed.at)} · {count(coverage.priced)} / {count(coverage.quantity)} priced.{' '}
-                {coverage.partial ? '* Partial value. Missing listings are excluded.' : ''}
+                {tr('Catalog')} {timestamp(feed.at)} · {count(coverage.priced)} / {count(coverage.quantity)} {tr('priced.')}{' '}
+                {coverage.partial ? tr('* Partial value. Missing listings are excluded.') : ''}
               </>
             ) : feed === undefined && connected ? (
-              'Loading public catalog…'
+              tr('Loading public catalog…')
             ) : (
-              'No current catalog available.'
+              tr('No current catalog available.')
             )}
           </div>
         ) : pricing && !priceSync.retryAt && !live.message ? (
           <div className="banner pricing-banner">
             <LoaderCircle className="spin" size={18} />
             <span>
-              {estimateNote}Steam Market · {count(priceSync.waiting.length)} pending.{' '}
+              {estimateNote}Steam Market · {count(priceSync.waiting.length)} {tr('pending.')}{' '}
               {priceSync.current ? (
                 <>
-                  Fetching <strong>{priceSync.current}</strong>…
+                  {tr('Fetching')} <strong>{priceSync.current}</strong>…
                 </>
               ) : (
                 <NextCheck at={priceSync.nextAt} />
@@ -670,18 +730,18 @@ function App() {
               <CircleAlert size={18} />
               <span>
                 {estimateNote}
-                {live.message ||
+                {liveMessage ||
                   (live.retryAt && live.retryAt > now
-                    ? 'Steam checks paused' +
-                      (priceSync?.pauseReason ? ' (' + priceSync.pauseReason + ')' : '') +
-                      '. Next attempt ' +
+                    ? tr('Steam checks paused') +
+                      (priceSync?.pauseReason ? ' (' + tr(priceSync.pauseReason) + ')' : '') +
+                      tr('. Next attempt ') +
                       timestamp(live.retryAt) +
                       '.'
                     : unseen
                     ? unseen +
                       ' ' +
-                      (unseen === 1 ? 'unit needs' : 'units need') +
-                      ' complete prices or contents before the total can be shown. ' +
+                      (unseen === 1 ? tr('unit needs') : tr('units need')) +
+                      tr(' complete prices or contents before the total can be shown. ') +
                       quoteWarning
                     : quoteWarning)}
               </span>
@@ -701,7 +761,7 @@ function App() {
           <>
             <div className="stats">
               <Metric
-                label="Storage value"
+                label={tr('Storage value')}
                 text={
                   <Price items={stored} quantity={quantity} partial={total !== undefined && overall.partial}>
                     {valuation(total, totalEstimated)}
@@ -709,10 +769,10 @@ function App() {
                 }
                 icon={<Layers3 />}
               />
-              <Metric label="Free slots" text={count(rows.length * 1000 - quantity)} icon={<PackageOpen />} />
+              <Metric label={tr('Free slots')} text={count(rows.length * 1000 - quantity)} icon={<PackageOpen />} />
               <Metric
-                label="Capacity used"
-                text={(quantity / (rows.length * 10 || 1)).toFixed(1) + '%'}
+                label={tr('Capacity used')}
+                text={percentLabel(quantity / (rows.length * 10 || 1), 1)}
                 icon={<Activity />}
               />
             </div>
@@ -727,13 +787,13 @@ function App() {
                   disabled={busy || !s.units.length || s.units.some((u) => !u.loaded)}
                   onClick={() =>
                     void act(async () => {
-                      if (await saveInventory(storageCsv(s.units, market, books[market], currency)))
-                        setNotice('Exported ' + count(quantity) + ' items from all storage units.');
+                      if (await saveInventory(storageCsv(s.units, market, books[market], currency, isDemo)))
+                        setNotice(tr('Exported ') + count(quantity) + tr(' items from all storage units.'));
                     })
                   }
                 >
                   <Download size={15} />
-                  Export all CSV
+                  {tr('Export all CSV')}
                 </button>
               }
             />
@@ -752,7 +812,7 @@ function App() {
               market={market}
               sync={itemSync}
               transfer={move}
-              tools={{ state: s, act, busy, quotes: books[market] }}
+              tools={{ state: s, act, busy, quotes: books[market], startMove: moves.start }}
               unit={unit}
             />
           </>
@@ -761,7 +821,7 @@ function App() {
           <>
             <div className="stats">
               <Metric
-                label="Inventory value"
+                label={tr('Inventory value')}
                 text={
                   <Price items={s.items} partial={inventoryValue !== undefined && inventory.partial}>
                     {valuation(inventoryValue, inventoryEstimated)}
@@ -769,9 +829,9 @@ function App() {
                 }
                 icon={<Box />}
               />
-              <Metric label="Unique items" text={count(new Set(s.items.map(key)).size)} icon={<Boxes />} />
+              <Metric label={tr('Unique items')} text={count(new Set(s.items.map(key)).size)} icon={<Boxes />} />
               <Metric
-                label="Available storage slots"
+                label={tr('Available storage slots')}
                 text={count(1000 * rows.length - quantity)}
                 icon={<PackageOpen />}
               />
@@ -783,7 +843,7 @@ function App() {
               market={market}
               sync={itemSync}
               transfer={move}
-              tools={{ state: s, act, busy, quotes: books[market] }}
+              tools={{ state: s, act, busy, quotes: books[market], startMove: moves.start }}
             />
           </>
         )}
@@ -806,13 +866,13 @@ function App() {
           <>
             <div className="filterline">
               <label>
-                Viewing{' '}
+                {tr('Viewing')}{' '}
                 <select
                   value={selected?.id || 'total'}
                   onChange={(e) => setSeries(e.target.value)}
-                  aria-label="History scope"
+                  aria-label={tr('History scope')}
                 >
-                  <option value="total">All storage units</option>
+                  <option value="total">{tr('All storage units')}</option>
                   {rows.map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.name}
@@ -821,9 +881,9 @@ function App() {
                 </select>
               </label>
               <label>
-                Market <MarketSelect label="History market" market={market} change={setHistoryMarket} />
+                {tr('Market')} <MarketSelect label={tr('History market')} market={market} change={setHistoryMarket} />
               </label>
-              <span>Includes quantity changes</span>
+              <span>{tr('Includes quantity changes')}</span>
             </div>
             {chart(selected)}
             <UnitTable rows={rows} now={now} days={days} open={open} compare />
@@ -832,87 +892,90 @@ function App() {
         {page === 'Settings' && (
           <section className="panel settings">
             <UpdateSetting info={update} />
-            <Setting icon={<Heart />} name="Support OpenSkinVault"
-              description="Contribute, share feedback or learn how the project is funded.">
-              <button className="soft" onClick={() => go('Support')}>Support <ChevronRight size={16} /></button>
+            <AppearanceSettings {...appearance} />
+            <Setting icon={<Heart />} name={tr('Support OpenSkinVault')}
+              description={tr('Contribute, share feedback or learn how the project is funded.')}>
+              <button className="soft" onClick={() => go('Support')}>{tr('Support')} <ChevronRight size={16} /></button>
             </Setting>
-            <Setting icon={<Heart />} name="Support bubble"
+            <Setting icon={<Heart />} name={tr('Support bubble')}
               description={bubble.temporary
-                ? 'This preference only applies until you close the app.'
-                : 'The heart in the bottom right opens on click. Choose how often it pulses or hide it.'}>
-              <select aria-label="Support bubble" value={bubble.mode} onChange={e => bubble.change(e.target.value)}>
-                <option value="5">Every 5 minutes</option>
-                <option value="15">Every 15 minutes</option>
-                <option value="60">Every 60 minutes</option>
-                <option value="still">No animation</option>
-                <option value="hidden">Hidden</option>
+                ? tr('This preference only applies until you close the app.')
+                : tr('The heart in the bottom right opens on click. Choose how often it pulses or hide it.')}>
+              <select aria-label={tr('Support bubble')} value={bubble.mode} onChange={e => bubble.change(e.target.value)}>
+                <option value="5">{tr('Every 5 minutes')}</option>
+                <option value="15">{tr('Every 15 minutes')}</option>
+                <option value="60">{tr('Every 60 minutes')}</option>
+                <option value="still">{tr('No animation')}</option>
+                <option value="hidden">{tr('Hidden')}</option>
               </select>
             </Setting>
-            <Setting icon={<EyeOff />} name="Hide sponsored content"
+            <Setting icon={<EyeOff />} name={tr('Hide sponsored content')}
               description={sponsors.temporary
-                ? 'Storage is unavailable. This preference only applies until you close the app.'
+                ? tr('Storage is unavailable. This preference only applies until you close the app.')
                 : sponsors.hidden
-                ? 'Hidden on this device. All features remain available.'
+                ? tr('Hidden on this device. All features remain available.')
                 : sponsors.available
-                ? 'Hide the sponsor in the sidebar and on the Support page.'
-                : 'No sponsors are active. You can opt out of future placements now.'}>
-              <button role="switch" aria-label="Hide sponsored content" aria-checked={sponsors.hidden}
+                ? tr('Hide the sponsor in the sidebar and on the Support page.')
+                : tr('No sponsors are active. You can opt out of future placements now.')}>
+              <button role="switch" aria-label={tr('Hide sponsored content')} aria-checked={sponsors.hidden}
                 className="switch" onClick={sponsors.toggle}><span /></button>
             </Setting>
             <Setting
               icon={<Coins />}
-              name="Display currency"
+              name={tr('Display currency')}
               description={
                 <>
                   {missingRate ? (
                     fx.loading ? (
-                      'Loading exchange rates… Showing EUR.'
+                      tr('Loading exchange rates… Showing EUR.')
                     ) : (
                       <>
-                        Rate unavailable. Showing EUR.{' '}
+                        {tr('Rate unavailable. Showing EUR.')}{' '}
                         <button className="link" onClick={fx.retry}>
-                          Retry
+                          {tr('Retry')}
                         </button>
                       </>
                     )
                   ) : code === 'EUR' ? (
-                    'Prices, charts and CSV exports use euros.'
+                    tr('Prices, charts and CSV exports use euros.')
                   ) : (
                     <>
                       1 EUR = {currency.rate.toFixed(4)} {code} · CSGO Trader · {timestamp(fx.at!)}
                       <br />
-                      History uses this rate for all dates. {code === 'TRY' && 'Steam uses USD in Türkiye. '}
+                      {tr('History uses this rate for all dates.')} {code === 'TRY' && tr('Steam uses USD in Türkiye. ')}
                     </>
                   )}{' '}
-                  Your Steam Wallet currency stays the same.
+                  {tr('Your Steam Wallet currency stays the same.')}
                 </>
               }
             >
               <select
-                aria-label="Display currency"
+                className="currency-select"
+                aria-label={tr('Display currency')}
                 value={fx.preference}
                 onChange={(event) => {
                   try {
                     fx.choose(event.target.value as Currency);
                   } catch {
-                    setNotice('Could not save your currency preference.');
+                    setNotice(tr('Could not save your currency preference.'));
                   }
                 }}
               >
                 {Object.entries(currencies).map(([id, name]) => (
                   <option key={id} value={id}>
-                    {id} · {name}
+                    {id} · {tr(name)}
                   </option>
                 ))}
               </select>
             </Setting>
             <Setting
               icon={<Store />}
-              name="Primary market"
-              description="Use this market for item prices, totals and charts. Hover over a price to compare all three."
+              name={tr('Primary market')}
+              description={tr('Use this market for item prices, totals and charts. Hover over a price to compare all markets.')}
             >
               <MarketSelect
-                label="Primary market"
+                realSources
+                label={tr('Primary market')}
                 market={primary}
                 change={(id) => {
                   try {
@@ -920,65 +983,67 @@ function App() {
                     setPrimary(id);
                     setHistoryMarket(undefined);
                   } catch {
-                    setNotice('Could not save your market preference.');
+                    setNotice(tr('Could not save your market preference.'));
                   }
                 }}
               />
             </Setting>
             <Setting
               icon={<Activity />}
-              name="Steam price source"
-              description="Use a single sales catalog for all items or check lowest listings individually. Each source has its own history."
+              name={tr('Steam price source')}
+              description={tr('Smart Hybrid loads sales estimates first, then checks the largest holdings covering 80% of estimated inventory and storage value. Each mode has its own history.')}
             >
               <select
-                aria-label="Steam price source"
-                value={live.steamSource ?? 'sales'}
+                aria-label={tr('Steam price source')}
+                value={live.steamSource ?? 'hybrid'}
                 disabled={!api || busy}
                 onChange={(e) => {
                   const source = e.target.value as SteamSource;
                   void act(() => api!.setSteamSource(source));
                 }}
               >
-                <option value="sales">Bulk sales (fast)</option>
-                <option value="listings">Lowest listings</option>
+                <option value="hybrid">Smart Hybrid</option>
+                <option value="sales">{tr('Bulk sales (fast)')}</option>
+                <option value="listings">{tr('Lowest listings')}</option>
               </select>
             </Setting>
             <Setting
               icon={<UserRound />}
-              name="Steam account"
+              name={tr('Steam account')}
               description={
                 isDemo
-                  ? 'Connect to load your own inventory and start local history.'
-                  : live.account!.name + ' · ' + (live.remembered ? 'Remembered on this PC' : 'Session only')
+                  ? tr('Connect to load your own inventory and start local history.')
+                  : live.account!.name + ' · ' + (live.remembered ? tr('Remembered on this PC') : tr('Session only'))
               }
             >
               {isDemo ? (
                 <button className="primary" onClick={showLogin}>
-                  Connect Steam
+                  {tr('Connect Steam')}
                 </button>
               ) : (
                 <button
                   className="soft"
                   disabled={busy}
                   onClick={() =>
-                    void act(() => api!.logout(), 'Signed out. Your stored history stays on this PC.')
+                    void act(() => api!.logout(), tr('Signed out. Your stored history stays on this PC.'))
                   }
                 >
                   <LogOut size={15} />
-                  Sign out
+                  {tr('Sign out')}
                 </button>
               )}
             </Setting>
+            <AccountTools key={live.account?.id || 'guest'} live={live} busy={busy} act={act} add={showLogin} />
             <Setting
               icon={<MonitorCog />}
-              name={startupName}
+              name={tr(startupName)}
               description={
-                live.canStartup ? startupHelp : 'Available in the packaged desktop app on supported systems.'
+                live.canStartup ? tr(startupHelp) : tr('Available in the packaged desktop app on supported systems.')
               }
             >
               <button
                 role="switch"
-                aria-label={startupName}
+                aria-label={tr(startupName)}
                 aria-checked={live.startup}
                 className="switch"
                 disabled={!live.canStartup || busy}
@@ -989,17 +1054,17 @@ function App() {
             </Setting>
             <Setting
               icon={<Film />}
-              name="Startup animation"
+              name={tr('Startup animation')}
               description={
                 animation === 'cinematic'
-                  ? 'Play the vault opening before the welcome screen on the next launch.'
+                  ? tr('Play the vault opening before the welcome screen on the next launch.')
                   : animation === 'classic'
-                  ? 'Show the OpenSkinVault logo and greeting without the video.'
-                  : 'Open the dashboard directly and load your inventory in the background.'
+                  ? tr('Show the OpenSkinVault logo and greeting without the video.')
+                  : tr('Open the dashboard directly and load your inventory in the background.')
               }
             >
               <select
-                aria-label="Startup animation"
+                aria-label={tr('Startup animation')}
                 value={animation}
                 onChange={(e) => {
                   const mode = e.target.value as StartupAnimation;
@@ -1007,75 +1072,77 @@ function App() {
                     saveStartupAnimation(mode);
                     setAnimation(mode);
                   } catch {
-                    setNotice('Could not save your startup animation preference.');
+                    setNotice(tr('Could not save your startup animation preference.'));
                   }
                 }}
               >
-                <option value="cinematic">Cinematic</option>
-                <option value="classic">Classic</option>
-                <option value="disabled">Disabled</option>
+                <option value="cinematic">{tr('Cinematic')}</option>
+                <option value="classic">{tr('Classic')}</option>
+                <option value="disabled">{tr('Disabled')}</option>
               </select>
             </Setting>
             <Setting
               icon={<Activity />}
-              name="Pause during gameplay"
-              description="Steam automatically pauses monitoring while you play on this account. Tracking resumes after the session is free."
+              name={tr('Pause during gameplay')}
+              description={tr('Steam automatically pauses monitoring while you play on this account. Tracking resumes after the session is free.')}
             >
               <span className="ok">
                 <Check size={16} />
-                Automatic
+                {tr('Automatic')}
               </span>
             </Setting>
+            <HistoryFiles key={live.account?.id || 'guest'} live={live} busy={busy} act={act} />
             <Setting
               icon={<Database />}
-              name="Price history"
-              description="Steam sales, confirmed Steam listings, CSFloat and BUFF163 have separate histories. Missing catalog prices are excluded."
+              name={tr('Price history')}
+              description={tr('Each marketplace and Steam price source has a separate history. Missing catalog prices are excluded.')}
             >
-              <span className="ok">Local only</span>
+              <span className="ok">{tr('Local only')}</span>
             </Setting>
             <Setting
               icon={<CircleHelp />}
               name="OpenSkinVault CS2"
-              description="Free for personal use · Source available · Independent of Valve"
+              description={tr('Free for personal use · Source available · Independent of Valve')}
             >
-              <button className="soft" onClick={() => setLicenseOpen(true)}>License <Scale size={16} /></button>
-              <span>{update.version || 'Web preview'}</span>
+              <button className="soft" onClick={() => setLicenseOpen(true)}>{tr('License')} <Scale size={16} /></button>
+              <span>{update.version ? 'v' + update.version : tr('Web preview')}</span>
             </Setting>
           </section>
         )}
       </main>
-      {!welcome && !login && !transfer && !licenseOpen && !busy && (
+      {moves.view}
+      {!welcome && !login && !transfer && !licenseOpen && !busy && !moves.visible && (
         <SupportBubble mode={bubble.mode} open={() => go('Support')} hide={() => bubble.change('hidden')} />
       )}
       {licenseOpen && !welcome && (
-        <Dialog close={() => setLicenseOpen(false)} title="OpenSkinVault license">
+        <Dialog close={() => setLicenseOpen(false)} title={tr('OpenSkinVault license')}>
           <LicenseReader />
         </Dialog>
       )}
       {login && !welcome && (
-        <Dialog close={closeLogin} title="Connect Steam">
+        <Dialog close={closeLogin} title={tr('Connect Steam')}>
           {live.qr ? (
             <>
               <div className="qr">
                 <QRCodeSVG size={224} value={live.qr} marginSize={3} />
               </div>
-              <p>Scan this code in Steam Mobile. Approve only the sign-in you just requested.</p>
+              <p>{tr('Scan this code in Steam Mobile. Approve only the sign-in you just requested.')}</p>
             </>
           ) : pending ? (
             <div className="waiting">
               <LoaderCircle className="spin" />
-              {live.message || 'Loading your inventory…'}
+              {liveMessage || tr('Loading your inventory…')}
             </div>
           ) : (
             <>
               <p>
-                Use Steam Mobile to scan a QR code. OpenSkinVault will load your inventory and track the value of
-                your storage units on this PC.
+                {tr('Use Steam Mobile to scan a QR code. OpenSkinVault will load your inventory and track the value of your storage units on this PC.')}
               </p>
-              {live.status === 'error' && <p role="alert">{live.message}</p>}
+              {live.status === 'error' && <p role="alert">{liveMessage}</p>}
+              <AccountTools live={live} busy={busy} act={act} />
               <label className="remember">
                 <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-                Remember me on this PC
+                {tr('Remember me on this PC')}
               </label>
               {api ? (
                 <button
@@ -1084,31 +1151,31 @@ function App() {
                   onClick={() => void act(() => api.login(remember))}
                 >
                   <SteamIcon />
-                  Get Steam QR code
+                  {tr('Get Steam QR code')}
                 </button>
               ) : (
-                <p>Open the desktop app to sign in.</p>
+                <p>{tr('Open the desktop app to sign in.')}</p>
               )}
             </>
           )}
           <div className="safe">
             <LockKeyhole size={15} />
-            Never enter a Steam password in OpenSkinVault.
+            {tr('Never enter a Steam password in OpenSkinVault.')}
           </div>
         </Dialog>
       )}
       {transfer && (
-        <Dialog title="Move one item" close={() => setTransfer(undefined)}>
+        <Dialog title={tr('Move one item')} close={() => setTransfer(undefined)}>
           <div className="move-item">
             <Art item={transfer.item} index={0} />
             <div>
               <strong>{key(transfer.item)}</strong>
-              <small>Asset ID {transfer.item.id}</small>
+              <small>{tr('Asset ID')} {transfer.item.id}</small>
             </div>
           </div>
           {isDemo ? (
             <>
-              <p>Transfers are disabled in demo mode. Connect your Steam account to manage your items.</p>
+              <p>{tr('Transfers are disabled in demo mode. Connect your Steam account to manage your items.')}</p>
               <button
                 className="primary full"
                 onClick={() => {
@@ -1116,29 +1183,33 @@ function App() {
                   showLogin();
                 }}
               >
-                Connect Steam
+                {tr('Connect Steam')}
               </button>
             </>
           ) : (
             <>
               <p>
                 {transfer.unit
-                  ? 'Move this item from ' + transfer.unit.name + ' to your inventory?'
-                  : 'Choose a destination for this inventory item.'}
+                  ? tr('Move from ') + transfer.unit.name + ' · #' + transfer.unit.id
+                  : tr('Choose a destination for this inventory item.')}
               </p>
-              {!transfer.unit && (
-                <select aria-label="Destination" value={dest} onChange={(e) => setDest(e.target.value)}>
-                  <option value="">Select a storage unit</option>
-                  {rows.map((u) => (
+              <label>
+                {tr('Destination')}
+                <select aria-label={tr('Destination')} value={dest} onChange={(e) => setDest(e.target.value)}>
+                  <option value="">{transfer.unit ? tr('Inventory') : tr('Select a storage unit')}</option>
+                  {rows.filter((u) => u.id !== transfer.unit?.id).map((u) => (
                     <option key={u.id} disabled={u.count >= 1000 || !u.loaded} value={u.id}>
-                      {u.name} · {u.count}/1,000
+                      {u.name} · {u.count}/1,000 · #{u.id}
                     </option>
                   ))}
                 </select>
-              )}
-              <button disabled={busy || !canMove || !selectedUnit} className="primary full" onClick={confirm}>
+              </label>
+              {transitFull ? <p role="alert">{tr('Free one Inventory slot to continue.')}</p> :
+                transfer.unit && dest && <p>{tr('The item passes through Inventory. If the second move fails, check Inventory and both units.')}</p>}
+              <button disabled={busy || !canMove || !selectedUnit?.loaded || transitFull ||
+                (!!dest && (!targetUnit?.loaded || targetUnit.count >= 1000))} className="primary full" onClick={confirm}>
                 <ArrowLeftRight size={17} />
-                Confirm transfer
+                {tr('Confirm transfer')}
               </button>
             </>
           )}
@@ -1152,7 +1223,7 @@ function App() {
     </div>
   );
   return (
-    <PriceContext.Provider value={{ market, books }}>
+    <PriceContext.Provider value={{ market, books, demo: isDemo }}>
       {welcome && (
         <Welcome cinematic={welcome === 'cinematic'} live={live} received={receivedState} finish={setWelcome} />
       )}

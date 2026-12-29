@@ -1,14 +1,37 @@
 'use strict';
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { translate } = require('./i18n.cjs');
 const page = path.join(__dirname, '../dist/confirm.html');
 const url = pathToFileURL(page).href;
 
 // This window receives the validated Steam items directly from main. The workspace
 // renderer has no API to approve a contract or answer on behalf of this window.
-function confirmTrade(parent, account, lines, mode = 'craft') {
+function confirmTrade(parent, account, lines, mode = 'craft', language) {
   const { BrowserWindow, ipcMain, app } = require('electron');
   const bounds = parent.getContentBounds();
+  const open = mode === 'open';
+  const tr = key => translate(language, key, { count: lines.length });
+  const copy = {
+    title: tr(open ? 'Open container' : 'Confirm trade-up'),
+    heading: tr('Final confirmation').toLocaleUpperCase(language),
+    close: tr('Cancel and close'),
+    count: tr(open ? (lines.length === 2 ? '1 container + 1 key' : '1 container') : '{count} skins'),
+    result: tr('1 random item'),
+    list: tr('Items to consume'),
+    item: tr(open ? 'Item' : 'Skin'),
+    type: open ? tr('Type') : 'Float',
+    id: tr('Item ID'),
+    warning: tr(open ? 'This cannot be undone.' : 'This trade-up is permanent.'),
+    details: tr(open
+      ? 'Opening consumes the listed items for a random result. No purchase or rental will be requested. The result may be worth less.'
+      : 'These skins, stickers, customizations and Souvenir status will be lost. The result may be worth less than the items you consume.'),
+    cancel: tr('Cancel'),
+    consume: tr(open ? 'Open permanently' : 'Consume {count} items'),
+    customized: tr('Customized'),
+    key: tr('Key'),
+    container: tr('Container'),
+  };
   const child = new BrowserWindow({
     parent,
     modal: true,
@@ -21,7 +44,7 @@ function confirmTrade(parent, account, lines, mode = 'craft') {
     skipTaskbar: true,
     autoHideMenuBar: true,
     backgroundColor: '#ffffff',
-    title: mode === 'open' ? 'Open container' : 'Confirm trade-up',
+    title: copy.title,
     width: Math.min(744, bounds.width),
     height: Math.min(mode === 'open' ? 325 + lines.length * 35 : 260 + lines.length * 44, bounds.height - 12),
     webPreferences: {
@@ -89,7 +112,7 @@ function confirmTrade(parent, account, lines, mode = 'craft') {
       .then(() => {
         if (ended) return;
         if (web.getURL() !== url) return failed();
-        web.send('trade:details', { account, lines, mode });
+        web.send('trade:details', { account, lines, mode, language, copy });
         if (parent.isVisible()) child.show();
       })
       .catch(failed);

@@ -1,5 +1,88 @@
+.price-alerts {
+  margin-bottom: 16px;
+  padding: 0 18px;
+}
+.alerts-toggle,
+.alert-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 15px 0;
+}
+.alerts-toggle {
+  font-size: 15px;
+  font-weight: 720;
+}
+.alerts-toggle span {
+  border-radius: 6px;
+  background: var(--paper);
+  font-size: 12px;
+  padding: 2px 6px;
+}
+.alerts-toggle svg:last-child {
+  margin-left: auto;
+}
+.alerts-toggle[aria-expanded=true] svg:last-child {
+  transform: rotate(180deg);
+}
+.alert-help,
+.price-alerts [role=alert] {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.5;
+  padding-bottom: 15px;
+}
+.alert-form {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px;
+  padding-bottom: 12px;
+}
+.alert-form label {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 650;
+}
+.alert-form label:first-child, .alert-form .alert-item {
+  grid-column: span 2;
+}
+.alert-form input,
+.alert-form select {
+  background: var(--paper);
+  border-radius: 12px;
+  border: 1px solid var(--rule);
+  padding: 10px 12px;
+  min-height: 42px;
+  min-width: 0;
+  width: 100%;
+  font-weight: 550;
+  text-overflow: ellipsis;
+}
+.alert-row {
+  border-top: 1px solid var(--rule);
+}
+.alert-row > div {
+  margin-right: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.alert-row strong {
+  text-align: right;
+  white-space: nowrap;
+}
+.alert-row button {
+  padding: 10px;
+}
+@media (max-width: 1080px) {
+  .alert-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .market-tools,
-.market-totals,
 .market-list button,
 .market-loading,
 .market-tools label {
@@ -37,13 +120,13 @@
 }
 .market-totals {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--gap);
+  grid-template-columns: repeat(auto-fit, minmax(min(158px, 100%), 1fr));
+  gap: 12px;
   align-items: stretch;
 }
-.market-info,
 .market-totals .panel {
-  padding: 20px;
+  padding: clamp(12px, 1vw, 18px);
+  overflow-wrap: anywhere;
 }
 .market-totals .panel:first-child {
   background: var(--ink);
@@ -60,7 +143,7 @@
   min-height: 54px;
 }
 .market-totals b {
-  font-size: clamp(20px, 2vw, 30px);
+  font-size: clamp(18px, 1.48vw, 28px);
   letter-spacing: -0.7px;
 }
 .markets small {
@@ -69,17 +152,17 @@
   font-weight: 500;
   margin-top: 3px;
 }
-.market-info p,
 .market-help {
   font-size: 13px;
   color: #496175;
   line-height: 1.55;
   margin: 16px 3px;
 }
-.market-info p {
-  margin-bottom: 0;
+.market-table {
+  overflow-x: auto;
 }
 .market-list table {
+  min-width: 800px;
   border-collapse: collapse;
   width: 100%;
   table-layout: fixed;
@@ -88,12 +171,13 @@
 .market-list td {
   text-align: right;
   border-top: 1px solid var(--rule);
-  padding: 13px 20px;
+  padding: 13px 10px;
   overflow-wrap: anywhere;
 }
 .market-list th:first-child {
   text-align: left;
-  width: 36%;
+  padding-left: 18px;
+  width: 24%;
 }
 .market-list thead th {
   font-size: 12px;
@@ -120,10 +204,10 @@
   .market-totals .panel,
   .market-list th,
   .market-list td {
-    padding: 13px;
+    padding: 12px 9px;
   }
   .market-list th:first-child {
-    width: 31%;
+    width: 22%;
   }
 }
 @media (max-height: 760px) {

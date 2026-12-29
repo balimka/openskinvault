@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { currencies, displayMoney, HOUR, type Currency, type ExchangeRates } from './currency';
+import { locale } from './model';
 
 const preferenceKey = 'openvault.currency';
 const cacheKey = 'openvault.exchangeRates.v1';
@@ -30,7 +31,8 @@ export function useDisplayCurrency() {
   const [loading, setLoading] = useState(false);
   const [attempt, retry] = useState(0);
   const [now, setNow] = useState(Date.now);
-  const currency = useMemo(() => displayMoney(preference, rates, now), [preference, rates, now]);
+  const region = locale('en-US');
+  const currency = useMemo(() => displayMoney(preference, rates, now, region), [preference, rates, now, region]);
 
   useEffect(() => {
     if (preference === 'EUR') return;

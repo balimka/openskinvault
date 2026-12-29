@@ -3,6 +3,8 @@
 const semver = require('semver');
 const { createHash } = require('node:crypto');
 const { createReadStream } = require('node:fs');
+const fs = require('node:fs');
+const path = require('node:path');
 
 // Keep the original installer names. Releases through alpha.5 select those names
 // and reach this repository through GitHub's openvault-cs2 redirect.
@@ -74,6 +76,7 @@ async function hashFile(path, algorithm = 'sha512') {
 
 function createUpdates({
   version,
+  dir,
   updater,
   fetch,
   notify,
@@ -83,7 +86,12 @@ function createUpdates({
   arch = 'x64',
   installImage,
 }) {
-  let state = { version, status: updater ? 'idle' : 'disabled' };
+  const preference = dir && path.join(dir, 'automatic-downloads.txt');
+  let automatic = false;
+  if (preference && updater) {
+    try { automatic = fs.readFileSync(preference, 'utf8') === 'on'; } catch { /* Opt in only. */ }
+  }
+  let state = { version, automatic, status: updater ? 'idle' : 'disabled' };
   const read = () => state;
   if (!updater) return { read, start() {}, close() {} };
   updater.autoDownload = false;
@@ -137,9 +145,17 @@ function createUpdates({
         expectedHash = result.updateInfo.files[0].sha512;
       }
       set('available', { next: release.version, notes: release.notes, checkedAt: Date.now() });
+      if (state.automatic) await download();
     } catch {
       set('error', { message: 'Could not check GitHub for updates. Try again later.' });
     }
+  }
+  function setAutomatic(enabled) {
+    if (closed || typeof enabled !== 'boolean' || !preference) throw Error('Invalid update preference');
+    fs.writeFileSync(preference, enabled ? 'on' : 'off', { mode: 0o600 });
+    state = { ...state, automatic: enabled };
+    notify(state);
+    if (enabled && state.status === 'available') return download();
   }
   async function download() {
     if (closed || state.status !== 'available') return;
@@ -186,7 +202,7 @@ function createUpdates({
     clearInterval(periodic);
     updater.off('download-progress', progress);
   }
-  return { read, start, close, check, download, install };
+  return { read, start, close, check, download, install, setAutomatic };
 }
 
 module.exports = { createUpdates, selectRelease, installerName, manifestName, validateManifest, hashFile };

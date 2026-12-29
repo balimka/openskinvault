@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, BadgeCheck, Bug, Code2, Heart, Scale, ShieldCheck, Star, X } from 'lucide-react';
 import { campaign, giving, resolveLink } from '../electron/support.mjs';
@@ -34,10 +35,10 @@ export function SponsorTile({ sponsor, open, hide }: {
   return (
     <div className="support-tile">
       <button className="tile-open" onClick={open}>
-        <small>{preview ? 'Sponsor preview' : 'Sponsored'}</small>
+        <small>{preview ? tr('Sponsor preview') : tr('Sponsored')}</small>
         <strong>{sponsor.name}</strong>
       </button>
-      <button className="tile-hide" onClick={hide} aria-label="Hide sponsored content" title="Hide sponsored content"><X size={15} /></button>
+      <button className="tile-hide" onClick={hide} aria-label={tr('Hide sponsored content')} title={tr('Hide sponsored content')}><X size={15} /></button>
     </div>
   );
 }
@@ -48,7 +49,7 @@ const ways = [
   { id: 'contribute', icon: Code2, title: 'Contribute code', body: 'Inspect the source, review changes or propose a fix.' },
 ];
 
-function useSupportLinks() {
+export function useSupportLinks() {
   const [error, setError] = useState('');
   async function visit(id: string) {
     setError('');
@@ -59,7 +60,7 @@ function useSupportLinks() {
         if (!url) throw Error();
         window.open(url, '_blank', 'noopener,noreferrer');
       }
-    } catch { setError('Could not open this link in your browser.'); }
+    } catch { setError(tr('Could not open this link in your browser.')); }
   }
 
   return { error, visit };
@@ -69,7 +70,7 @@ function SupportButtons({ visit }: Pick<ReturnType<typeof useSupportLinks>, 'vis
   const methods = giving.length ? giving : [{ id: 'support', label: 'the website' }];
   return <div className="support-links">{methods.map(item => (
     <button key={item.id} className="primary" onClick={() => visit(item.id)}>
-      {item.id === 'github' ? 'Sponsor on GitHub' : 'Support on ' + item.label}
+      {item.id === 'github' ? tr('Sponsor on GitHub') : tr('Support on ') + item.label}
       <ArrowUpRight size={17} aria-hidden="true" />
     </button>
   ))}</div>;
@@ -119,23 +120,23 @@ export function SupportBubble({ mode, open, hide }: {
 
   if (mode === 'hidden') return null;
   return <>
-    <button className="support-bubble" aria-label="Support OpenSkinVault" title="Support OpenSkinVault"
+    <button className="support-bubble" aria-label={tr('Support OpenSkinVault')} title={tr('Support OpenSkinVault')}
       ref={button} popoverTarget="support-options"
       onAnimationEnd={e => e.currentTarget.classList.remove('pulse')}>
       <Heart size={21} fill="currentColor" aria-hidden="true" />
     </button>
     <div className="support-pop" ref={panel} id="support-options" popover="auto"
-      role="group" aria-label="Support options">
+      role="group" aria-label={tr('Support options')}>
       <div>
-        <strong>Support OpenSkinVault</strong>
-        <button popoverTarget="support-options" popoverTargetAction="hide" aria-label="Close support menu"><X size={17} /></button>
+        <strong>{tr('Support OpenSkinVault')}</strong>
+        <button popoverTarget="support-options" popoverTargetAction="hide" aria-label={tr('Close support menu')}><X size={17} /></button>
       </div>
-      <p>A star, a bug report or an optional tip helps keep OpenSkinVault free.</p>
+      <p>{tr('A star, a bug report or an optional tip helps keep OpenSkinVault free.')}</p>
       <SupportButtons visit={visit} />
       {error && <p role="alert">{error}</p>}
       <div>
-        <button className="link" onClick={() => { panel.current?.hidePopover(); open(); }}>More ways to help</button>
-        <button className="link" onClick={hide}>Hide bubble</button>
+        <button className="link" onClick={() => { panel.current?.hidePopover(); open(); }}>{tr('More ways to help')}</button>
+        <button className="link" onClick={hide}>{tr('Hide bubble')}</button>
       </div>
     </div>
   </>;
@@ -147,8 +148,8 @@ export function Support({ sponsors, readTerms }: { sponsors: Sponsorship; readTe
     <div className="support-view">
       <section className="support-hero">
         <div>
-          <h2>Keep OpenSkinVault free.</h2>
-          <p>Give the project a star, tell us what broke or help test the next release. Every feature is free for personal use.</p>
+          <h2>{tr('Keep OpenSkinVault free.')}</h2>
+          <p>{tr('Give the project a star, tell us what broke or help test the next release. Every feature is free for personal use.')}</p>
           <SupportButtons visit={visit} />
         </div>
         <div className="support-art" aria-hidden="true">
@@ -164,30 +165,30 @@ export function Support({ sponsors, readTerms }: { sponsors: Sponsorship; readTe
         {ways.map(({ id, icon: Icon, title, body }) => (
           <button key={id} className="panel" onClick={() => visit(id)}>
             <span><Icon size={22} /><ArrowUpRight size={19} /></span>
-            <strong>{title}</strong>
-            <span>{body}</span>
+            <strong>{tr(title)}</strong>
+            <span>{tr(body)}</span>
           </button>
         ))}
       </div>
       {sponsors.active && (
         <section className="panel support-partner">
           <div>
-            <small>{preview ? 'Sponsored · Local preview' : 'Sponsored'}</small>
+            <small>{preview ? tr('Sponsored · Local preview') : tr('Sponsored')}</small>
             <h2>{sponsors.active.name}</h2>
-            <p>{preview ? 'Fictional example. No external link or tracking.' : sponsors.active.affiliate
-              ? 'OpenSkinVault may earn a commission if you use this link.' : 'This partner helps fund OpenSkinVault.'}</p>
+            <p>{preview ? tr('Fictional example. No external link or tracking.') : sponsors.active.affiliate
+              ? tr('OpenSkinVault may earn a commission if you use this link.') : tr('This partner helps fund OpenSkinVault.')}</p>
           </div>
-          {!preview && <button className="soft" onClick={() => visit('sponsor')}>Visit partner <ArrowUpRight size={16}/></button>}
-          <button className="link" onClick={sponsors.hide}>Hide sponsor</button>
+          {!preview && <button className="soft" onClick={() => visit('sponsor')}>{tr('Visit partner')} <ArrowUpRight size={16}/></button>}
+          <button className="link" onClick={sponsors.hide}>{tr('Hide sponsor')}</button>
         </section>
       )}
       <section className="panel support-policy">
-        <h2><ShieldCheck size={22} /> Our commitments</h2>
-        <p><BadgeCheck size={18} /> We never sell your inventory data or share it with sponsors.</p>
-        <p><Scale size={18} /> Sponsors cannot change prices, market rankings or trade-up odds.</p>
-        <p><Heart size={18} /> Hide sponsored content at any time in Settings, free of charge.</p>
-        <p><Code2 size={18} /> Inspect the source and propose fixes. Reusing covered code in another project requires written permission.</p>
-        <button className="link" onClick={readTerms}>Read the license <ArrowUpRight size={16} /></button>
+        <h2><ShieldCheck size={22} /> {tr('Our commitments')}</h2>
+        <p><BadgeCheck size={18} /> {tr('We never sell your inventory data or share it with sponsors.')}</p>
+        <p><Scale size={18} /> {tr('Sponsors cannot change prices, market rankings or trade-up odds.')}</p>
+        <p><Heart size={18} /> {tr('Hide sponsored content at any time in Settings, free of charge.')}</p>
+        <p><Code2 size={18} /> {tr('Inspect the source and propose fixes. Reusing covered code in another project requires written permission.')}</p>
+        <button className="link" onClick={readTerms}>{tr('Read the license')} <ArrowUpRight size={16} /></button>
       </section>
     </div>
   );

@@ -4,12 +4,12 @@
   <p>Find items across your Counter-Strike 2 storage units, see what each unit is worth,<br>and track how the total changes over time.</p>
   <p>
     <a href="https://github.com/balimka/openskinvault/releases"><strong>Releases</strong></a>
+    &nbsp; · &nbsp; <a href="CHANGELOG.md">Changelog</a>
     &nbsp; · &nbsp; <a href="https://openskinvault.com/">Website</a>
     &nbsp; · &nbsp; <a href="#desktop-platforms">Desktop platforms</a>
     &nbsp; · &nbsp; <a href="#support-openskinvault">Support OpenSkinVault</a>
-    &nbsp; · &nbsp; <a href="docs/README.bg.md">Български</a>
   </p>
-  <p><strong>Alpha</strong> &nbsp; · &nbsp; Windows · Linux · macOS</p>
+  <p><strong>v0.1.0</strong> &nbsp; · &nbsp; Windows · Linux · macOS</p>
   <p>Free for personal use · <a href="LICENSE">Source available</a> · <a href="COMMERCIAL-LICENSE.txt">Commercial license</a></p>
 </div>
 
@@ -33,20 +33,22 @@ On Linux, keep the AppImage in a writable folder you own, mark it executable and
 
 ## Try it on Windows
 
-Starting with v0.1.0-alpha.5 the installed program is `OpenSkinVault.exe`. The installer retains the OpenVault filename for update compatibility. After upgrading, check **Settings → Start with Windows** if you use automatic startup.
+The installed program is `OpenSkinVault.exe`. The installer retains the OpenVault filename for update compatibility. After upgrading, check **Settings → Start with Windows** if you use automatic startup.
 
-1. For the [original portable ZIP](https://github.com/balimka/openskinvault/releases/tag/v0.1.0-alpha.1), extract the whole folder and open `OpenVault CS2.exe`. This version has no updater.
-2. For installer builds from v0.1.0-alpha.2 onward, run `OpenVault-CS2-Setup-<version>-x64.exe` once. The Windows build is unsigned. Compare the output of `Get-FileHash` for the file with the matching `SHA256SUMS.txt`.
+1. Download the [Windows installer](https://github.com/balimka/openskinvault/releases/latest) and `SHA256SUMS.txt`. The Windows build is unsigned. Compare the output of `Get-FileHash` for the installer with its entry in that file.
+2. Run `OpenVault-CS2-Setup-<version>-x64.exe` and open OpenSkinVault from the Start menu.
 3. In **Storage units**, search for `Prisma` to find a case across the demo portfolio. Open a unit to see its contents, then switch between **24H**, **7D** and **30D**.
 
 > [!IMPORTANT]
-> This alpha has been tested with simulated inventories. Live transfers and reconnecting after a real game still need verification. Demo mode disables transfers. In a live account, **Confirm transfer** sends a real request to CS2.
+> The automated transfer tests use simulated inventories. Start with one item and check its destination in CS2. Demo mode disables transfers. In a live account, **Confirm transfer** sends a real request to CS2.
 
 ## Updating OpenSkinVault
 
+OpenSkinVault shows a dismissible notice for each compatible version. When the window is minimized or in the tray, the first check that finds a new version can also send a desktop notification. Open **Settings → App updates → Official changelog** for [published notes](https://openskinvault.com/changelog/). Closing a notice leaves updates available in Settings.
+
 **Moving from the ZIP?** Turn off **Start with Windows** in the old copy if enabled. Choose **Quit** from the tray, run the installer and re-enable startup in the installed app. Both builds use the same local profile. Launch the installed copy from the Start menu from now on.
 
-Packaged builds check GitHub Releases shortly after launch and every four hours, even in the tray or without Steam sign-in. Preview builds can receive newer previews and stable versions. Stable builds follow stable releases. Open **Settings → App updates** to check manually, read the release notes and choose **Download update**.
+Packaged builds check GitHub Releases shortly after launch and every four hours, even in the tray or without Steam sign-in. Preview builds can receive newer previews and stable versions. Stable builds follow stable releases. Open **Settings → App updates** to check manually, read the release notes or enable **Download updates automatically**. You still choose when to install.
 
 - **Windows installer and Linux AppImage** — Choose **Restart & install** when ready. OpenSkinVault verifies SHA-512 and blocks installation during item transfers. Linux keeps the original AppImage filename so login shortcuts still work.
 - **macOS** — Choose **Open disk image** after the SHA-256 check, quit OpenSkinVault and drag the new app into Applications. [Automatic installation on macOS](https://www.electronjs.org/docs/latest/api/auto-updater#macos) requires a consistent signing identity.
@@ -72,7 +74,21 @@ Choose **Remember me on this PC** before requesting a code if you want to reconn
 | Move one item | Choose **Move in** from **Inventory** or **Move out** from a unit. Check the asset ID and destination before confirming. |
 | Compare performance | In **Price history**, select one storage unit or all units, then hover over the chart for exact times and values. |
 
+Use **Run in background** to keep browsing during a transfer. Progress stays visible across pages. When the window is in the background, the app requests a desktop notification on completion, cancellation or interruption.
+
 If a transfer times out, refresh and check both inventories before trying again. OpenSkinVault never retries a move automatically.
+
+## Appearance and language
+
+In **Settings → Theme**, choose Light, Dark or System to follow your device. **Settings → Language** offers English, Bulgarian, German, Polish, Brazilian Portuguese, Russian, Turkish and Simplified Chinese. Switching languages updates the interface, desktop alerts and regional number and date formats without restarting. Translations are bundled with the app and work offline. Both settings apply to all profiles on this device. Steam item names, storage names and the selected currency stay unchanged.
+
+## Accounts, backups and purchase prices
+
+A single backup can contain up to 1,000,000 records and 100 MiB. The app declines larger exports without replacing an existing backup.
+
+- **Settings → Steam profiles** lets you add another account and switch between remembered profiles. Only the active account refreshes. Sign out removes its saved login. Forget removes another saved login. Both keep local history. Profile names and IDs are stored locally in `steam-accounts.json`. Each remembered login uses OS-backed storage under `profiles/<Steam ID>/`.
+- **Settings → Back up and restore** exports the current account's storage value history across markets, combined totals and purchase costs as a private, unencrypted `.osv` file. Restore checks the account and asks before adding missing records. Existing entries win. The archive excludes login details, the shared quote cache, alert rules and Trade Up history.
+- **Profit & loss** compares the price you enter per copy with the selected market before fees. Choose one asset, missing costs or an entire row. The app stores costs in euros at the exchange rate used when entering them. Totals include loaded items with both a cost and a quote. Purchases are not imported from Steam.
 
 ## Quick navigation
 
@@ -90,7 +106,8 @@ reduced motion preference.
 
 - **Rename** inside a storage unit changes its CS2 name. Check the unit ID before confirming.
 - Expand a row in **Inventory** or a storage unit to see each asset ID, float, pattern seed and stickers when known. Search by sticker, item name or ID, or filter by collection and rarity.
-- Select individual copies, a group or all matching items across pages. Check **Move in** or **Move out** and review the list and destination. The batch waits for CS2 after each item. **Stop after this item** leaves completed moves in place. To transfer between units, withdraw to Inventory first.
+- Select individual copies, a group or all matching items across pages. Choose **Move in** from Inventory or **Move to…** inside a storage unit. Review the asset IDs and destination before confirming.
+- **Between storage units** choose a second fully loaded unit with room for the entire selection. Keep one free Inventory slot. Each item passes through Inventory, one at a time. OpenSkinVault waits for CS2 to confirm the same asset ID at each step. **Stop after this item** finishes the current pair of moves. If the ID changes or confirmation fails, the batch stops without retrying. Check Inventory and both units before continuing. Completed moves stay in place.
 - **Inventory → Sell on Steam** prepares selected items for the [Steam Community Market](https://steamcommunity.com/market/). Set quantities for cases, capsules, stickers and other interchangeable items. **Open Steam MultiSell** opens the current batch in your default browser. Steam chooses copies by market name. Check quantities, eligibility, prices and proceeds in Steam before confirming. If a batch fails, open one group at a time with the arrow.
 - **Buyer pays** starts at the Steam quote in your display currency. Edit it to estimate proceeds per copy, per group and across all batches and individual items. The calculator holds the rate fixed while the preview is open. It converts custom prices to euro cents, estimates [Steam and CS2 fees](https://help.steampowered.com/en/faqs/view/61F0-72B7-9A18-C70B) per copy at 5% and 10% with a minimum of one euro cent each, then converts the net back before summing. The subtotal excludes unpriced items. Wallet-specific minimums, rounding and Steam's own exchange rates can differ. Enter and verify prices in Steam before confirming.
 - **View in Steam** opens an individual skin or other unique item by asset ID. Verify its float and stickers. The browser may use a different Steam account. OpenSkinVault never submits or confirms listings and cannot track their completion.
@@ -110,6 +127,12 @@ Collection and container mappings use public [ByMykel/CSGO-API](https://github.c
 | [**Inventory**](docs/inventory.png) | [**Price history**](docs/history.png) |
 | [![Loose items and available storage slots](docs/inventory.png)](docs/inventory.png) | [![Seven-day chart and individual unit changes](docs/history.png)](docs/history.png) |
 
+## Dark mode and portfolio tools
+
+[![Overview in dark mode with storage totals and daily changes](docs/overview-dark.png)](docs/overview-dark.png)
+
+[Profit & loss](docs/profit-loss.png) · [Price alerts](docs/price-alerts.png) · [Background transfers](docs/move-background.png) · [Trade-up history](docs/trade-history.png)
+
 ## Trade Ups
 
 [![Trade-up calculator with demo prices](docs/trade-ups.png)](docs/trade-ups.png)
@@ -117,7 +140,7 @@ Collection and container mappings use public [ByMykel/CSGO-API](https://github.c
 Open **Trade Ups** in demo mode to experiment with sample prices and a limited set of outcomes. Clear the example to try a five-item Covert contract.
 
 1. With Steam connected, select eligible skins from Inventory or loaded storage units. The first skin sets the rarity and StatTrak type. Standard contracts take ten skins, Covert contracts take five. Collections without a mapped upgrade are excluded.
-2. Select Steam, CSFloat or BUFF163 to estimate cost, outcome prices and profit in the selected display currency before fees. The simulator normalizes each input float within its wear range, averages those values and scales the result to each output range. Each input gets an equal share, split across the next tier of its collection. Rare finishes use the same approximation and phases share a market listing. Actual odds, wear and sale prices may differ. Missing quotes suppress expected profit.
+2. Select a price source to estimate cost, outcome prices and profit in the selected display currency before fees. The simulator normalizes each input float within its wear range, averages those values and scales the result to each output range. Each input gets an equal share, split across the next tier of its collection. Rare finishes use the same approximation and phases share a market listing. Actual odds, wear and sale prices may differ. Missing quotes suppress expected profit.
 3. **Withdraw** moves one stored skin into Inventory immediately. Verify it and select it again if its ID changed. **Review trade-up** lists the exact IDs and floats. Read the warning, check the box and continue to the separate confirmation window. Check the Steam ID, skin names, floats and item IDs before committing. Cancel is the default. Escape or closing the window cancels. A catalog change requires a fresh review.
 
 [Preview the final confirmation with example items](docs/trade-confirmation.png)
@@ -126,29 +149,33 @@ Open **Trade Ups** in demo mode to experiment with sample prices and a limited s
 
 The tab caches public [CSGO-API](https://github.com/ByMykel/CSGO-API) collection metadata for 24 hours. Outcome prices use existing local market data. Execution is experimental and tested with a simulated coordinator.
 
+**Trade Ups → History** shows new contracts confirmed through OpenSkinVault on this device. Expand a result to see the consumed items, asset IDs, floats and pattern seeds when available. The local `trade-ups.sqlite` file keeps each Steam account's records separate. Earlier contracts are not imported. Price history backups exclude this file.
+
 ## How to read the numbers
 
 **Settings → Display currency** supports EUR (default), USD, GBP, PLN, RUB, TRY, CNY, BRL and CAD. The app remembers your choice on this device. It uses [CSGO Trader exchange rates](https://prices.csgotrader.app/latest/exchange_rates.json) and shows the rate and its timestamp in Settings. It checks hourly and falls back to EUR with a notice if no valid rate from the last 36 hours is available.
 
 Quotes and price histories stay in EUR. OpenSkinVault applies one rate to every point on a chart so the percentage change reflects the portfolio, excluding currency fluctuations. This preference leaves the Steam Wallet currency unchanged. [Steam uses USD in Türkiye](https://help.steampowered.com/en/faqs/view/2720-4EC7-B95A-1D2A).
 
-- **Settings → Primary market** sets the default for item prices, storage totals and charts on this device. Choose Steam, CSFloat or BUFF163. Hover over or focus a price to compare offers. The values are before fees and may differ from cash proceeds.
+- **Settings → Primary market** sets the default for item prices, storage totals and charts on this device. Hover over or focus a price to compare offers. The values are before fees and may differ from cash proceeds.
 - **Price history → Market** switches the chart independently of the default. Each account, market and storage unit has a separate time series. Each market also has its own total across all units. Tracking runs in the background while connected. A new series starts with local observations, with no backfilled prices.
 - **Storage value** includes the contents of storage units. The **Inventory** view lists loose items separately.
-- **Settings → Steam price source → Bulk sales (fast)** is the default. OpenSkinVault loads a public [CSGO Trader catalog](https://prices.csgotrader.app/latest/steam.json) during the initial inventory scan and matches all items locally. It uses 24-hour sales first, then 7, 30 or 90 days if needed. Item rows show the period. **≈** marks sale-based estimates. This mode sends no individual Steam price requests.
-- **Lowest listings** checks the lowest Steam Community Market offer in EUR before fees. Direct quotes replace estimates item by item. The confirmed listing history remains available in this mode. Bulk sales have their own history starting from the first observation. Changing modes keeps both histories intact.
+- **Settings → Steam price source → Smart Hybrid** is the default unless you previously saved another mode. It starts with sales estimates, groups matching names across loose items and storage units and ranks them by catalog price times quantity. It checks the largest holdings until the selected names cover at least 80% of the catalog value. The confirmation percentage uses the current priced portfolio value, including cached Steam listings less than 24 hours old. This share can differ from the 80% selection target. Each mode keeps a separate history.
+- **Bulk sales (fast)** loads a public [CSGO Trader catalog](https://prices.csgotrader.app/latest/steam.json) during the initial inventory scan and matches all items locally. It uses 24-hour sales first, then 7, 30 or 90 days if needed. Item rows show the period. **≈** marks sale-based estimates. This mode sends no individual Steam price requests.
+- **Lowest listings** checks the lowest Steam Community Market offer for every market name in EUR before fees. Direct quotes replace estimates item by item. The confirmed listing history remains available in this mode.
 - **A dash** means the app lacks enough data. A missing quote or an incomplete unit can prevent a total from being recorded. Empty units can have a real zero value.
-- **Markets** lets you compare Steam, [CSFloat](https://prices.csgotrader.app/latest/csfloat.json) and [BUFF163](https://prices.csgotrader.app/latest/buff163.json) for all storage units, one unit or loose items. OpenSkinVault downloads public lowest-listing snapshots via CSGO Trader in the background. No market sign-in or API key is needed. The data is matched locally and converted from USD to EUR. Coverage varies, so use **Only items priced on all three markets** for comparable totals. Alternative listings never enter Steam history.
+- **Markets** lets you compare Steam, CSFloat, BUFF163, Skinport and CS.MONEY for all storage units, one unit or loose items. OpenSkinVault reads public catalogs via CSGO Trader. Market names identify data sources. Paid placements are separate and disabled by default. No market sign-in or API key is needed. The data is matched locally and converted from USD to EUR. Coverage varies, so use **Only items priced on all markets** for comparable totals. Alternative listings never enter Steam history.
+- **Markets → Price alerts** lets you add, pause or delete up to 100 rules per account. Pick an owned item, market, direction and target. Targets are converted to EUR cents at creation. New quotes trigger a desktop notification when the price crosses the threshold, at most once per hour per rule. The first quote sets a baseline. Steam alerts follow the mode chosen when adding the rule. Smart Hybrid alerts can use both estimates and confirmed listings. Monitoring runs while connected, including in the tray. Check OS notification settings if alerts are muted.
 - **Changes** include both price movements and changes in item quantities. An asterisk (*) marks a partial catalog total. The app records the number of items priced with each observation. It skips comparisons between partial valuations with different coverage counts. A 7-day comparison needs a recorded value from about a week ago.
 
 <details>
 <summary>Refresh intervals and Steam rate limits</summary>
 
-OpenSkinVault checks the public [sales catalog](https://prices.csgotrader.app/latest/steam.json) and [exchange rates](https://prices.csgotrader.app/latest/exchange_rates.json) once an hour while connected. The timestamp next to an estimate is the catalog modification time. If either file is more than 36 hours old, estimates expire. Only **Lowest listings** uses the following queue.
+OpenSkinVault checks the public [sales catalog](https://prices.csgotrader.app/latest/steam.json) and [exchange rates](https://prices.csgotrader.app/latest/exchange_rates.json) once an hour while connected. Smart Hybrid shows the catalog modification time and download time separately. If either file is more than 36 hours old, estimates expire. **Smart Hybrid** and **Lowest listings** share the following limits.
 
-Steam checks start eight seconds apart. After 20 quick, valid responses the interval can gradually fall to six seconds. Slow responses and failures increase it. HTTP 429 or 403 doubles the current interval up to two minutes and pauses the queue. OpenSkinVault respects longer Retry-After headers, saves the interval and cooldown across restarts, and shows the reason for new pauses when available. These are local settings. Valve may still limit requests.
+Steam checks start eight seconds apart. After 20 quick, valid responses the interval can gradually fall to six seconds. Slow responses and failures increase it. HTTP 429 or 403 doubles the current interval up to two minutes and pauses the queue. Repeated HTTP 429 responses pause direct checks for 1, 2, 4 and then 6 hours. OpenSkinVault respects longer Retry-After headers and saves the interval and cooldown across restarts. Catalog updates continue during a pause. These are local settings. Valve may still limit requests.
 
-The queue uses the value of all copies of an item across storage and inventory. High-priced items and large stacks get earlier checks, with priority for visible items for up to three consecutive turns. The last confirmed Steam unit price sets the minimum time between checks.
+The queue uses the value of all copies of an item across storage and inventory. High-priced items and large stacks get earlier checks. Lowest listings also gives visible items priority for up to three consecutive turns. The last confirmed Steam unit price sets the minimum time between checks.
 
 | Price per item | Next check |
 | --- | --- |
@@ -202,11 +229,18 @@ npm.cmd run smoke:update
 
 The installer and update metadata are in `out/`. The UI smoke test uses a temporary profile, exercises the UI without signing in and writes demo screenshots to `screens/`. The updater test downloads the built installer over loopback and intercepts the restart request before execution.
 
-### Publishing a Windows update
+### Preparing release notes for all platforms
 
-1. Bump the semantic version in `package.json` and `package-lock.json`. Run the tests, build and both smoke checks above on Windows x64.
-2. Tag that commit as `v<version>` and create a draft GitHub release for the tag. Mark preview versions as prereleases. The app displays the release description as plain text.
-3. Attach the matching `.exe`, `.exe.blockmap`, `latest.yml` and `SHA256SUMS.txt` from the same build. Keep their generated names. Publish once all files have uploaded. The app skips drafts, older versions and releases missing the installer or manifest. The build never publishes by itself.
+Public releases use the `v0.1.x` series, starting with `v0.1.0`, then `v0.1.1`, `v0.1.2` and so on. Use the plain version (`0.1.0`) in package metadata and update manifests. Reserve the `v` prefix for Git tags and display. For local tests before a release, append `-preview.N` to the upcoming version so the updater can still offer the public build.
+
+Keep changes in [Unreleased](CHANGELOG.md#unreleased). When cutting a release, leave that heading empty and move its entries under `## [version] - YYYY-MM-DD` using the package version and UTC publication date. Run `node scripts/release-notes.cjs` after the version bump. Use its output as the GitHub release description. The app reads that description. The website imports the same headings and bullets on the next release snapshot refresh and manual deployment.
+
+### Publishing a desktop update
+
+1. Run the tests and packaging checks. Push the reviewed commit to main and wait for all four desktop jobs to pass.
+2. Download artifacts from that exact run with `gh run download <run-id> --dir out/release-artifacts`. Use a fresh directory. Run `node scripts/assemble-release.cjs` to validate the manifests and generate a combined `SHA256SUMS.txt` in `out/release-<version>`.
+3. Draft the release for that commit with the tag `v<version>` and the reviewed notes. Attach all eight files. Verify GitHub's uploaded digests against the local files before publishing as a stable release.
+4. Check downloads with `node scripts/check-update-redirects.cjs v<version>` and refresh the website snapshot.
 
 ## Release signing
 

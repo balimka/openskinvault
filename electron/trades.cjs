@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const Language = require('globaloffensive/language.js');
 const { Writer } = require('protobufjs/minimal');
+const { validId } = require('./asset-id.cjs');
 const rarities = [
   'Consumer Grade',
   'Industrial Grade',
@@ -160,7 +161,7 @@ function validateContract(snapshot, raw, index, account, ids) {
     !Array.isArray(ids) ||
     ![5, 10].includes(ids.length) ||
     new Set(ids).size !== ids.length ||
-    !ids.every((x) => typeof x === 'string' && /^[1-9]\d{0,19}$/.test(x) && BigInt(x) < 2n ** 64n)
+    !ids.every(validId)
   )
     throw Error('Invalid trade-up selection.');
   let recipe;
@@ -242,7 +243,7 @@ function submitContract(gc, ids, recipe, signal) {
         return finish(
           Object.assign(Error('CS2 rejected the trade-up. Check your inventory.'), { rejected: true })
         );
-      if (code !== recipe || items?.length !== 1 || prior.has(String(items[0]))) return;
+      if (code !== recipe || items?.length !== 1 || !validId(String(items[0])) || prior.has(String(items[0]))) return;
       gained = String(items[0]);
       check();
     }

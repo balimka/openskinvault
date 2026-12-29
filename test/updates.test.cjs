@@ -70,6 +70,50 @@ test('choose the newest complete compatible release, including a transition to s
   assert.equal(selectRelease([{ ...release('1.1.0'), prerelease: true }], '1.0.0'), undefined);
 });
 
+test('local previews never offer the base release or an older preview', () => {
+  const version = '0.1.0-alpha.5.preview.5';
+  const old = [release('0.1.0-alpha.5'), release('0.1.0-alpha.5.preview.4'), release(version)];
+  assert.equal(selectRelease(old, version), undefined);
+  assert.equal(selectRelease([...old, release('0.1.0-alpha.6')], version).version, '0.1.0-alpha.6');
+});
+
+test('public 0.1.x releases upgrade alpha and local preview builds without opting stable users into previews', () => {
+  const first = release('0.1.0');
+  for (const installed of ['0.1.0-alpha.5', '0.1.0-alpha.5.preview.6', '0.1.0-preview.7']) {
+    assert.equal(selectRelease([first], installed).version, '0.1.0');
+  }
+  const patch = release('0.1.1');
+  const preview = release('0.1.2-preview.1');
+  assert.equal(selectRelease([first, preview, patch], '0.1.0').version, '0.1.1');
+  assert.equal(selectRelease([first, preview, patch], '0.1.1'), undefined);
+  assert.equal(selectRelease([release('0.1.9'), release('0.1.10')], '0.1.8').version, '0.1.10');
+});
+
+test('automatic downloads persist across launches, check on startup and wait for an explicit restart', async t => {
+  const fs = require('node:fs');
+  const dir = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'vault-pref-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const first = fixture({ dir });
+  assert.equal(first.updates.read().automatic, false);
+  assert.throws(() => first.updates.setAutomatic('true'));
+  await first.updates.check();
+  await first.updates.setAutomatic(true);
+  assert.equal(first.updates.read().status, 'ready');
+  first.updates.close();
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const { updates, installs, events } = fixture({ dir });
+  assert.equal(updates.read().automatic, true);
+  updates.start();
+  t.mock.timers.tick(10001);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(updates.read().status, 'ready');
+  assert.equal(events.filter(x => x.status === 'ready').length, 1);
+  assert.deepEqual(installs, []);
+  await updates.setAutomatic(false);
+  updates.close();
+  assert.equal(fixture({ dir }).updates.read().automatic, false);
+});
+
 test('reject unexpected paths, packages, version, checksum, size and elevation', () => {
   const info = { version: next, files: [file] };
   for (const bad of [

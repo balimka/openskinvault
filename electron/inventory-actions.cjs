@@ -3,6 +3,7 @@ const P = require('globaloffensive/protobufs/generated/_load.js');
 const Language = require('globaloffensive/language.js');
 const { Writer } = require('protobufjs/minimal');
 const { boxes } = require('./item-index.json');
+const { validId } = require('./asset-id.cjs');
 
 function loadout(def) {
   const teams = [4, 7, 11, 13, 17, 29, 30, 39].includes(def)
@@ -20,9 +21,6 @@ function loadout(def) {
   if ([4725, 5027, 5030, 5031, 5032, 5033, 5034, 5035].includes(def))
     return { type: 'Gloves', teams, slots: [41] };
   if (def === 31) return { type: 'Zeus', teams, slots: [34] };
-}
-function validId(id) {
-  return typeof id === 'string' && /^[1-9]\d{0,19}$/.test(id) && BigInt(id) < 2n ** 64n;
 }
 function validateAction(snapshot, raw, a) {
   if (!snapshot || !validId(a?.id)) throw Error('Refresh your inventory.');
@@ -123,7 +121,8 @@ function performAction(gc, user, a, signal) {
       )
         return finish({ message: 'Skin equipped.' });
       if (a.type === 'open' && !item && (!a.key || !gc.inventory.some((x) => String(x.id) === a.key))) {
-        const fresh = gc.inventory.filter((x) => x.casket_id == null && !prior.has(String(x.id)));
+        const fresh = gc.inventory.filter((x) =>
+          x.casket_id == null && validId(String(x.id)) && !prior.has(String(x.id)));
         if (gained && fresh.some((x) => String(x.id) === gained)) finish({ gained });
         else if (!gained && fresh.length === 1) finish({ gained: String(fresh[0].id) });
       }

@@ -13,7 +13,7 @@ export type Currency = keyof typeof currencies;
 export type ExchangeRates = { at: number; data: Partial<Record<Currency, number>> };
 export const HOUR = 3600000;
 
-export function displayMoney(preference: Currency, rates?: ExchangeRates, now = Date.now()) {
+export function displayMoney(preference: Currency, rates?: ExchangeRates, now = Date.now(), locale = 'en-US') {
   const eur = rates?.data?.EUR;
   const target = rates?.data?.[preference];
   const valid =
@@ -33,7 +33,7 @@ export function displayMoney(preference: Currency, rates?: ExchangeRates, now = 
   const rate = code === 'EUR' ? 1 : cross;
   const formatters = [0, 1, 2].map(
     (digits) =>
-      new Intl.NumberFormat('en-US', {
+      new Intl.NumberFormat(locale, {
         style: 'currency',
         currency: code,
         // Distinguish Canadian dollars from USD and Chinese yuan from yen.

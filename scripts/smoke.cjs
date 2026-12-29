@@ -120,6 +120,20 @@ app.once('browser-window-created', (_, win) => {
     await click('.license-reader summary');
     await check('Permission is hereby granted');
     await click('dialog .icon-btn');
+    await click('nav button:nth-child(5)');
+    await click('.alerts-toggle');
+    await check('Demo alerts');
+    await js("document.querySelector('.alert-form input[inputmode=decimal]').focus()");
+    await web.insertText('9.32');
+    await sleep(100);
+    await click('.alert-form button[type=submit]');
+    await check('≥ €9.32');
+    await capture('price-alerts');
+    await click('.alert-row [title="Pause alert"]');
+    await check('Paused');
+    await click('.alert-row [title="Resume alert"]');
+    await click('.alert-row [title="Remove alert"]');
+    assert.equal(await js("document.querySelectorAll('.alert-row').length"), 0);
     await click('nav.lower button');
     const bubble = 'select[aria-label="Support bubble"]';
     assert.equal(await js(`document.querySelector('${bubble}').value`), '15');
@@ -211,6 +225,78 @@ app.once('browser-window-created', (_, win) => {
     await check('Unit performance');
     win.setContentSize(1440, 1270);
     await capture('history');
+    await click('nav button:nth-child(7)');
+    await check('Purchase prices');
+    await capture('profit-loss');
+    await click('.profit-entry .soft');
+    await js(`(() => {
+      const el = document.querySelector('.cost-editor input');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '3.25');
+      el.dispatchEvent(new Event('input',{bubbles:true}));
+    })()`);
+    await click('.cost-editor .primary');
+    assert(await js("!document.querySelector('.cost-editor')"), 'demo cost was not saved');
+    const preference = async (label, value) => {
+      await js(`(() => {
+        const el = document.querySelector('select[aria-label="${label}"]');
+        el.value = '${value}';
+        el.dispatchEvent(new Event('change', {bubbles:true}));
+      })()`);
+      await sleep(120);
+    };
+    await click('nav.lower button');
+    await preference('Theme', 'dark');
+    const languages = require('../electron/languages.json');
+    const selectLanguage = async (code) => {
+      await js(`(() => {
+        const el = document.querySelector('.language-select');
+        el.value = ${JSON.stringify(code)};
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      for (let i = 0; i < 40 && await js('document.documentElement.lang') !== code; i++) await sleep(50);
+      assert.equal(await js('document.documentElement.lang'), code);
+      assert.equal(await js("localStorage.getItem('openvault.language')"), code);
+    };
+    assert.deepEqual(await js("Array.from(document.querySelector('.language-select').options, x => x.textContent)"), Object.values(languages));
+    win.setContentSize(1024, 740);
+    for (const code of Object.keys(languages).filter(c => c !== 'en')) {
+      const copy = require('../electron/locales/' + code + '.json');
+      await selectLanguage(code);
+      await check(copy['Change the interface language. Item and storage names stay unchanged.']);
+      assert.equal(await js("document.querySelector('main h1').textContent.trim()"), copy.Settings);
+      assert.equal(await js("document.querySelector('.language-select').getAttribute('aria-label')"), copy.Language);
+      const clipped = await js(`(() => {
+        const ctx = document.createElement('canvas').getContext('2d');
+        return [...document.querySelectorAll('.setting > select')].filter(el => {
+          const style = getComputedStyle(el);
+          ctx.font = style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily;
+          const available = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+          return ctx.measureText(el.selectedOptions[0].textContent).width > available + 1;
+        }).map(el => el.selectedOptions[0].textContent);
+      })()`);
+      assert.deepEqual(clipped, [], 'Truncated settings in ' + code + ' ' + clipped.join(', '));
+      await js("document.querySelector('.language-select').scrollIntoView({block:'center', behavior:'instant'})");
+      await capture('settings-' + code);
+      assert(await js("document.querySelector('aside').scrollWidth <= document.querySelector('aside').clientWidth"), 'Sidebar overflow in ' + code);
+    }
+    await selectLanguage('en');
+    win.setContentSize(1440, 1270);
+    await click('nav button:first-child');
+    assert.equal(await js("document.documentElement.dataset.theme"), 'dark');
+    win.setContentSize(1440, 1060);
+    await capture('overview-dark');
+    win.setContentSize(1440, 1270);
+    await click('nav.lower button');
+    await preference('Language', 'bg');
+    await click('nav button:nth-child(7)');
+    await check('Покупни цени');
+    assert.equal(await js("document.documentElement.dataset.theme"), 'dark');
+    win.setContentSize(1024, 700);
+    await capture('profit-dark-bg');
+    win.setContentSize(1440, 1270);
+    await click('nav.lower button');
+    await preference('Език', 'en');
+    await preference('Theme', 'light');
     await click('nav button:nth-child(6)');
     await check('Classified contract');
     await check('50.00%');
@@ -218,6 +304,11 @@ app.once('browser-window-created', (_, win) => {
     assert(await js("document.querySelector('.tu-review').disabled"));
     win.setContentSize(1440,1010);
     await capture('trade-ups');
+    await click('.tu-views button:last-child');
+    await click('.tu-history summary');
+    await check('Trade-up history');
+    await capture('trade-history');
+    await click('.tu-views button:first-child');
     await click('.tu-head button.link');
     await check('New contract');
     await openMenu('.tu-filters select');
@@ -261,7 +352,7 @@ app.once('browser-window-created', (_, win) => {
     await chooseCurrency('TRY');
     await check('Rate unavailable. Showing EUR.');
     offlineRates = false;
-    await click('.setting button.link');
+    await click('.setting:has(.currency-select) button.link');
     await check('1 EUR = 50.0000 TRY');
     await check('Steam uses USD');
     await chooseCurrency('USD');
@@ -289,14 +380,28 @@ app.once('browser-window-created', (_, win) => {
     await check(process.platform === 'win32' ? 'Start with Windows' : 'Start at login');
     const info = await js('window.vault.getUpdate()');
     assert.equal(info.status, 'disabled');
-    await check(info.version);
+    await check('v' + info.version);
     const release = {
-      ...info, status: 'available', next: '0.1.0-alpha.5',
+      ...info, status: 'available', next: '0.1.1',
       notes: 'Example release · Faster price history and improved storage search.',
     };
+    await check('Official changelog');
+    await click('nav button:first-child');
     web.send('vault:updates', release);
     await sleep(180);
+    await check('Review update');
+    await click('.update-notice .icon-btn');
+    web.send('vault:updates', release);
+    await sleep(180);
+    assert.equal(await js("!!document.querySelector('.update-notice')"), false);
+    release.next = '0.1.2';
+    web.send('vault:updates', release);
+    await sleep(180);
+    await check('OpenSkinVault v' + release.next + ' is available.');
+    await click('.update-notice .primary');
     await check('Download update');
+    await check('Download updates automatically');
+    assert.equal(await js("document.querySelector('.auto-download button').getAttribute('aria-checked')"), 'false');
     await click('.app-update summary');
     await check(release.notes);
     win.setContentSize(1280, 900);
@@ -311,6 +416,10 @@ app.once('browser-window-created', (_, win) => {
     await click('.app-update summary');
     win.setContentSize(1024, 700);
     await capture('updates');
+    await click('nav button:first-child');
+    web.send('vault:updates', { ...release, status: 'downloading', percent: 63 });
+    await sleep(220);
+    assert.equal(await js("document.querySelector('.update-notice progress').value"), 63);
     web.send('vault:updates', info);
     win.setContentSize(1440, 940);
     await click('header .primary');
@@ -395,6 +504,25 @@ app.once('browser-window-created', (_, win) => {
     await check('Next check in');
     assert(await js("!document.querySelector('.welcome')"));
     web.send('vault:changed', {
+      ...mixed, steamSource: 'hybrid',
+      estimates: { ...mixed.estimates, fetched: Date.now() },
+      priceSync: { ...priceSync, retryAt: Date.now() + 3600000, pauseReason: 'HTTP 429' },
+    });
+    await sleep(220);
+    await check('Smart Hybrid');
+    await check('of priced portfolio value confirmed by Steam');
+    await check('HTTP 429');
+    await check('Downloaded');
+    // Hidden test windows do not receive native focus from the OS.
+    await js("document.querySelector('.estimate-help').dispatchEvent(new FocusEvent('focusin', { bubbles: true }))");
+    await sleep(100);
+    await check('Each distinct market name counts once');
+    await js("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+    await sleep(100);
+    assert(await js("!document.querySelector('.estimate-tip')"));
+    assert.equal(await hero(), '≈ €3.00');
+    await capture('smart-hybrid');
+    web.send('vault:changed', {
       ...mixed, steamSource: 'sales', priceSync: undefined,
       estimates: { ...mixed.estimates, fallback: { [names[4]]: '7d' } },
       history: {total:[{at:Date.now()-30*86400000-1000,value:100,priced:2,quantity:2}]},
@@ -402,6 +530,11 @@ app.once('browser-window-created', (_, win) => {
     await sleep(220);
     assert.equal(await hero(), '≈ €101.44');
     await check('Steam sales');
+    await js("document.querySelector('.estimate-help').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))");
+    await sleep(120);
+    await check('past Steam sales');
+    await capture('estimated-prices');
+    await js("document.querySelector('.estimate-help').dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))");
     assert(await js("!document.querySelector('.price-progress') && !document.body.innerText.includes('Awaiting Steam prices')"));
     await click('.unit-row');
     await check('7d sales');
@@ -419,6 +552,8 @@ app.once('browser-window-created', (_, win) => {
     const markets = {
       csfloat: { ...mixed.estimates, prices: { [names[3]]: 0.41, [names[4]]: 1.65 } },
       buff163: { ...mixed.estimates, prices: { [names[4]]: 1.74 } },
+      skinport: { ...mixed.estimates, prices: { [names[4]]: 1.85 } },
+      csmoney: { ...mixed.estimates, prices: { [names[4]]: 1.92 } },
     };
     const series = value => [2,1].map(n=>({at:Date.now()-n*3600000,value:value+n/100,priced:2,quantity:2}));
     const marketHistory={csfloat:{total:series(2.06),'100':series(2.06)},buff163:{}};
@@ -440,7 +575,7 @@ app.once('browser-window-created', (_, win) => {
     await sleep(150);
     const tip = await js("document.querySelector('[role=tooltip]')?.innerText");
     assert.ok(tip,'Price hover must show all markets');
-    for (const text of ['Steam','CSFloat','BUFF163','€2.44','€1.65','€1.74']) assert(tip.includes(text),text);
+    for (const text of ['Steam','CSFloat','BUFF163','Skinport','CS.MONEY','€2.44','€1.65','€1.74','€1.85','€1.92']) assert(tip.includes(text),text);
     await capture('market-hover');
     await js("document.querySelector('.item-row .price-cell .price-target').dispatchEvent(new MouseEvent('mouseout',{bubbles:true}))");
     await click('nav button:nth-child(4)');
@@ -458,11 +593,11 @@ app.once('browser-window-created', (_, win) => {
     await choose('Primary market','steam');
     await click('nav button:nth-child(5)');
     const totals = () => js("Array.from(document.querySelectorAll('.market-totals b'), el => el.innerText)");
-    assert.deepEqual(await totals(), ['≈ €3.00', '€2.06', '€1.74']);
+    assert.deepEqual(await totals(), ['≈ €3.00', '€2.06', '€1.74', '€1.85', '€1.92']);
     await check('1 / 2 priced');
     await capture('market-comparison');
     await click('.market-tools input');
-    assert.deepEqual(await totals(), ['≈ €2.44', '€1.65', '€1.74']);
+    assert.deepEqual(await totals(), ['≈ €2.44', '€1.65', '€1.74', '€1.85', '€1.92']);
     await click('.market-list button');
     assert.equal(await js("document.querySelectorAll('.market-list tbody tr').length"), 1);
     await check('Fracture Case');
@@ -533,13 +668,16 @@ app.once('browser-window-created', (_, win) => {
     // Exercise the real review UI with local fixtures and a cancelled final confirmation.
     ipcMain.removeHandler('vault:manage');
     ipcMain.removeHandler('vault:stopBatch');
-    let stop;
+    let stop, finishMoves, failMoves, moveRequests = 0;
     ipcMain.handle('vault:manage', (_event, owner, request) => {
       assert.equal(owner, account.id);
       assert.equal(request.type, 'batch');
+      moveRequests++;
       web.send('vault:batch', 0, request.ids.length);
-      return new Promise((resolve) => {
+      return new Promise((resolve, reject) => {
         stop = () => resolve({ done: 0, message: 'Stopped test batch.' });
+        finishMoves = () => resolve({ done: request.ids.length, message: 'Completed test batch.' });
+        failMoves = () => reject(Error('Item location changed after 0 confirmed moves.'));
       });
     });
     ipcMain.handle('vault:stopBatch', () => stop());
@@ -701,13 +839,54 @@ app.once('browser-window-created', (_, win) => {
     await choose('Batch destination', '100');
     await click('.inv-dialog .primary');
     await check('Stop after this item');
-    await js("document.querySelector('.inv-dialog').close()");
-    // Chromium dispatches dialog close on a rendering frame. This test window is hidden.
-    await frame(web);
-    for(let i=0;i<20 && !await js("document.querySelector('.inv-dialog')?.open");i++)await sleep(100);
-    assert(await js("document.querySelector('.inv-dialog')?.open"));
-    await click('.inv-dialog .soft');
+    await click('.move-dialog .icon-btn');
+    await click('nav button:first-child');
+    await check('Overview');
+    await click('.move-compact');
+    await click('.move-dialog .soft');
     await check('Stopped test batch.');
+    await check('Transfer stopped');
+    await click('.move-result button');
+    await click('nav button:nth-child(3)');
+    web.send('vault:changed', { ...live, items: copies, prices });
+    await sleep(220);
+    async function backgroundMove() {
+      await click('.columns .inv-check');
+      await click('.inv-selection .soft');
+      await choose('Batch destination', '100');
+      await click('.inv-dialog .primary');
+      await click('.move-dialog .primary');
+      assert(await js("!document.querySelector('dialog[open]') && document.querySelector('.item-row button.soft').disabled"));
+    }
+    await backgroundMove();
+    web.send('vault:batch', 2, copies.length);
+    await click('nav button:nth-child(2)');
+    await check('Storage units');
+    assert.equal(await js("document.querySelector('.move-compact progress').value"), 2);
+    await capture('move-background');
+    await click('.move-compact');
+    assert.equal(await js("document.querySelector('.move-dialog progress').value"), 2);
+    await capture('move-progress');
+    await js("document.querySelector('.move-dialog').dispatchEvent(new Event('cancel', { cancelable: true }))");
+    await sleep(140);
+    assert(await js("!!document.querySelector('.move-compact')"));
+    assert.equal(moveRequests, 2);
+    web.send('vault:batch', copies.length, copies.length);
+    await sleep(140);
+    await check('Refreshing inventory…');
+    finishMoves();
+    await sleep(160);
+    await check('Transfer complete');
+    await check('Completed test batch.');
+    await click('.move-result button');
+    await click('nav button:nth-child(3)');
+    await backgroundMove();
+    failMoves();
+    await sleep(160);
+    await check('Transfer interrupted');
+    await check('Item location changed after 0 confirmed moves.');
+    await click('.move-result button');
+    assert.equal(moveRequests, 3);
     const fixture = {
       name: 'Sample',
       min: 0,
@@ -871,6 +1050,24 @@ app.once('browser-window-created', (_, win) => {
     fs.writeFileSync(path.join(folder, 'confirm-container.png'), (await frame(popup.webContents)).toPNG());
     popup.close();
     assert.equal(await openResult, false);
+    for (const code of ['de', 'pl', 'pt-BR', 'ru', 'tr', 'zh-Hans']) {
+      const copy = require('../electron/locales/' + code + '.json');
+      const contract = confirmTrade(win, 'Demo account', sampleNames.map((name, i) => ({
+        id: String(80000000000 + i), name, customized: i === 1, wear: 0.1256197,
+      })), 'craft', code);
+      const child = win.getChildWindows()[0];
+      const contents = child.webContents;
+      await new Promise(resolve => contents.once('did-finish-load', resolve));
+      for (let i = 0; i < 30 && await contents.executeJavaScript("document.querySelectorAll('tbody tr').length") !== 5; i++)
+        await sleep(50);
+      assert.equal(await contents.executeJavaScript('document.documentElement.lang'), code);
+      assert.equal(await contents.executeJavaScript("document.querySelector('#consume').textContent"),
+        copy['Consume {count} items'].replace('{count}', '5'));
+      assert.equal(await contents.executeJavaScript("document.querySelector('tbody tr td:nth-child(2)').textContent"), sampleNames[0]);
+      assert(await contents.executeJavaScript("document.body.scrollWidth <= innerWidth && document.body.scrollHeight <= innerHeight"));
+      child.close();
+      assert.equal(await contract, false);
+    }
     data.close();
     console.log(
       'PASS offline bridge, welcome, overview, ranges, unit view, transfer guard, search, inventory, history, settings, updates, Steam dialog, compact layout, price progress, countdown, cooldown, trade-ups, inventory management, batch cancellation and manual review'

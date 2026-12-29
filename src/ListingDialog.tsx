@@ -1,3 +1,4 @@
+import { desktopMessage, tr } from './i18n';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, ChevronLeft, ChevronRight, RotateCcw, Store, X } from 'lucide-react';
 import { count, group, type Item, type State } from './model';
@@ -68,13 +69,13 @@ export function ListingDialog({ items, state, close }: Props) {
       );
       setOpened((prev) => new Set([...prev, ...selection.map((x) => x.id)]));
       setMessage(
-        'Opened in your browser. Check the account, quantity and proceeds in Steam before confirming.'
+        tr('Opened in your browser. Check the account, quantity and proceeds in Steam before confirming.')
       );
     } catch (error) {
       setMessage(
         error instanceof Error
-          ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, '')
-          : 'Could not open Steam.'
+          ? desktopMessage(error.message)
+          : tr('Could not open Steam.')
       );
     } finally {
       setOpening(false);
@@ -91,8 +92,8 @@ export function ListingDialog({ items, state, close }: Props) {
             <input
               type="text"
               inputMode="decimal"
-              aria-label={'Buyer pays for ' + label}
-              placeholder="Price"
+              aria-label={tr('Buyer pays for ') + label}
+              placeholder={tr('Price')}
               autoComplete="off"
               value={price}
               aria-invalid={!!price && !payout}
@@ -100,27 +101,27 @@ export function ListingDialog({ items, state, close }: Props) {
             />
           </label>
           {!payout && (
-            <small>{price ? 'Min ' + money(Math.round(3 * rate)) + ' · 2 decimals' : 'Enter a price'}</small>
+            <small>{price ? tr('Min ') + money(Math.round(3 * rate)) + tr(' · 2 decimals') : tr('Enter a price')}</small>
           )}
           {custom ? (
             <button
               className="link"
-              aria-label={'Reset price for ' + label}
+              aria-label={tr('Reset price for ') + label}
               onClick={() => {
                 const next = { ...prices };
                 delete next[item.id];
                 setPrices(next);
               }}
             >
-              <RotateCcw size={11} /> Reset
+              <RotateCcw size={11} /> {tr('Reset')}
             </button>
           ) : payout && (
-            <small>{quotes[item.marketName!]?.estimated ? 'Estimate' : 'Steam'}</small>
+            <small>{quotes[item.marketName!]?.estimated ? tr('Estimate') : 'Steam'}</small>
           )}
         </div>
         <div className="listing-net">
           <strong>{payout ? money(payout.net) : '—'}</strong>
-          <small>{payout && money(payout.fees) + ' fees'}</small>
+          <small>{payout && money(payout.fees) + tr(' fees')}</small>
         </div>
       </>
     );
@@ -134,33 +135,33 @@ export function ListingDialog({ items, state, close }: Props) {
       <div className="dialog-inner">
         <div className="section-title">
           <h2 id="listing-title">
-            <Store size={22} /> Sell on Steam
+            <Store size={22} /> {tr('Sell on Steam')}
           </h2>
-          <button className="icon-btn" aria-label="Close listing preview" onClick={close}>
+          <button className="icon-btn" aria-label={tr('Close listing preview')} onClick={close}>
             <X size={18} />
           </button>
         </div>
         <p>
-          Adjust buyer prices in {code} to estimate your Steam Wallet credit. Enter prices in your wallet currency and confirm in Steam as{' '}
-          <b>{state.account?.name ?? 'your account'}</b>.
+          {tr('Adjust buyer prices in')} {code} {tr('to estimate your Steam Wallet credit. Enter prices in your wallet currency and confirm in Steam as')}{' '}
+          <b>{state.account?.name ?? tr('your account')}</b>.
         </p>
         {(!!groups.length || !!singles.length) && (
           <>
             <div className="listing-totals" aria-live="polite">
               <div>
-                <small>Buyers pay</small>
+                <small>{tr('Buyers pay')}</small>
                 <strong>
                   <RollingNumber value={covered ? money(total.gross) : '—'} />
                 </strong>
               </div>
               <div>
-                <small>Steam + CS2 fees</small>
+                <small>{tr('Steam + CS2 fees')}</small>
                 <strong>
                   <RollingNumber value={covered ? '−' + money(total.fees) : '—'} />
                 </strong>
               </div>
               <div>
-                <small>{total.missing ? 'You receive · subtotal' : 'You receive · all items'}</small>
+                <small>{total.missing ? tr('You receive · subtotal') : tr('You receive · all items')}</small>
                 <strong>
                   <RollingNumber value={covered ? money(total.net) : '—'} />
                 </strong>
@@ -168,22 +169,22 @@ export function ListingDialog({ items, state, close }: Props) {
             </div>
             <small className="listing-coverage">
               {invalidQuantity
-                ? 'Check the quantities before calculating the total.'
+                ? tr('Check the quantities before calculating the total.')
                 : count(total.priced) +
-                  ' of ' +
+                  tr(' of ') +
                   count(total.priced + total.missing) +
-                  ' priced across all batches and individual items.'}
+                  tr(' priced across all batches and individual items.')}
               {!!total.missing &&
                 !invalidQuantity &&
-                ' Excludes ' + count(total.missing) + ' without a valid price.'}{' '}
-              {code !== 'EUR' && <>1 EUR = {rate.toFixed(4)} {code}. Converted estimates only. </>}
-              Fees estimated in EUR · 5% Steam + 10% CS2, minimum €0.01 each per item.
+                tr(' Excludes ') + count(total.missing) + tr(' without a valid price.')}{' '}
+              {code !== 'EUR' && <>1 EUR = {rate.toFixed(4)} {code}{tr('. Converted estimates only.')} </>}
+              {tr('Fees estimated in EUR · 5% Steam + 10% CS2, minimum €0.01 each per item.')}
             </small>
           </>
         )}
         {!!locks && (
           <p className="listing-warning">
-            {count(locks)} trade locked. Steam checks market eligibility separately.
+            {count(locks)} {tr('trade locked. Steam checks market eligibility separately.')}
           </p>
         )}
         {!!groups.length && (
@@ -192,12 +193,12 @@ export function ListingDialog({ items, state, close }: Props) {
               <strong>Steam MultiSell</strong>
               {pages > 1 && (
                 <div>
-                  <button aria-label="Previous batch" disabled={!page} onClick={() => changePage(page - 1)}>
+                  <button aria-label={tr('Previous batch')} disabled={!page} onClick={() => changePage(page - 1)}>
                     <ChevronLeft size={17} />
                   </button>
-                  Batch {page + 1} / {pages}
+                  {tr('Batch')} {page + 1} / {pages}
                   <button
-                    aria-label="Next batch"
+                    aria-label={tr('Next batch')}
                     disabled={page + 1 >= pages}
                     onClick={() => changePage(page + 1)}
                   >
@@ -207,14 +208,14 @@ export function ListingDialog({ items, state, close }: Props) {
               )}
             </div>
             <small>
-              Steam chooses copies by name. Enter 0 to skip a group. Use ↗ to open one group at a time.
+              {tr('Steam chooses copies by name. Enter 0 to skip a group. Use ↗ to open one group at a time.')}
             </small>
             <div className="listing-grid listing-labels">
-              <span>Item</span>
-              <span>Quantity</span>
-              <span>Buyer pays</span>
-              <span>Net each</span>
-              <span>Net total</span>
+              <span>{tr('Item')}</span>
+              <span>{tr('Quantity')}</span>
+              <span>{tr('Buyer pays')}</span>
+              <span>{tr('Net each')}</span>
+              <span>{tr('Net total')}</span>
             </div>
             <div className="listing-lines" key={page}>
               {rows.map((row) => {
@@ -225,7 +226,7 @@ export function ListingDialog({ items, state, close }: Props) {
                       {item.image && <img alt="" src={item.image} />}
                       <div>
                         {item.name}
-                        {opened.has(item.id) && <small>Opened in Steam</small>}
+                        {opened.has(item.id) && <small>{tr('Opened in Steam')}</small>}
                       </div>
                     </div>
                     <label>
@@ -235,7 +236,7 @@ export function ListingDialog({ items, state, close }: Props) {
                         max={copies.length}
                         step={1}
                         value={value}
-                        aria-label={'Quantity for ' + item.name}
+                        aria-label={tr('Quantity for ') + item.name}
                         aria-invalid={!valid}
                         onChange={(e) => setQuantities({ ...quantities, [item.id]: e.target.value })}
                       />
@@ -247,7 +248,7 @@ export function ListingDialog({ items, state, close }: Props) {
                     </strong>
                     <button
                       className="icon-btn"
-                      title={'Open only ' + item.name + ' in Steam'}
+                      title={tr('Open only ') + item.name + tr(' in Steam')}
                       disabled={!ready || !quantity}
                       onClick={() => review(copies.slice(0, quantity))}
                     >
@@ -259,13 +260,13 @@ export function ListingDialog({ items, state, close }: Props) {
             </div>
             <div className="listing-summary">
               <div>
-                <small>This batch · {count(batch.length)} items</small>
+                <small>{tr('This batch ·')} {count(batch.length)} {tr('items')}</small>
                 <strong>
                   {rows.some((r) => !r.valid)
-                    ? 'Check quantity'
+                    ? tr('Check quantity')
                     : subtotal.missing
-                    ? 'Missing prices'
-                    : money(subtotal.net) + ' after fees'}
+                    ? tr('Missing prices')
+                    : money(subtotal.net) + tr(' after fees')}
                 </strong>
               </div>
               <button
@@ -273,7 +274,7 @@ export function ListingDialog({ items, state, close }: Props) {
                 disabled={!ready || !batch.length || rows.some((r) => !r.valid)}
                 onClick={() => review(batch)}
               >
-                Open Steam MultiSell <ArrowUpRight size={16} />
+                {tr('Open Steam MultiSell')} <ArrowUpRight size={16} />
               </button>
             </div>
           </>
@@ -281,13 +282,13 @@ export function ListingDialog({ items, state, close }: Props) {
         {!!singles.length && (
           <>
             <div className="listing-head">
-              <strong>Individual items · {count(singles.length)}</strong>
+              <strong>{tr('Individual items ·')} {count(singles.length)}</strong>
             </div>
-            <small>Open the exact copy in your Steam inventory and choose Sell if available.</small>
+            <small>{tr('Open the exact copy in your Steam inventory and choose Sell if available.')}</small>
             <div className="listing-single listing-labels">
-              <span>Item</span>
-              <span>Buyer pays</span>
-              <span>Net each</span>
+              <span>{tr('Item')}</span>
+              <span>{tr('Buyer pays')}</span>
+              <span>{tr('Net each')}</span>
             </div>
             <div className="listing-lines">
               {singles.map((line) => {
@@ -299,12 +300,12 @@ export function ListingDialog({ items, state, close }: Props) {
                       <small>
                         #{x.id}
                         {x.float != null && ' · Float ' + x.float.toFixed(8)}
-                        {x.stickers?.length ? ' · Stickers ' + count(x.stickers.length) : ''}
+                        {x.stickers?.length ? tr(' · Stickers ') + count(x.stickers.length) : ''}
                       </small>
                     </div>
                     {amounts(line)}
                     <button className="soft" disabled={!ready} onClick={() => review([x])}>
-                      {opened.has(x.id) ? 'Open again' : 'View in Steam'} <ArrowUpRight size={15} />
+                      {opened.has(x.id) ? tr('Open again') : tr('View in Steam')} <ArrowUpRight size={15} />
                     </button>
                   </div>
                 );
@@ -314,7 +315,7 @@ export function ListingDialog({ items, state, close }: Props) {
         )}
         {!!unavailable.length && (
           <details>
-            <summary>{count(unavailable.length)} skipped · No market name</summary>
+            <summary>{count(unavailable.length)} {tr('skipped · No market name')}</summary>
             {unavailable.map((x) => (
               <small key={x.id}>
                 {x.name} · #{x.id}
@@ -323,9 +324,9 @@ export function ListingDialog({ items, state, close }: Props) {
           </details>
         )}
         {!state.account ? (
-          <p>Preview only. Connect Steam to continue.</p>
+          <p>{tr('Preview only. Connect Steam to continue.')}</p>
         ) : (
-          state.status !== 'connected' && <p>Reconnect before opening Steam.</p>
+          state.status !== 'connected' && <p>{tr('Reconnect before opening Steam.')}</p>
         )}
         {message && <p role="status">{message}</p>}
       </div>

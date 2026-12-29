@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, CornerDownLeft, Search, type LucideIcon } from 'lucide-react';
 import './commands.css';
@@ -35,7 +36,7 @@ export function CommandMenu({ commands, disabled }: { commands: Command[]; disab
     <>
       <button
         className="command-trigger"
-        aria-label="Open command menu"
+        aria-label={tr('Open command menu')}
         aria-keyshortcuts="Control+k Meta+k"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -43,7 +44,7 @@ export function CommandMenu({ commands, disabled }: { commands: Command[]; disab
         onClick={() => setOpen(true)}
       >
         <Search size={16} />
-        <span>Commands</span>
+        <span>{tr('Commands')}</span>
         <kbd>{mac ? '⌘ K' : 'Ctrl K'}</kbd>
       </button>
       {open && !disabled && <Palette commands={commands} close={() => setOpen(false)} />}
@@ -55,9 +56,10 @@ function Palette({ commands, close }: { commands: Command[]; close: () => void }
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
-  const words = query.toLowerCase().trim().split(/\s+/);
+  const normalize = (value: string) => value.toLocaleLowerCase(document.documentElement.lang);
+  const words = normalize(query.trim()).split(/\s+/);
   const results = commands.filter((command) => {
-    const text = [command.label, command.keywords, command.section].join(' ').toLowerCase();
+    const text = normalize([command.label, command.keywords, command.section, command.id, tr(command.section)].join(' '));
     return words.every((word) => text.includes(word));
   });
   const index = Math.min(active, results.length - 1);
@@ -80,7 +82,7 @@ function Palette({ commands, close }: { commands: Command[]; close: () => void }
     <dialog
       ref={dialog}
       className="commands"
-      aria-label="Command menu"
+      aria-label={tr('Command menu')}
       onCancel={close}
       onClick={(e) => {
         if (e.target === e.currentTarget) close();
@@ -90,14 +92,14 @@ function Palette({ commands, close }: { commands: Command[]; close: () => void }
         <Search size={21} />
         <input
           role="combobox"
-          aria-label="Find a command or storage unit"
+          aria-label={tr('Find a command or storage unit')}
           aria-expanded="true"
           aria-controls="command-results"
           aria-autocomplete="list"
           aria-activedescendant={selected ? 'command-' + index : undefined}
           autoComplete="off"
           spellCheck={false}
-          placeholder="Search pages, actions or storage units…"
+          placeholder={tr('Search pages, actions or storage units…')}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -114,14 +116,14 @@ function Palette({ commands, close }: { commands: Command[]; close: () => void }
             }
           }}
         />
-        <button aria-label="Close command menu" onClick={close}>
+        <button aria-label={tr('Close command menu')} onClick={close}>
           <kbd>Esc</kbd>
         </button>
       </div>
-      <div className="command-list" id="command-results" role="listbox" aria-label="Commands">
+      <div className="command-list" id="command-results" role="listbox" aria-label={tr('Commands')}>
         {results.map(({ id, icon: Icon, section, label, detail, current }, i) => (
           <div key={id} role="presentation">
-            {results[i - 1]?.section !== section && <div className="command-section">{section}</div>}
+            {results[i - 1]?.section !== section && <div className="command-section">{tr(section)}</div>}
             <div
               className="command-option"
               id={'command-' + i}
@@ -134,14 +136,14 @@ function Palette({ commands, close }: { commands: Command[]; close: () => void }
               <Icon size={18} />
               <span>{label}</span>
               {detail && <small>{detail}</small>}
-              {current && <Check size={16} aria-label="Current page" />}
+              {current && <Check size={16} aria-label={tr('Current page')} />}
               {index === i && <CornerDownLeft size={16} />}
             </div>
           </div>
         ))}
         {!results.length && (
           <div className="command-empty" role="status">
-            No matches. Try a page or storage unit name.
+            {tr('No matches. Try a page or storage unit name.')}
           </div>
         )}
       </div>
@@ -152,11 +154,11 @@ function Palette({ commands, close }: { commands: Command[]; close: () => void }
         <kbd>
           <ArrowDown size={13} />
         </kbd>{' '}
-        Navigate
+        {tr('Navigate')}
         <kbd>
           <CornerDownLeft size={13} />
         </kbd>{' '}
-        Open <kbd>Esc</kbd> Close
+        {tr('Open')} <kbd>Esc</kbd> {tr('Close')}
       </div>
     </dialog>
   );

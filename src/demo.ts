@@ -150,14 +150,16 @@ export function sample(now: number): State {
     return { feed: { at: now, expires: now + DAY, prices: quotes }, series };
   }
   const cs = exampleMarket(0.82),
-    buff = exampleMarket(0.75);
+    buff = exampleMarket(0.75),
+    skinport = exampleMarket(0.87),
+    csmoney = exampleMarket(0.91);
   return {
     ...empty,
     prices,
     history,
     units,
     items,
-    markets: { csfloat: cs.feed, buff163: buff.feed },
-    marketHistory: { csfloat: cs.series, buff163: buff.series },
+    markets: { csfloat: cs.feed, buff163: buff.feed, skinport: skinport.feed, csmoney: csmoney.feed },
+    marketHistory: { csfloat: cs.series, buff163: buff.series, skinport: skinport.series, csmoney: csmoney.series },
   };
 }

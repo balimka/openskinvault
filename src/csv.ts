@@ -3,7 +3,9 @@ import type { DisplayMoney } from './currency';
 
 const BOM = '\uFEFF';
 const EOL = '\r\n';
-const marketLabels: Record<Market, string> = { steam: 'Steam', csfloat: 'CSFloat', buff163: 'BUFF163' };
+const marketLabels: Record<Market, string> = {
+  steam: 'Steam', csfloat: 'CSFloat', buff163: 'BUFF163', skinport: 'Skinport', csmoney: 'CS.MONEY',
+};
 const headers = (code: string) => [
   'Asset ID',
   'Location',
@@ -55,7 +57,8 @@ export function inventoryCsv(
   location: string,
   market: Market,
   prices: State['prices'],
-  currency?: DisplayMoney
+  currency?: DisplayMoney,
+  demo = false
 ): string {
   const rows = items.map((item) => {
     const name = item.marketName;
@@ -74,7 +77,7 @@ export function inventoryCsv(
       numeric(item.float),
       numeric(item.seed),
       text(stickerList(item.stickers)),
-      text(usable?.salesPeriod ? 'Steam sales ' + usable.salesPeriod : marketLabels[market]),
+      text(demo ? 'Demo' : usable?.salesPeriod ? 'Steam sales ' + usable.salesPeriod : marketLabels[market]),
       quote(usable ? (currency ? currency.decimal(usable.value) : usable.value.toFixed(2)) : ''),
       text(status),
       text(isoTime(price?.at)),
@@ -96,13 +99,14 @@ export function storageCsv(
   units: State['units'],
   market: Market,
   prices: State['prices'],
-  currency?: DisplayMoney
+  currency?: DisplayMoney,
+  demo = false
 ): string {
   if (!units.length || units.some((unit) => !unit.loaded || unit.count !== unit.items.length))
     throw Error('Wait for all storage units to load before exporting.');
   return units
     .map((unit, i) => {
-      const csv = inventoryCsv(unit.items, unit.name + ' (#' + unit.id + ')', market, prices, currency);
+      const csv = inventoryCsv(unit.items, unit.name + ' (#' + unit.id + ')', market, prices, currency, demo);
       return i === 0 ? csv : csv.slice(csv.indexOf(EOL) + EOL.length);
     })
     .join('');

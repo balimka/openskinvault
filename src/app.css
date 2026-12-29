@@ -437,7 +437,7 @@ h2 small {
 .trend:not([data-currency='EUR'], [data-currency='USD'], [data-currency='GBP']) .hero-value {
   font-size: clamp(26px, 2.65vw, 46px);
 }
-.setting select[aria-label='Display currency'] {
+.setting .currency-select {
   flex: 0 0 210px;
 }
 .eyeline {
@@ -1021,6 +1021,29 @@ nav .update-badge {
   color: var(--ink);
   background: var(--lime);
 }
+.update-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 18px;
+  margin-bottom: var(--gap);
+  color: white;
+  background: #002340;
+  border: 1px solid #30526c;
+  border-radius: 18px;
+}
+.update-notice > svg { color: var(--lime); }
+.update-notice strong { flex: 1 1 205px; overflow-wrap: anywhere; }
+.update-notice .primary { background: var(--lime); color: #002340; min-height: 36px; }
+.update-notice .icon-btn { color: white; }
+.update-notice .icon-btn:hover { background: #30526c; }
+.update-notice progress { display: block; width: 100%; margin-top: 6px; height: 8px; accent-color: var(--lime); }
+.current-version { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.auto-download { display: flex; align-items: flex-start; gap: 12px; margin: 15px 0 8px; }
+.auto-download b { display: block; margin-top: 3px; }
+.auto-download p { font-size: 13px; }
+.app-update .link { margin-top: 6px; }
 .app-update > div {
   min-width: 0;
   flex: 1;
@@ -1402,15 +1425,28 @@ dialog::backdrop {
   }
 }
 @media (max-height: 760px) {
+  .shell aside {
+    padding-top: 15px;
+  }
+  .shell aside nav {
+    gap: 3px;
+  }
+  .shell aside nav button {
+    height: 35px;
+  }
   .rail-gap {
     min-height: 12px;
   }
-  .price-progress {
-    margin-bottom: 10px;
-    padding-block: 11px;
+  aside .price-progress {
+    margin-bottom: 8px;
+    padding-block: 9px;
   }
-  .rail-account {
-    padding-block: 12px;
+  aside .price-progress small {
+    margin-top: 6px;
+  }
+  aside .rail-account {
+    margin-top: 6px;
+    padding-block: 9px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

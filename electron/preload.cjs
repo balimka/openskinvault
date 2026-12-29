@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('vault', {
   platform: process.platform,
+  setLanguage: (language) => ipcRenderer.invoke('vault:language', language),
   getState: () => ipcRenderer.invoke('vault:state'),
   openSupport: (id) => ipcRenderer.invoke('vault:support', id),
   onPrices(callback) {
@@ -12,6 +13,7 @@ contextBridge.exposeInMainWorld('vault', {
     return () => ipcRenderer.off('vault:prices', handler);
   },
   getUpdate: () => ipcRenderer.invoke('vault:updates:read'),
+  setAutomaticDownloads: enabled => ipcRenderer.invoke('vault:updates:automatic', enabled),
   checkUpdate: () => ipcRenderer.invoke('vault:updates:check'),
   downloadUpdate: () => ipcRenderer.invoke('vault:updates:download'),
   installUpdate: () => ipcRenderer.invoke('vault:updates:install'),
@@ -29,10 +31,16 @@ contextBridge.exposeInMainWorld('vault', {
   },
   login: (remember) => ipcRenderer.invoke('vault:login', remember),
   logout: () => ipcRenderer.invoke('vault:logout'),
+  switchProfile: (owner, id) => ipcRenderer.invoke('vault:switchProfile', owner, id),
+  forgetProfile: (id) => ipcRenderer.invoke('vault:forgetProfile', id),
+  costs: (owner) => ipcRenderer.invoke('vault:costs', owner),
+  saveCost: (owner, ids, micros) => ipcRenderer.invoke('vault:saveCost', owner, ids, micros),
+  historyFile: (owner, restore) => ipcRenderer.invoke('vault:historyFile', owner, restore),
   refresh: () => ipcRenderer.invoke('vault:refresh'),
   exchangeRates: () => ipcRenderer.invoke('vault:exchangeRates'),
   prioritize: (names) => ipcRenderer.invoke('vault:prioritize', names),
   setSteamSource: (source) => ipcRenderer.invoke('vault:steamSource', source),
+  changeAlert: (account, request) => ipcRenderer.invoke('vault:priceAlert', account, request),
   manage: (account, action) => ipcRenderer.invoke('vault:manage', account, action),
   stopBatch: () => ipcRenderer.invoke('vault:stopBatch'),
   reviewListings: (owner, rows) => ipcRenderer.invoke('vault:reviewListings', owner, rows),
@@ -43,6 +51,7 @@ contextBridge.exposeInMainWorld('vault', {
   },
   saveCsv: (content) => ipcRenderer.invoke('vault:saveCsv', content),
   tradeCatalog: () => ipcRenderer.invoke('vault:tradeCatalog'),
+  tradeHistory: (account, before) => ipcRenderer.invoke('vault:tradeHistory', account, before),
   tradePrices: (market, names) => ipcRenderer.invoke('vault:tradePrices', market, names),
   craft: (account, ids, catalogAt) => ipcRenderer.invoke('vault:craft', account, ids, catalogAt),
   move: (unit, item, direction) => ipcRenderer.invoke('vault:move', unit, item, direction),

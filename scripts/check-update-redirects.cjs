@@ -9,7 +9,7 @@ const { selectRelease, validateManifest, manifestName } = require('../electron/u
 const original = 'balimka/openvault-cs2';
 const current = 'balimka/openskinvault';
 const id = 1513741648;
-const tag = process.argv[2] || 'v0.1.0-alpha.5';
+const tag = process.argv[2] || 'v' + require('../package.json').version;
 const api = 'https://api.github.com/repos/';
 const base = (repo) => 'https://github.com/' + repo + '/releases/download/' + tag + '/';
 

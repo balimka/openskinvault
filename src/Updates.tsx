@@ -1,5 +1,7 @@
+import { tr } from './i18n';
 import { useEffect, useState } from 'react';
-import { ArrowDownToLine, RefreshCw, RotateCw } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpRight, RefreshCw, RotateCw, X } from 'lucide-react';
+import { useSupportLinks } from './Support';
 import { timestamp, type AppUpdate } from './model';
 
 const api = window.vault;
@@ -27,7 +29,42 @@ export function useUpdates() {
   return info;
 }
 
+const hiddenKey = 'openvault.hiddenUpdate';
+
+export function UpdateNotice({ info, review, disabled }: {
+  info: AppUpdate; review: () => void; disabled: boolean;
+}) {
+  const [hidden, setHidden] = useState(() => {
+    try { return localStorage.getItem(hiddenKey); } catch { return null; }
+  });
+  const { status, next } = info;
+  const key = status + ':' + next;
+  const downloading = status === 'downloading';
+  if (!next || (!downloading && status !== 'available' && status !== 'ready') || hidden === key) return null;
+  function dismiss() {
+    setHidden(key);
+    try { localStorage.setItem(hiddenKey, key); } catch { /* Session-only dismissal. */ }
+  }
+  return (
+    <div className="update-notice">
+      <ArrowDownToLine size={20} aria-hidden="true" />
+      {downloading ? (
+        <strong>
+          {tr('Downloading ')}OpenSkinVault v{next} · {info.percent}%
+          <progress aria-label={tr('Download progress')} value={info.percent} max={100} />
+        </strong>
+      ) : <strong role="status">OpenSkinVault v{next} {status === 'ready'
+        ? tr('is ready to install.') : tr('is available.')}</strong>}
+      <button className="primary" onClick={review} disabled={disabled}>{tr('Review update')}</button>
+      <button className="icon-btn" onClick={dismiss} aria-label={tr('Dismiss update notice')}>
+        <X size={18} />
+      </button>
+    </div>
+  );
+}
+
 export function UpdateSetting({ info }: { info: AppUpdate }) {
+  const { visit, error } = useSupportLinks();
   const [failed, setFailed] = useState(false);
   const { status, next, percent, notes, checkedAt } = info;
   const checking = status === 'checking';
@@ -37,20 +74,20 @@ export function UpdateSetting({ info }: { info: AppUpdate }) {
   const installing = status === 'installing';
   const mac = api?.platform === 'darwin';
   const text = {
-    idle: 'Checks GitHub automatically every 4 hours.',
-    current: 'You’re up to date.',
+    idle: tr('Checks GitHub automatically every 4 hours.'),
+    current: tr('You’re up to date.'),
     disabled:
       api?.platform === 'linux' || api?.platform === 'darwin'
-        ? 'Install new versions manually from OpenSkinVault releases on GitHub.'
-        : 'Available in the installed Windows app.',
-    checking: 'Checking GitHub for updates…',
-    available: 'Version ' + next + ' is available.',
-    downloading: 'Downloading ' + next + ' · ' + percent + '%',
+        ? tr('Install new versions manually from OpenSkinVault releases on GitHub.')
+        : tr('Available in the installed Windows app.'),
+    checking: tr('Checking GitHub for updates…'),
+    available: tr('Version ') + 'v' + next + tr(' is available.'),
+    downloading: tr('Downloading ') + 'v' + next + ' · ' + percent + '%',
     ready: mac
-      ? 'Open the disk image, quit OpenSkinVault and drag the new app into Applications.'
-      : 'Version ' + next + ' is ready. Restarting will disconnect Steam.',
-    installing: mac ? 'Verifying the disk image…' : 'Verifying the installer and restarting…',
-    error: 'Could not update OpenSkinVault.',
+      ? tr('Open the disk image, quit OpenSkinVault and drag the new app into Applications.')
+      : tr('Version ') + 'v' + next + tr(' is ready. Restarting will disconnect Steam.'),
+    installing: mac ? tr('Verifying the disk image…') : tr('Verifying the installer and restarting…'),
+    error: tr('Could not update OpenSkinVault.'),
   }[status];
   async function run() {
     if (!api) return;
@@ -67,18 +104,41 @@ export function UpdateSetting({ info }: { info: AppUpdate }) {
     <div className="setting app-update">
       <ArrowDownToLine />
       <div>
-        <strong>App updates</strong>
+        <strong>{tr('App updates')}</strong>{' '}
+        {info.version && <span className="current-version">v{info.version}</span>}
         <p role="status">
-          {failed ? 'Desktop connection unavailable.' : info.message || text}
-          {checkedAt && status === 'current' && ' Last checked ' + timestamp(checkedAt) + '.'}
+          {failed ? tr('Desktop connection unavailable.') : info.message ? tr(info.message) : text}
+          {checkedAt && status === 'current' && tr(' Last checked ') + timestamp(checkedAt) + '.'}
         </p>
-        {downloading && <progress aria-label="Download progress" value={percent} max={100} />}
+        {downloading && <progress aria-label={tr('Download progress')} value={percent} max={100} />}
+        {status !== 'disabled' && (
+          <div className="auto-download">
+            <button type="button" className="switch" role="switch" aria-checked={!!info.automatic}
+              aria-label={tr('Download updates automatically')} aria-describedby="auto-description"
+              disabled={installing} onClick={async () => {
+                setFailed(false);
+                try { await api?.setAutomaticDownloads(!info.automatic); }
+                catch { setFailed(true); }
+              }}><span /></button>
+            <div>
+              <b>{tr('Download updates automatically')}</b>
+              <p id="auto-description">{tr('Checks at startup and every 4 hours. You choose when to install.')}</p>
+            </div>
+          </div>
+        )}
         {notes && (available || ready || downloading) && (
           <details>
-            <summary>What’s new</summary>
-            <p>{notes}</p>
+            <summary>{tr('What’s new')}</summary>
+            <p>{notes.split(/\r?\n/).map(line => {
+              const heading = /^### (Added|Changed|Fixed|Removed|Security)$/.exec(line);
+              return heading ? tr(heading[1]) : line.replace(/^- /, '• ');
+            }).join('\n')}</p>
           </details>
         )}
+        <button className="link" onClick={() => void visit('changelog')}>
+          {tr('Official changelog')} <ArrowUpRight size={14} />
+        </button>
+        {error && <p role="alert">{error}</p>}
       </div>
       {status !== 'disabled' && !downloading && !installing && (
         <button className={available || ready ? 'primary' : 'soft'} onClick={run} disabled={checking}>
@@ -91,13 +151,13 @@ export function UpdateSetting({ info }: { info: AppUpdate }) {
           )}
           {ready
             ? mac
-              ? 'Open disk image'
-              : 'Restart & install'
+              ? tr('Open disk image')
+              : tr('Restart & install')
             : available
-            ? 'Download update'
+            ? tr('Download update')
             : checking
-            ? 'Checking…'
-            : 'Check for updates'}
+            ? tr('Checking…')
+            : tr('Check for updates')}
         </button>
       )}
     </div>

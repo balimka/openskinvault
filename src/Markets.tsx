@@ -1,18 +1,20 @@
+import { tr } from './i18n';
 import { useState } from 'react';
 import { ChevronRight, LoaderCircle } from 'lucide-react';
-import { count, group, key, timestamp, type Catalog, type Item, type State } from './model';
+import { comparisonMarkets, count, group, key, marketIds, timestamp, type Catalog, type Item, type State } from './model';
+import { useMarketNames } from './Price';
+import { PriceAlerts } from './PriceAlerts';
 import { useCurrency } from './useCurrency';
 import './markets.css';
 import { RollingNumber } from './RollingNumber';
 
-const labels = ['Steam', 'CSFloat', 'BUFF163'];
 function compare(
   items: Item[],
   prices: State['prices'],
   feeds: (Catalog | null | undefined)[],
   shared: boolean
 ) {
-  const sums = labels.map(() => ({ cents: 0, qty: 0, estimated: false }));
+  const sums = marketIds.map(() => ({ cents: 0, qty: 0, estimated: false }));
   for (const item of items) {
     const name = item.marketName;
     if (!name) continue;
@@ -41,11 +43,13 @@ export function Markets({
   demo: boolean;
 }) {
   const [scope, setScope] = useState('all');
+  const names = useMarketNames();
+  const labels = marketIds.map(id => names[id]);
   const { valuation } = useCurrency();
   const [shared, setShared] = useState(false);
   const [query, setQuery] = useState('');
   const connected = !demo && state.status === 'connected';
-  const feeds = [state.markets?.csfloat, state.markets?.buff163].map((f) =>
+  const feeds = comparisonMarkets.map(id => state.markets?.[id]).map((f) =>
     f && now >= f.expires ? null : f
   );
   const ready = feeds.every(Boolean);
@@ -75,41 +79,32 @@ export function Markets({
       return feed === undefined && connected ? (
         <span className="market-loading">
           <LoaderCircle className="spin" size={14} />
-          Loading
+          {tr('Loading')}
         </span>
       ) : (
-        <span>Unavailable</span>
+        <span>{tr('Unavailable')}</span>
       );
     const text = valuation(s.qty || !n ? s.cents / 100 : undefined, s.estimated);
     return (
       <>
         <b>{animate ? <RollingNumber value={text} /> : text}</b>
         <small>
-          {count(s.qty)} / {count(n)} priced
+          {count(s.qty)} / {count(n)} {tr('priced')}
         </small>
       </>
     );
   }
-  if (demo)
-    return (
-      <section className="panel market-info">
-        <h2>Compare Steam, CSFloat and BUFF163</h2>
-        <p>
-          Connect Steam to compare your storage units and inventory. Only public catalogs are downloaded. Your
-          items are matched on this device.
-        </p>
-      </section>
-    );
   return (
     <section className="markets">
+      <PriceAlerts state={state} demo={demo} />
       <div className="market-tools">
         <select
-          aria-label="Market scope"
+          aria-label={tr('Market scope')}
           value={all ? 'all' : scope}
           onChange={(e) => change(e.target.value)}
         >
-          <option value="all">All storage units</option>
-          <option value="loose">Loose inventory</option>
+          <option value="all">{tr('All storage units')}</option>
+          <option value="loose">{tr('Loose inventory')}</option>
           {state.units.map((u) => (
             <option key={u.id} value={u.id}>
               {u.name}
@@ -123,7 +118,7 @@ export function Markets({
             disabled={!ready}
             onChange={(e) => setShared(e.target.checked)}
           />{' '}
-          Only items priced on all three markets
+          {tr('Only items priced on all markets')}
         </label>
       </div>
       <div className="market-totals">
@@ -134,36 +129,37 @@ export function Markets({
             <small>
               {!i
                 ? state.steamSource === 'sales'
-                  ? 'Steam sales (≈)'
-                  : 'Steam + sales estimates (≈)'
+                  ? tr('Steam sales (≈)')
+                  : state.steamSource === 'hybrid' ? 'Smart Hybrid' : tr('Steam + sales estimates (≈)')
                 : feeds[i - 1]
-                ? 'Catalog · ' + timestamp(feeds[i - 1]!.at)
-                : 'Public catalog'}
+                ? tr('Catalog · ') + timestamp(feeds[i - 1]!.at)
+                : tr('Public catalog')}
             </small>
           </div>
         ))}
       </div>
       <p className="market-help">
         {paired
-          ? 'All totals use the same items.'
-          : 'Partial totals include priced items only. Check coverage before comparing.'}{' '}
-        CSFloat and BUFF163 use lowest listing snapshots via CSGO Trader, converted from USD. They are
-        excluded from Steam history.
+          ? tr('All totals use the same items.')
+          : tr('Partial totals include priced items only. Check coverage before comparing.')}{' '}
+        {demo ? tr('Illustrative prices only. Connect Steam to compare actual items.')
+          : tr('Public price snapshots are converted from USD. Each market has its own history.')}
       </p>
       <div className="panel market-list">
         <div className="section-title">
-          <h2>{all ? 'Storage units' : 'Item totals'}</h2>
+          <h2>{all ? tr('Storage units') : tr('Item totals')}</h2>
           <input
-            aria-label="Filter markets"
-            placeholder={all ? 'Find a unit' : 'Find an item'}
+            aria-label={tr('Filter markets')}
+            placeholder={all ? tr('Find a unit') : tr('Find an item')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
+        <div className="market-table">
         <table>
           <thead>
             <tr>
-              <th>{all ? 'Storage unit' : 'Item'}</th>
+              <th>{all ? tr('Storage unit') : tr('Item')}</th>
               {labels.map((l) => (
                 <th key={l}>{l}</th>
               ))}
@@ -182,7 +178,7 @@ export function Markets({
                     r.title
                   )}
                   <small>
-                    {count(r.n)} {r.n === 1 ? 'item' : 'items'}
+                    {count(r.n)} {r.n === 1 ? tr('item') : tr('items')}
                   </small>
                 </th>
                 {r.sums.map((s, i) => (
@@ -192,7 +188,8 @@ export function Markets({
             ))}
           </tbody>
         </table>
-        {!entries.length && <div className="empty">No matches</div>}
+        </div>
+        {!entries.length && <div className="empty">{tr('No matches')}</div>}
       </div>
     </section>
   );

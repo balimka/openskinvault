@@ -231,6 +231,19 @@ footer {
 #consume:hover {
   background: #942717;
 }
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  color: #f2f8fc;
+  & body { background: #10283a; }
+  & :is(td, th, .summary div, .summary svg) { color: #bbcfde; border-color: #28465c; }
+  & :is(td:nth-child(2), .summary b) { color: #f2f8fc; }
+  & :is(th, tbody tr:hover, #cancel) { background: #1e3c52; }
+  & #cancel { color: #f2f8fc; }
+  & #cancel:hover { background: #284c66; }
+  & section { background: #45251e; }
+  & :is(section, section svg, p) { color: #ffc0ae; }
+  & td span { background: #493316; color: #ffd894; }
+}
 @media (max-height: 680px) {
   header {
     padding-block: 12px;

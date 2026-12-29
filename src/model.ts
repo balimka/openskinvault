@@ -20,11 +20,26 @@ export type Item = {
   equipped?: { team: number; slot: number }[];
 };
 export type Unit = { id: string; name: string; count: number; loaded: boolean; items: Item[] };
-export const marketNames = { steam: 'Steam', csfloat: 'CSFloat', buff163: 'BUFF163' } as const;
+export const marketNames = {
+  steam: 'Steam', csfloat: 'CSFloat', buff163: 'BUFF163', skinport: 'Skinport', csmoney: 'CS.MONEY',
+} as const;
 export type Market = keyof typeof marketNames;
-export type SteamSource = 'sales' | 'listings';
+export type ComparisonMarket = Exclude<Market, 'steam'>;
+export type SteamSource = 'hybrid' | 'sales' | 'listings';
+export type AlertTarget = {
+  name: string;
+  source: ComparisonMarket | SteamSource;
+  side: 'above' | 'below';
+  target: number;
+};
+export type PriceAlert = AlertTarget & { id: number; enabled: boolean; firedAt: number | null };
+export type AlertRequest =
+  | ({ action: 'add' } & AlertTarget)
+  | { action: 'enable'; id: number; enabled: boolean }
+  | { action: 'remove'; id: number };
 type SalesPeriod = '24h' | '7d' | '30d' | '90d';
 export const marketIds = Object.keys(marketNames) as Market[];
+export const comparisonMarkets = marketIds.filter((id): id is ComparisonMarket => id !== 'steam');
 export type Coverage = { priced: number; quantity: number };
 export type Quote = {
   priced?: number;
@@ -66,14 +81,17 @@ export type State = {
   message?: string;
   qr?: string;
   account?: { id: string; name: string; avatar?: string };
+  profiles?: { id: string; name: string }[];
+  selectedProfile?: string | null;
   preparing?: { name?: string; read?: number; total?: number };
   units: Unit[];
   items: Item[];
   prices: Record<string, Quote>;
   estimates?: Catalog | null;
   steamSource?: SteamSource;
-  markets?: Partial<Record<'csfloat' | 'buff163', Catalog | null>>;
-  marketHistory?: Partial<Record<'csfloat' | 'buff163', Record<string, Quote[]>>>;
+  priceAlerts?: PriceAlert[];
+  markets?: Partial<Record<ComparisonMarket, Catalog | null>>;
+  marketHistory?: Partial<Record<ComparisonMarket, Record<string, Quote[]>>>;
   priceSync?: PriceSync;
   history: Record<string, Quote[]>;
   retryAt?: number;
@@ -83,8 +101,10 @@ export type State = {
   valuationAge?: number;
 };
 export type Direction = 'in' | 'out';
+export type TradeEntry = { seq: number; confirmed: number; inputs: Item[]; output: Item };
 export type AppUpdate = {
   version: string;
+  automatic?: boolean;
   status:
     | 'disabled'
     | 'idle'
@@ -105,8 +125,10 @@ export type InventoryAction =
   | { type: 'rename'; id: string; name: string }
   | { type: 'equip'; id: string; team: number; slot: number }
   | { type: 'open'; id: string; key?: string }
+  | { type: 'batch'; unit: string; destination: string; ids: string[]; direction: 'between' }
   | { type: 'batch'; unit: string; ids: string[]; direction: Direction };
 export interface Vault {
+  setLanguage(language: import('./localization').Language): Promise<void>;
   exchangeRates(): Promise<import('./currency').ExchangeRates | undefined>;
   reviewListings(owner: string, rows: { id: string; name: string }[]): Promise<void>;
   manage(account: string, action: InventoryAction): Promise<{ message: string; done?: number }>;
@@ -116,6 +138,7 @@ export interface Vault {
   platform: 'win32' | 'darwin' | 'linux';
   onPrices(callback: (sync?: PriceSync, patch?: PricePatch) => void): () => void;
   getUpdate(): Promise<AppUpdate>;
+  setAutomaticDownloads(enabled: boolean): Promise<void>;
   onUpdate(callback: (info: AppUpdate) => void): () => void;
   checkUpdate(): Promise<void>;
   downloadUpdate(): Promise<void>;
@@ -124,19 +147,26 @@ export interface Vault {
   onState(callback: (s: State) => void): () => void;
   login(remember: boolean): Promise<void>;
   logout(): Promise<void>;
+  switchProfile(owner: string | null, id: string | null): Promise<void>;
+  forgetProfile(id: string): Promise<void>;
+  costs(owner: string): Promise<Record<string, number>>;
+  saveCost(owner: string, ids: string[], micros: number | null): Promise<void>;
+  historyFile(owner: string, restore: boolean): Promise<{ saved?: boolean; added?: number } | undefined>;
   refresh(): Promise<void>;
   prioritize(names: string[]): Promise<void>;
   tradeCatalog(): Promise<TradeIndex>;
+  tradeHistory(account: string, before?: number): Promise<{ entries: TradeEntry[]; more: boolean }>;
   tradePrices(market: Market, names: string[]): Promise<Catalog | undefined>;
   craft(
     account: string,
     ids: string[],
     catalogAt: number
-  ): Promise<{ cancelled: true } | { cancelled?: false; id: string; name?: string }>;
+  ): Promise<{ cancelled: true } | { cancelled?: false; id: string; name?: string; historyWarning?: boolean }>;
   move(unit: string, item: string, direction: Direction): Promise<void>;
   setStartup(enabled: boolean): Promise<void>;
   openSupport(id: string): Promise<void>;
   setSteamSource(source: SteamSource): Promise<void>;
+  changeAlert(account: string, request: AlertRequest): Promise<PriceAlert[]>;
 }
 declare global {
   interface Window {
@@ -171,9 +201,19 @@ export function applyPrices(state: State, sync?: PriceSync, patch?: PricePatch):
   return next;
 }
 export const ranges = [1, 7, 30] as const;
-export const count = (v: number) => v.toLocaleString('en-US');
+export function locale(fallback: string) {
+  const lang = typeof document === 'undefined' ? '' : document.documentElement.lang;
+  return !lang || lang === 'en' ? fallback : lang;
+}
+export const count = (v: number) => v.toLocaleString(locale('en-US'));
+// The portfolio and chart models expose percentage points, not fractions.
+export const percentLabel = (points: number, digits = 2) =>
+  (points / 100).toLocaleString(locale('en-US'), {
+    style: 'percent', minimumFractionDigits: digits, maximumFractionDigits: digits,
+  });
+export const fullTimestamp = (v: number) => new Date(v).toLocaleString(locale('en-GB'));
 export const timestamp = (v: number) =>
-  new Date(v).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  new Date(v).toLocaleString(locale('en-GB'), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 export const key = (i: Item) => i.marketName || i.name;
 export function priceSum(items: Item[], prices: State['prices'], quantity = items.length) {
   let cents = 0,
@@ -217,6 +257,8 @@ export function delta(
 }
 export function summarize(s: State, now: number, market: Market = 'steam') {
   const sales = s.steamSource === 'sales';
+  const hybrid = s.steamSource === 'hybrid';
+  const catalogHistory = sales || hybrid;
   // Keep the source maps separate. A confirmed Steam quote wins even if
   // the public snapshot finishes downloading after the direct request.
   const prices: State['prices'] = sales
@@ -243,7 +285,7 @@ export function summarize(s: State, now: number, market: Market = 'steam') {
       estimateCount++;
     }
   }
-  function catalogPrices(name: 'csfloat' | 'buff163'): State['prices'] {
+  function catalogPrices(name: ComparisonMarket): State['prices'] {
     const feed = s.markets?.[name];
     if (!feed || now >= feed.expires) return {};
     return Object.fromEntries(
@@ -252,20 +294,22 @@ export function summarize(s: State, now: number, market: Market = 'steam') {
         .map(([n, value]) => [n, { value, at: feed.at }])
     );
   }
-  const books = { steam: prices, csfloat: catalogPrices('csfloat'), buff163: catalogPrices('buff163') };
+  const books = Object.fromEntries(
+    marketIds.map(id => [id, id === 'steam' ? prices : catalogPrices(id)])
+  ) as Record<Market, State['prices']>;
   const isSteam = market === 'steam';
   const displayPrices =
-    isSteam && !sales ? (estimateCount ? { ...s.prices, ...prices } : s.prices) : books[market];
+    isSteam && !catalogHistory ? (estimateCount ? { ...s.prices, ...prices } : s.prices) : books[market];
   const history = isSteam ? s.history : s.marketHistory?.[market] ?? {};
   const waiting = new Set(isSteam ? s.priceSync?.waiting : []);
   const sum = (items: Item[], quantity = items.length, loaded = true) => {
     const result = priceSum(items, books[market], quantity);
-    if (!loaded || (isSteam && !sales && result.partial)) result.value = undefined;
+    if (!loaded || (isSteam && !catalogHistory && result.partial)) result.value = undefined;
     return result;
   };
   const rows = s.units.map((unit) => ({
     ...unit,
-    sales,
+    sales: catalogHistory,
     ...sum(unit.items, unit.count, unit.loaded && unit.count === unit.items.length),
     pricing: waiting.size > 0 && unit.items.some((i) => i.marketName && waiting.has(i.marketName)),
     pricingPaused: !!s.priceSync?.retryAt,
@@ -278,7 +322,20 @@ export function summarize(s: State, now: number, market: Market = 'steam') {
     rows.every((u) => u.loaded && u.count === u.items.length)
   );
   const inventory = sum(s.items);
+  let confirmed = 0, valued = 0;
+  if (hybrid) {
+    for (const items of [stored, s.items]) {
+      for (const item of items) {
+        const q = item.marketName && prices[item.marketName];
+        if (!q || !Number.isFinite(q.value)) continue;
+        const cents = Math.round(q.value * 100);
+        valued += cents;
+        if (!q.estimated) confirmed += cents;
+      }
+    }
+  }
   return {
+    confirmedShare: valued ? (100 * confirmed) / valued : undefined,
     rows,
     overall,
     inventory,

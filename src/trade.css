@@ -16,6 +16,75 @@
 .tu-dialog {
   padding: 22px;
 }
+.tu-views {
+  display: inline-flex;
+  justify-self: start;
+  align-self: flex-start;
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: 24px;
+}
+.tu-views button {
+  background: transparent;
+}
+.tu-views button[aria-pressed='true'] {
+  background: var(--lime);
+  color: #002340;
+}
+.tu-history details {
+  border-top: 1px solid var(--rule);
+}
+.tu-history summary,
+.tu-log-asset {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  font-size: 13px;
+}
+.tu-history summary {
+  cursor: pointer;
+  padding: 14px 0;
+}
+.tu-history summary::-webkit-details-marker {
+  display: none;
+}
+.tu-history details[open] summary > svg {
+  transform: rotate(180deg);
+}
+.tu-history summary > span + span {
+  text-align: right;
+}
+.tu-log-asset {
+  padding: 7px 12px;
+  flex: 1;
+  border-inline-start: 3px solid;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.tu-log-asset img {
+  width: 65px;
+  height: 45px;
+  object-fit: contain;
+}
+.tu-log-asset > svg {
+  color: var(--muted);
+}
+.tu-history summary b {
+  font-size: 16px;
+}
+.tu-history small {
+  margin-top: 4px;
+}
+.tu-log-inputs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(325px, 100%), 1fr));
+  gap: 15px;
+  padding: 16px;
+  margin-bottom: 16px;
+  border-radius: 12px;
+  background: var(--paper);
+}
 .tu-summary,
 .tu-head,
 .tu-heading,

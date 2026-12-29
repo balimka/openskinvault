@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   ArrowRight,
@@ -16,9 +17,9 @@ import {
 import {
   category,
   count,
+  percentLabel,
   DAY,
   delta,
-  marketNames,
   type Market,
   group,
   key,
@@ -35,13 +36,13 @@ import { Crate } from './Crate';
 import { RollingNumber } from './RollingNumber';
 import { useCurrency } from './useCurrency';
 
-const colors = ['#b4ff00', '#002340', '#40c9b0', '#9299fa', '#ffbf62'];
+const colors = ['#b4ff00', 'var(--series-blue, #002340)', '#40c9b0', '#9299fa', '#ffbf62'];
 export function Breakdown({ rows }: { rows: Row[] }) {
   const [active, setActive] = useState<number>();
   const sums = new Map<string, number>();
   for (const u of rows)
     for (const item of u.items) {
-      const type = category(item);
+      const type = tr(category(item));
       sums.set(type, (sums.get(type) ?? 0) + 1);
     }
   const sorted = Array.from(sums).sort((a, b) => b[1] - a[1]);
@@ -49,16 +50,16 @@ export function Breakdown({ rows }: { rows: Row[] }) {
   let pos = 0;
   return (
     <section className="panel breakdown">
-      <h2>Item breakdown</h2>
+      <h2>{tr('Item breakdown')}</h2>
       {!total ? (
         <div className="empty">
           <PieChart />
-          No stored items yet
+          {tr('No stored items yet')}
         </div>
       ) : (
         <>
           <div className="ring">
-            <svg viewBox="0 0 124 124" role="img" aria-label="Items in storage by category">
+            <svg viewBox="0 0 124 124" role="img" aria-label={tr('Items in storage by category')}>
               {sorted.map(([name, qty], i) => {
                 const length = (qty / total) * 100;
                 const offset = pos;
@@ -90,7 +91,7 @@ export function Breakdown({ rows }: { rows: Row[] }) {
                   value={count(active !== undefined && sorted[active] ? sorted[active][1] : total)}
                 />
               </strong>
-              <span>{active !== undefined && sorted[active] ? sorted[active][0] : 'Total items'}</span>
+              <span>{active !== undefined && sorted[active] ? sorted[active][0] : tr('Total items')}</span>
             </div>
           </div>
           <div className="legend">
@@ -98,7 +99,7 @@ export function Breakdown({ rows }: { rows: Row[] }) {
               <div key={name} onMouseEnter={() => setActive(i)} onMouseLeave={() => setActive(undefined)}>
                 <i style={{ background: colors[i] }} />
                 {name}
-                <b>{((qty * 100) / total).toFixed(1)}%</b>
+                <b>{percentLabel((qty * 100) / total, 1)}</b>
               </div>
             ))}
           </div>
@@ -127,7 +128,7 @@ export function SearchBox({
         onChange={(e) => set(e.target.value)}
       />
       {value && (
-        <button aria-label="Clear search" onClick={() => set('')}>
+        <button aria-label={tr('Clear search')} onClick={() => set('')}>
           <X size={15} />
         </button>
       )}
@@ -155,7 +156,7 @@ function useTableSort<Column extends string>(initial: Column, onChange?: () => v
     return (
       <button
         className="sort"
-        aria-label={`Sort by ${label}${active ? (asc ? ', ascending' : ', descending') : ''}`}
+        aria-label={`${tr('Sort by')} ${label}${active ? (asc ? tr(', ascending') : tr(', descending')) : ''}`}
         onClick={() => {
           setAsc(active ? !asc : id === 'name');
           setSort(id);
@@ -209,24 +210,24 @@ export function UnitTable({
     <section className="panel list">
       <div className="section-title">
         <h2>
-          {compare ? 'Unit performance' : 'Storage units'}
+          {compare ? tr('Unit performance') : tr('Storage units')}
           <small>{rows.length}</small>
         </h2>
         {exportButton}
         {all ? (
           <button className="link" onClick={all}>
-            View all <ArrowRight size={16} />
+            {tr('View all')} <ArrowRight size={16} />
           </button>
         ) : (
-          <SearchBox placeholder="Find a unit or item" value={query} set={setQuery} />
+          <SearchBox placeholder={tr('Find a unit or item')} value={query} set={setQuery} />
         )}
       </div>
       <div className="unit-grid columns">
-        <span>{header('name', 'Unit name')}</span>
-        <span>{header('count', 'Capacity')}</span>
-        <span>{header('value', 'Market value')}</span>
-        <span>{header('change', days === 1 ? '24h change' : days + 'd change')}</span>
-        <span>Trend</span>
+        <span>{header('name', tr('Unit name'))}</span>
+        <span>{header('count', tr('Capacity'))}</span>
+        <span>{header('value', tr('Market value'))}</span>
+        <span>{header('change', days === 1 ? tr('24h change') : days + tr('d change'))}</span>
+        <span>{tr('Trend')}</span>
         <span />
       </div>
       {data.slice(0, all ? 5 : undefined).map((r) => (
@@ -235,7 +236,7 @@ export function UnitTable({
             <Art index={r.index} />
             <span>
               {r.name}
-              {!r.loaded && <em>Awaiting contents</em>}
+              {!r.loaded && <em>{tr('Awaiting contents')}</em>}
             </span>
           </span>
           <span className="capacity">
@@ -249,16 +250,16 @@ export function UnitTable({
           <strong className={'price-cell' + (r.partial && r.value !== undefined ? ' with-coverage' : '')}>
             {r.pricing &&
               (r.pricingPaused ? (
-                <PauseCircle size={15} aria-label="Price checks paused" />
+                <PauseCircle size={15} aria-label={tr('Price checks paused')} />
               ) : (
-                <LoaderCircle size={15} className="spin" aria-label="Checking item prices" />
+                <LoaderCircle size={15} className="spin" aria-label={tr('Checking item prices')} />
               ))}
             <Price items={r.items} quantity={r.count} partial={r.partial && r.value !== undefined}>
               {valuation(r.value, r.estimated)}
             </Price>
             {r.partial && r.value !== undefined && (
               <small>
-                {r.priced} / {r.count} priced
+                {r.priced} / {r.count} {tr('priced')}
               </small>
             )}
           </strong>
@@ -277,7 +278,7 @@ export function UnitTable({
       {!data.length && (
         <div className="empty">
           <PackageOpen />
-          {query ? 'No units match your search.' : 'No storage units found.'}
+          {query ? tr('No units match your search.') : tr('No storage units found.')}
         </div>
       )}
     </section>
@@ -346,12 +347,12 @@ export function InventoryList({
     <section className="panel list inv-list">
       <div className="section-title">
         <h2>
-          {unit ? 'Stored items' : 'Loose items'}
+          {unit ? tr('Stored items') : tr('Loose items')}
           <small>{count(items.length)}</small>
         </h2>
         {extras}
         <SearchBox
-          placeholder="Search items or ID"
+          placeholder={tr('Search items or ID')}
           value={query}
           set={(s) => {
             setQuery(s);
@@ -362,13 +363,13 @@ export function InventoryList({
       {inv.toolbar}
       <div className="item-grid columns">
         <div className="inv-first">
-          {inv.checkbox(inv.filtered, 'Select all matching items')}
-          <span>Item</span>
+          {inv.checkbox(inv.filtered, tr('Select all matching items'))}
+          <span>{tr('Item')}</span>
         </div>
-        <span>{header('quantity', 'Quantity')}</span>
-        <span>{header('price', 'Unit price')}</span>
-        <span>{header('value', 'Market value')}</span>
-        <span>Transfer</span>
+        <span>{header('quantity', tr('Quantity'))}</span>
+        <span>{header('price', tr('Unit price'))}</span>
+        <span>{header('value', tr('Market value'))}</span>
+        <span>{tr('Transfer')}</span>
       </div>
       {visible.map((g, index) => {
         const item = g.find((i) => query && match(i.id, query)) || g[0];
@@ -378,24 +379,24 @@ export function InventoryList({
         const paused = loading && !!sync?.retryAt;
         const missing = !!item.marketName && unavailable.has(item.marketName);
         const action = paused
-          ? 'Steam paused'
+          ? tr('Steam paused')
           : active
           ? q
-            ? 'Updating price…'
-            : 'Fetching price…'
+            ? tr('Updating price…')
+            : tr('Fetching price…')
           : loading
-          ? 'Price queued'
+          ? tr('Price queued')
           : missing
           ? q?.estimated
-            ? 'No Steam listing'
-            : 'No price available'
+            ? tr('No Steam listing')
+            : tr('No price available')
           : '';
-        const stamp = q && (q.unavailable || Date.now() - q.at >= DAY ? 'Last known' : 'Updated');
+        const stamp = q && (q.unavailable || Date.now() - q.at >= DAY ? tr('Last known') : tr('Updated'));
         return (
           <Fragment key={key(item)}>
             <div className="item-grid item-row">
               <div className="inv-first">
-                {inv.checkbox(g, 'Select all ' + key(item))}
+                {inv.checkbox(g, tr('Select all ') + key(item))}
                 {inv.rowToggle(g)}
                 <span className="unit-title">
                   <Art item={item} index={index} />
@@ -407,21 +408,21 @@ export function InventoryList({
                         {g.length === 1
                           ? 'Float ' +
                             item.float.toFixed(7) +
-                            (item.stickers?.length ? ' · ' + item.stickers.length + ' stickers' : '')
-                          : g.length + ' copies · Expand for floats & stickers'}
+                            (item.stickers?.length ? ' · ' + item.stickers.length + (item.stickers.length === 1 ? tr(' sticker') : tr(' stickers')) : '')
+                          : g.length + tr(' copies · Expand for floats & stickers')}
                       </em>
                     )}
                     <em>
                       {market !== 'steam'
-                        ? marketNames[market] + (q ? '' : ' · No listing')
+                        ? (q ? tr('Catalog') : tr('No price available'))
                         : q?.estimated
-                        ? 'CSGO Trader · ' + q.salesPeriod + ' sales'
+                        ? tr((q.salesPeriod ?? '24h') + ' sales')
                         : tools.state.steamSource === 'sales'
-                        ? 'No sales price'
+                        ? tr('No sales price')
                         : action ||
                           stamp ||
-                          (item.marketName ? 'Awaiting Steam price' : 'No market listing matched')}
-                      {q && ' · ' + (action && !q.estimated ? 'Last ' : '') + timestamp(q.at)}
+                          (item.marketName ? tr('Awaiting Steam price') : tr('No market listing matched'))}
+                      {q && ' · ' + (action && !q.estimated ? tr('Last ') : '') + timestamp(q.at)}
                     </em>
                   </span>
                 </span>
@@ -438,7 +439,7 @@ export function InventoryList({
               </strong>
               <button className="soft" disabled={tools.busy} onClick={() => transfer({ item, unit })}>
                 {unit ? <ArrowUpFromLine size={15} /> : <ArrowDownToLine size={15} />}
-                {unit ? 'Move out' : 'Move in'}
+                {unit ? tr('Move out') : tr('Move in')}
               </button>
             </div>
             {inv.details(g, (x) => transfer({ item: x, unit }))}
@@ -448,16 +449,16 @@ export function InventoryList({
       {!results.length && (
         <div className="empty">
           <PackageOpen />
-          {query || items.length ? 'No matching items.' : 'No items here yet.'}
+          {query || items.length ? tr('No matching items.') : tr('No items here yet.')}
         </div>
       )}
       {pages > 1 && (
         <div className="pagination">
-          <button aria-label="Previous page" disabled={!current} onClick={() => setPage(current - 1)}>
+          <button aria-label={tr('Previous page')} disabled={!current} onClick={() => setPage(current - 1)}>
             <ChevronLeft />
           </button>
           {current + 1} / {pages}
-          <button aria-label="Next page" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}>
+          <button aria-label={tr('Next page')} disabled={current >= pages - 1} onClick={() => setPage(current + 1)}>
             <ChevronRight />
           </button>
         </div>

@@ -3,6 +3,7 @@ const { LoginSession, EAuthTokenPlatformType } = require('steam-session');
 const SteamUser = require('steam-user');
 const GlobalOffensive = require('globaloffensive');
 const { catalogReader, describeItem } = require('./catalog.cjs');
+const { createMoveLog } = require('./move-log.cjs');
 
 const { validateContract, submitContract } = require('./trades.cjs');
 const { validId, validateAction, performAction } = require('./inventory-actions.cjs');
@@ -14,35 +15,92 @@ function defaultClient() {
   return { user, gc: new GlobalOffensive(user) };
 }
 
+const looseAsset = item => item.casket_id == null && validId(String(item.id));
+
 function contents(gc, id) {
   return new Promise((resolve) => {
-    gc.getCasketContents(id, (err, list) => resolve(err || !Array.isArray(list) ? [] : list));
+    gc.getCasketContents(id, (err, list) =>
+      resolve(err || !Array.isArray(list) ? [] : list.filter(item => validId(String(item.id)))));
   });
 }
 
+function storageUnit(gc, id) {
+  const row = gc.inventory.find(x => String(x.id) === id);
+  return row?.def_index === 1201 && row.casket_id == null ? row : undefined;
+}
+
+function completeContents(gc, unit, rows) {
+  const source = storageUnit(gc, unit);
+  return !!source && rows.length === source.casket_contained_item_count &&
+    rows.every(x => String(x.casket_id) === unit) &&
+    new Set(rows.map(x => String(x.id))).size === rows.length;
+}
+
 // Wait for the GC acknowledgement for this unit. Never automatically repeat a move.
-function transfer(gc, unit, item, deposit, signal) {
+function transfer(gc, unit, item, deposit, signal, trace, verifyLocation = false) {
   return new Promise((resolve, reject) => {
     const expected = deposit ? notices.CasketAdded : notices.CasketRemoved;
+    let acknowledged = false;
+    let checkingStorage = false;
+    let finished = false;
+    const previousCount = verifyLocation && deposit ? storageUnit(gc, unit)?.casket_contained_item_count ?? 0 : 0;
+    const updates = ['itemChanged', 'itemAcquired', 'itemRemoved'];
     function finish(reason) {
+      if (finished) return;
+      finished = true;
       clearTimeout(timer);
       signal.removeEventListener('abort', uncertain);
       gc.off('itemCustomizationNotification', onNotice);
+      if (verifyLocation) for (const event of updates) gc.off(event, check);
+      trace('result', { deposit, acknowledged, checkingStorage, aborted: signal.aborted,
+        outcome: !reason ? 'confirmed' : reason === 'Destination is full.' ? 'full' : 'unknown' });
       if (reason) reject(Error(reason));
       else resolve();
     }
     function uncertain() {
       finish('Move not confirmed. Refresh and check both inventories before retrying.');
     }
+    function check() {
+      if (!acknowledged || finished || checkingStorage) return;
+      if (verifyLocation) {
+        // A unit notification does not identify a particular copy. Never substitute
+        // a similar skin, even if a different item appears just after withdrawal.
+        const rows = gc.inventory?.filter((x) => String(x.id) === item);
+        // A successful deposit may remove the loose item from the GC cache.
+        // Read the destination once after its count changes. The notification
+        // and count alone cannot identify the exact deposited asset.
+        if (deposit && rows?.length === 0 && storageUnit(gc, unit)?.casket_contained_item_count > previousCount) {
+          checkingStorage = true;
+          contents(gc, unit).then(list => {
+            if (finished) return;
+            const live = gc.inventory.filter(x => String(x.id) === item);
+            if (!completeContents(gc, unit, list) || !list.some(x => String(x.id) === item) ||
+              live.length !== 1 || live[0].def_index === 1201 || String(live[0].casket_id) !== unit)
+              return uncertain();
+            finish();
+          }).catch(uncertain);
+          return;
+        }
+        if (rows?.length !== 1 || rows[0].def_index === 1201) return;
+        if (deposit ? String(rows[0].casket_id) !== unit : rows[0].casket_id != null) return;
+      }
+      finish();
+    }
     function onNotice(ids, code) {
       if (String(ids[0]) !== unit) return;
-      if (code === expected) finish();
+      if (code === expected) {
+        acknowledged = true;
+        check();
+      }
       else if ([notices.CasketInvFull, notices.CasketTooFull].includes(code)) finish('Destination is full.');
     }
     const timer = setTimeout(uncertain, 14000);
     gc.on('itemCustomizationNotification', onNotice);
+    if (verifyLocation) for (const event of updates) gc.on(event, check);
     signal.addEventListener('abort', uncertain, { once: true });
     try {
+      if (signal.aborted) return uncertain();
+      trace('send', { deposit, verifyLocation });
       if (deposit) gc.addToCasket(unit, item);
       else gc.removeFromCasket(unit, item);
     } catch {
@@ -51,7 +109,7 @@ function transfer(gc, unit, item, deposit, signal) {
   });
 }
 
-function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeClient = defaultClient }) {
+function createSteam({ emit, load, save, fetch, dir, trace = createMoveLog(dir), makeQR = defaultQR, makeClient = defaultClient }) {
   const catalog = catalogReader(fetch, dir);
   let challenge, active;
   const status = (status, message) => emit({ type: 'status', status, message });
@@ -76,7 +134,7 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
   function connect(token, remember) {
     const { user, gc } = makeClient();
     const live = () => active?.user === user;
-    let timer, scanTimer, scan, controller, snapshot;
+    let timer, scanTimer, scan, controller, snapshot, itemData;
     let blocked = false,
       online = false,
       moving = false,
@@ -199,7 +257,7 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
     function changed(before, after) {
       // Ignore the per-item notifications generated by loading a casket.
       if (!live() || !controller || moving) return;
-      if (![before, after].some((item) => item && item.casket_id == null)) return;
+      if (![before, after].some((item) => item && looseAsset(item))) return;
       inventoryRevision++;
       snapshot = undefined;
       if (!scan) queue(700);
@@ -215,7 +273,8 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
         name: user.accountInfo?.name || 'Steam user',
         avatar: user.users?.[id]?.avatar_url_medium,
       };
-      const loose = gc.inventory.filter((item) => item.casket_id == null);
+      const loose = gc.inventory.filter(looseAsset);
+      const excluded = initialScan ? gc.inventory.filter(x => x.casket_id == null).length - loose.length : 0;
       const items = loose.filter((item) => item.def_index !== 1201).map((item) => describeItem(item, data));
       const units = [];
       const storage = loose.filter((raw) => raw.def_index === 1201);
@@ -235,9 +294,14 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
         });
         preparing(units.length, storage.length);
       }
-      initialScan = false;
       account.name = user.accountInfo?.name || account.name;
+      itemData = data;
       snapshot = { type: 'inventory', account, units, items };
+      if (initialScan) {
+        trace('inventory-ready', { units: units.length, loaded: units.filter(x => x.loaded).length,
+          loose: items.length, excluded, stored: units.reduce((sum, x) => sum + x.items.length, 0) });
+        initialScan = false;
+      }
       emit(snapshot);
       if (isCurrent() && units.some((unit) => !unit.loaded)) queue(60000);
     }
@@ -258,7 +322,7 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
       }
     }
 
-    async function craft(account, ids, index, confirm, onSubmit) {
+    async function craft(account, ids, index, confirm, onSubmit, onConfirmed) {
       if (confirming) throw Error('Another confirmation is open.');
       const before = snapshot,
         current = controller;
@@ -292,10 +356,21 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
       moving = true;
       snapshot = undefined;
       unresolved = true;
-      let gained;
+      let gained, historyWarning;
       try {
         gained = await submitContract(gc, ids, contract.recipe, current.signal);
         unresolved = false;
+        // Save before the potentially long inventory refresh. A local disk
+        // error must never turn a completed contract into a failed operation.
+        if (onConfirmed) {
+          try {
+            const raw = gc.inventory?.find((x) => String(x.id) === gained);
+            const output = raw ? describeItem(raw, itemData) : { id: gained, name: 'New item' };
+            onConfirmed(ids.map((id) => before.items.find((x) => x.id === id)), output);
+          } catch {
+            historyWarning = true;
+          }
+        }
       } catch (error) {
         if (error.rejected) unresolved = false;
         throw error;
@@ -304,7 +379,8 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
         if (controller) queue(500);
       }
       if (!current.signal.aborted) await refresh().catch(() => queue(5000));
-      return { id: gained, name: snapshot?.items.find((i) => i.id === gained)?.name };
+      return { id: gained, name: snapshot?.items.find((i) => i.id === gained)?.name,
+        ...(historyWarning ? { historyWarning } : {}) };
     }
 
     async function manage(account, request, confirm, batch, progress, onStart) {
@@ -327,14 +403,14 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
       }
       guard();
       const many = request?.type === 'batch';
-      let action, unit, deposit;
+      let action, unit, deposit, destination;
       if (many) {
         const { ids, direction } = request;
         unit = before.units.find((x) => x.id === request.unit);
         deposit = direction === 'in';
         if (
           !unit?.loaded ||
-          (!deposit && direction !== 'out') ||
+          !['in', 'out', 'between'].includes(direction) ||
           !Array.isArray(ids) ||
           !ids.length ||
           ids.length > 1000 ||
@@ -345,7 +421,13 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
         const source = new Set((deposit ? before.items : unit.items).map((x) => x.id));
         if (!ids.every((id) => source.has(id))) throw Error('Some selected items are no longer available.');
         if (deposit && unit.count + ids.length > 1000) throw Error('Not enough space in this storage unit.');
-        if (!deposit && before.items.length + before.units.length + ids.length > 1000)
+        if (direction === 'between') {
+          destination = before.units.find((x) => x.id === request.destination);
+          if (!destination?.loaded || destination.id === unit.id || !validId(destination.id) || !validId(unit.id))
+            throw Error('Choose a different, fully loaded storage unit.');
+          if (destination.count + ids.length > 1000) throw Error('Not enough space in the destination unit.');
+        }
+        if (!deposit && before.items.length + before.units.length + (destination ? 1 : ids.length) > 1000)
           throw Error('Not enough free inventory slots.');
       } else {
         action = validateAction(before, gc.inventory, request);
@@ -366,21 +448,86 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
       onStart();
       moving = true;
       snapshot = undefined;
-      let result;
+      let result, done = 0;
       try {
         if (many) {
-          let done = 0;
           const total = request.ids.length;
+          trace('batch', { direction: request.direction, total, unitCount: unit.count, destinationCount: destination?.count });
           progress(0, total);
+          function checkSession() {
+            if (current.signal.aborted || current !== controller || !live() || !gc.haveGCSession)
+              throw Error('Disconnected after ' + done + ' confirmed moves. Check your inventory.');
+            if (user.steamID.getSteamID64() !== account) throw Error('Steam connection changed.');
+          }
           for (const id of request.ids) {
             if (batch.aborted) break;
-            if (current.signal.aborted || !live() || !gc.haveGCSession)
-              throw Error('Disconnected after ' + done + ' confirmed moves. Check your inventory.');
-            const raw = gc.inventory.find((x) => String(x.id) === id);
-            if (!raw || (deposit ? raw.casket_id != null : String(raw.casket_id) !== unit.id))
+            checkSession();
+            let matches = gc.inventory.filter(x => String(x.id) === id);
+            // The UI retains a snapshot of every unit. The GC can discard stored
+            // rows while reading other units. Reload only an absent source, never
+            // override a conflicting live location or repeat a transfer.
+            if (!deposit && !matches.length && storageUnit(gc, unit.id)) {
+              trace('source-reload', { done });
+              const rows = await contents(gc, unit.id);
+              trace('source-read', { done, rows: rows.length, expected: storageUnit(gc, unit.id)?.casket_contained_item_count,
+                selectedPresent: rows.some(x => String(x.id) === id) });
+              if (batch.aborted) break;
+              checkSession();
+              if (!completeContents(gc, unit.id, rows))
+                throw Error(done + ' of ' + total + ' moves confirmed. Source unit or item changed. Refresh your inventory.');
+              matches = gc.inventory.filter(x => String(x.id) === id);
+              if (!rows.some(x => String(x.id) === id)) matches = [];
+              if (gc.inventory.filter(looseAsset).length >= 1000)
+                throw Error(done + ' of ' + total + ' moves confirmed. Need one free Inventory slot.');
+            }
+            const raw = matches.length === 1 && matches[0];
+            if (!raw || raw.def_index === 1201 || (deposit ? raw.casket_id != null : String(raw.casket_id) !== unit.id)) {
+              const reason = !matches.length ? 'missing' : matches.length > 1 ? 'duplicate' :
+                raw.def_index === 1201 ? 'unit' : raw.casket_id == null ? 'loose' :
+                String(raw.casket_id) === unit.id ? 'already-stored' : 'other-unit';
+              trace('location-mismatch', { done, reason, matches: matches.length,
+                loose: matches.filter(x => x.casket_id == null).length,
+                inUnit: matches.filter(x => String(x.casket_id) === unit.id).length,
+                sourcePresent: !!storageUnit(gc, unit.id) });
               throw Error('Item location changed after ' + done + ' confirmed moves.');
+            }
             try {
-              await transfer(gc, unit.id, id, deposit, current.signal);
+              if (!deposit && !storageUnit(gc, unit.id))
+                throw Error('Source unit or item changed. Refresh your inventory.');
+              if (!destination) {
+                await transfer(gc, unit.id, id, deposit, current.signal, trace);
+              } else {
+                function checkDestination() {
+                  if (current.signal.aborted || !live() || !gc.haveGCSession ||
+                    user.steamID.getSteamID64() !== account)
+                    throw Error('Steam connection changed.');
+                  const target = storageUnit(gc, destination.id);
+                  if (!target ||
+                    (target.casket_contained_item_count ?? 0) + total - done > 1000)
+                    throw Error('Destination unavailable or full.');
+                }
+                checkDestination();
+                if (gc.inventory.filter(looseAsset).length >= 1000)
+                  throw Error('Need one free Inventory slot.');
+                try {
+                  await transfer(gc, unit.id, id, false, current.signal, trace, true);
+                } catch (e) {
+                  throw Error('Withdrawal of #' + id + ' stopped. ' + e.message +
+                    ' Check the source unit and Inventory. No deposit sent.');
+                }
+                // Stop applies between complete pairs. A disconnect cancels the second step.
+                await wait(400);
+                try {
+                  checkDestination();
+                  const loose = gc.inventory.filter((x) => String(x.id) === id);
+                  if (loose.length !== 1 || loose[0].casket_id != null || loose[0].def_index !== raw.def_index)
+                    throw Error('Item location changed.');
+                  await transfer(gc, destination.id, id, true, current.signal, trace, true);
+                } catch (e) {
+                  throw Error('Withdrawal of #' + id + ' confirmed. Deposit unconfirmed. ' + e.message +
+                    ' Check Inventory and destination #' + destination.id + '. No automatic retry.');
+                }
+              }
             } catch (e) {
               throw Error(done + ' of ' + total + ' moves confirmed. ' + e.message);
             }
@@ -393,6 +540,8 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
           };
         } else result = await performAction(gc, user, action, current.signal);
       } finally {
+        if (many) trace('batch-end', { done, total: request.ids.length, stopped: batch.aborted,
+          connected: !!gc.haveGCSession && !current.signal.aborted, failed: !result });
         moving = false;
         if (controller) queue(500);
       }
@@ -419,7 +568,7 @@ function createSteam({ emit, load, save, fetch, dir, makeQR = defaultQR, makeCli
       moving = true;
       snapshot = undefined;
       try {
-        await transfer(gc, unitId, itemId, deposit, current.signal);
+        await transfer(gc, unitId, itemId, deposit, current.signal, trace);
         await wait(400);
       } finally {
         moving = false;

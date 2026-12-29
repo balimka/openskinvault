@@ -2,7 +2,8 @@
 
 // Steam keeps its existing balances table. Catalog observations are denominated in
 // EUR cents and include coverage because missing listings are not worth zero.
-const markets = ['csfloat', 'buff163', 'sales'];
+const comparisonMarkets = ['csfloat', 'buff163', 'skinport', 'csmoney'];
+const markets = [...comparisonMarkets, 'sales', 'hybrid'];
 const sampleInterval = 15 * 60000;
 const windowMs = 32 * 86400000;
 
@@ -75,7 +76,7 @@ function createMarketHistory(db, transaction) {
     return true;
   }
   function get(account) {
-    const series = { csfloat: {}, buff163: {} };
+    const series = Object.fromEntries(comparisonMarkets.map((id) => [id, {}]));
     for (const row of read.all(account, Date.now() - windowMs)) {
       if (!markets.includes(row.market)) continue;
       const market = (series[row.market] ??= {});
@@ -93,4 +94,4 @@ function createMarketHistory(db, transaction) {
   }
   return { record, get };
 }
-module.exports = { createMarketHistory };
+module.exports = { createMarketHistory, markets, comparisonMarkets };

@@ -32,9 +32,9 @@ const raw = [skin, box, key, capsule];
 const snapshot = { items: raw.map((x) => describeItem(x, catalog)), units: [unit] };
 const open = { type: 'open', id: box.id, key: key.id };
 const equip = { type: 'equip', id: skin.id, slot: 14, team: 2 };
-const setup = async (t) => {
+const setup = async (t, inventory = [{ ...unit }, ...raw.map((x) => ({ ...x }))]) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const calls = [];
+  const calls = [], trace = [];
   const user = Object.assign(new EventEmitter(), {
     logOn() {},
     logOff() {},
@@ -43,7 +43,7 @@ const setup = async (t) => {
   });
   const gc = Object.assign(new EventEmitter(), {
     haveGCSession: true,
-    inventory: [{ ...unit }, ...raw.map((x) => ({ ...x }))],
+    inventory,
     getCasketContents: (id, cb) =>
       cb(
         null,
@@ -54,8 +54,10 @@ const setup = async (t) => {
     },
     nameItem: (...args) => calls.push(args),
     addToCasket: (...args) => calls.push(args),
+    removeFromCasket: (...args) => calls.push(args),
   });
   const steam = createSteam({
+    trace: (event, details) => trace.push({ event, ...details }),
     emit() {},
     load: () => 'fixture',
     save() {},
@@ -79,8 +81,31 @@ const setup = async (t) => {
       (...x) => progress.push(x),
       () => {}
     );
-  return { gc, user, calls, manage, controller, progress, steam };
+  return { gc, user, calls, manage, controller, progress, steam, trace };
 };
+test('a conflicting location logs the cause before sending anything, without account or asset IDs', async t => {
+  const { gc, manage, calls, trace } = await setup(t);
+  gc.inventory[1].casket_id = '123456789';
+  await assert.rejects(manage({ type: 'batch', direction: 'in', unit: unit.id, ids: [skin.id] }), /location changed/);
+  assert.deepEqual(calls, []);
+  assert.equal(trace.find(row => row.event === 'location-mismatch')?.reason, 'other-unit');
+  assert.equal(trace.at(-1).done, 0);
+  assert.doesNotMatch(JSON.stringify(trace), /demo|123456789|100000000000000001|Redline/);
+});
+
+test('transfer log rotates and survives an unavailable log directory', t => {
+  const fs = require('node:fs'), path = require('node:path');
+  const { createMoveLog } = require('../electron/move-log.cjs');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'vault-log-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'moves.log');
+  fs.writeFileSync(file, 'x'.repeat(1024 * 1024));
+  const trace = createMoveLog(dir);
+  trace('confirmed', { done: 1 });
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).done, 1);
+  assert.ok(fs.existsSync(file + '.1'));
+  assert.doesNotThrow(() => createMoveLog(file)('confirmed', { done: 1 }));
+});
 test('catalog exposes per-copy float, seed, stickers, rarity and collection', () => {
   const x = snapshot.items[0];
   assert.equal(x.float, skin.paint_wear);
@@ -158,6 +183,258 @@ test('bulk timeout stops the rest and never retries', async (t) => {
   t.mock.timers.tick(15000);
   await assert.rejects(pending, /0 of 2/);
   assert.equal(calls.length, 1);
+});
+const storage = (loose = 0) => [
+  { ...unit, casket_contained_item_count: 2 },
+  { ...unit, id: '98' },
+  { ...skin, casket_id: '99' },
+  { ...box, casket_id: '99' },
+  ...Array.from({ length: loose }, (_, i) => ({ ...box, id: String(1000 + i) })),
+];
+const between = { type: 'batch', direction: 'between', unit: '99', destination: '98', ids: [skin.id, box.id] };
+test('a faux case cannot be opened, selected or occupy the last transit slot', async t => {
+  const phantom = { id: '17293822569102708641', def_index: 4001 };
+  const { manage, calls, user } = await setup(t, [...storage(997), phantom]);
+  const invalid = manage({ type: 'batch', direction: 'in', unit: '98', ids: [phantom.id] });
+  t.mock.timers.tick(15000); // A regression that sends a request must fail instead of waiting for a fake GC.
+  await assert.rejects(invalid, /Invalid batch|no longer available/);
+  await assert.rejects(manage({ type: 'open', id: phantom.id }, async () => true));
+  assert.deepEqual(calls, []);
+  const pending = manage(between);
+  const ended = assert.rejects(pending, /No deposit/);
+  user.emit('disconnected');
+  await ended;
+  assert.deepEqual(calls, [['99', skin.id]]);
+});
+// Exercise the real storage reader. Only the coordinator transport is simulated.
+function unloadSource(gc) {
+  const { CasketItemLoadContents } = require('globaloffensive/language.js');
+  const stored = gc.inventory.filter(x => x.casket_id === '99');
+  gc.inventory = gc.inventory.filter(x => x.casket_id !== '99');
+  for (const x of stored) gc.emit('itemRemoved', x);
+  const reads = [];
+  gc.getCasketContents = require('globaloffensive').prototype.getCasketContents;
+  gc._send = (type, codec, data) => {
+    assert.equal(type, CasketItemLoadContents);
+    reads.push(data.casket_item_id);
+  };
+  function load(id, rows = stored) {
+    for (const row of rows) {
+      gc.inventory.push(row);
+      gc.emit('itemAcquired', row);
+    }
+    gc.emit('itemCustomizationNotification', [id], 1012);
+  }
+  return { reads, load, stored };
+}
+test('batch withdrawal reloads the exact source after its cached items disappear', async t => {
+  const { gc, calls, manage } = await setup(t, storage());
+  const { reads, load, stored } = unloadSource(gc);
+  const pending = manage({ type: 'batch', unit: '99', direction: 'out', ids: [box.id] });
+  assert.deepEqual(calls, []);
+  load('99');
+  await new Promise(setImmediate);
+  assert.deepEqual(reads, ['99']);
+  assert.deepEqual(calls, [['99', box.id]]);
+  delete stored[1].casket_id;
+  gc.inventory[0].casket_contained_item_count--;
+  gc.emit('itemCustomizationNotification', ['99'], 1014);
+  await Promise.resolve();
+  t.mock.timers.tick(401);
+  assert.equal((await pending).done, 1);
+});
+test('a different copy in a reloaded unit cannot replace the selected asset', async t => {
+  const { gc, calls, manage } = await setup(t, storage());
+  const { reads, load, stored } = unloadSource(gc);
+  const pending = manage(between);
+  load('99', [{ ...stored[0], id: '512' }, stored[1]]);
+  await assert.rejects(pending, /location changed|no longer available/i);
+  assert.deepEqual(reads, ['99']);
+  assert.deepEqual(calls, []);
+});
+test('stop during a source reload prevents even the first withdrawal', async t => {
+  const { gc, calls, manage, controller } = await setup(t, storage());
+  const { load } = unloadSource(gc);
+  const pending = manage(between);
+  controller.abort();
+  load('99');
+  assert.equal((await pending).done, 0);
+  assert.deepEqual(calls, []);
+});
+test('unit transfer checks a reloaded destination after Steam removes the loose item', async t => {
+  const { gc, calls, manage } = await setup(t, storage());
+  const { reads, load, stored } = unloadSource(gc);
+  const pending = manage({ ...between, ids: [skin.id] });
+  load('99');
+  await new Promise(setImmediate);
+  assert.deepEqual(calls, [['99', skin.id]]);
+  delete stored[0].casket_id;
+  gc.inventory[0].casket_contained_item_count--;
+  gc.emit('itemCustomizationNotification', ['99'], 1014);
+  await Promise.resolve();
+  t.mock.timers.tick(401);
+  await Promise.resolve();
+  assert.deepEqual(calls, [['99', skin.id], ['98', skin.id]]);
+  gc.inventory.splice(gc.inventory.indexOf(stored[0]), 1);
+  gc.emit('itemRemoved', stored[0]);
+  gc.inventory[1].casket_contained_item_count++;
+  gc.emit('itemCustomizationNotification', ['98'], 1013);
+  await new Promise(setImmediate);
+  assert.deepEqual(reads, ['99', '98']);
+  load('98', [{ ...skin, casket_id: '98' }]);
+  await new Promise(setImmediate);
+  t.mock.timers.tick(401);
+  assert.equal((await pending).done, 1);
+  assert.equal(calls.length, 2);
+});
+test('a late destination read never triggers a second load or a second transfer', async t => {
+  const { gc, calls, manage } = await setup(t, storage());
+  const pending = manage({ ...between, ids: [skin.id] });
+  const [asset] = gc.inventory.splice(2, 1);
+  gc.inventory.push({ ...asset, casket_id: undefined });
+  gc.emit('itemCustomizationNotification', ['99'], 1014);
+  await Promise.resolve();
+  t.mock.timers.tick(401);
+  await Promise.resolve();
+  const reads = [];
+  gc.getCasketContents = (id, reply) => {
+    reads.push(id);
+    // The GC discards the just-loaded row before the callback is consumed.
+    reply(null, reads.length === 1 ? [{ ...asset, casket_id: id }] : []);
+  };
+  gc.inventory.pop();
+  gc.inventory[1].casket_contained_item_count = 1;
+  gc.emit('itemCustomizationNotification', ['98'], 1013);
+  await assert.rejects(pending, /Deposit unconfirmed/);
+  assert.deepEqual(reads, ['98']);
+  assert.deepEqual(calls, [['99', skin.id], ['98', skin.id]]);
+});
+test('source reload rejects an incomplete response and a changed Steam account', async t => {
+  const { gc, calls, manage, user, steam } = await setup(t, storage());
+  const first = unloadSource(gc);
+  const incomplete = manage(between);
+  first.load('99', [first.stored[0]]);
+  await assert.rejects(incomplete, /Source unit or item changed/);
+  gc.inventory = storage();
+  await steam.refresh();
+  const second = unloadSource(gc);
+  const switched = manage(between);
+  user.steamID.getSteamID64 = () => 'other';
+  second.load('99');
+  await assert.rejects(switched, /Steam connection changed/);
+  assert.deepEqual(calls, []);
+});
+test('unit-to-unit checks both units and the one temporary slot before withdrawal', async (t) => {
+  const { calls, manage, gc, steam } = await setup(t, storage(998));
+  await assert.rejects(manage(between), /free inventory/);
+  gc.inventory = storage();
+  await steam.refresh();
+  for (const destination of ['99', '17', undefined])
+    await assert.rejects(manage({ ...between, destination }), /different/);
+  await assert.rejects(manage({ ...between, ids: [skin.id, skin.id] }), /batch/);
+  await assert.rejects(manage({ ...between, unit: '98', destination: '99' }), /available/);
+  gc.inventory[1].casket_contained_item_count = 999;
+  await assert.rejects(manage(between), /Destination/);
+  assert.deepEqual(calls, []);
+});
+test('a direct batch reuses one Inventory slot and confirms both assets in order', async (t) => {
+  const { calls, manage, gc, progress } = await setup(t, storage(997));
+  const pending = manage(between);
+  for (const asset of gc.inventory.slice(2, 4)) {
+    assert.deepEqual(calls.at(-1), ['99', asset.id]);
+    asset.casket_id = undefined;
+    gc.inventory[0].casket_contained_item_count--;
+    gc.emit('itemCustomizationNotification', ['99'], 1014);
+    await Promise.resolve();
+    t.mock.timers.tick(401);
+    await Promise.resolve();
+    assert.deepEqual(calls.at(-1), ['98', asset.id]);
+    asset.casket_id = '98';
+    gc.inventory[1].casket_contained_item_count++;
+    gc.emit('itemCustomizationNotification', ['98'], 1013);
+    await Promise.resolve();
+    t.mock.timers.tick(401);
+    await Promise.resolve();
+  }
+  assert.equal((await pending).done, 2);
+  assert.equal(calls.length, 4);
+  assert.deepEqual(progress, [[0, 2], [1, 2], [2, 2]]);
+});
+test('a stale storage snapshot cannot withdraw from a missing unit', async (t) => {
+  const { calls, manage, gc } = await setup(t, storage());
+  gc.inventory.shift();
+  await assert.rejects(manage(between), /Source unit/);
+  assert.deepEqual(calls, []);
+});
+test('a different live account cannot initiate the withdrawal', async (t) => {
+  const { user, calls, manage } = await setup(t, storage());
+  user.steamID.getSteamID64 = () => 'other';
+  await assert.rejects(manage(between), /connection changed/);
+  assert.deepEqual(calls, []);
+});
+test('one slot suffices for a batch; cancellation completes the current pair only', async (t) => {
+  const { calls, manage, gc, controller, progress } = await setup(t, storage(997));
+  const pending = manage(between);
+  assert.deepEqual(calls, [['99', skin.id]]);
+  gc.emit('itemCustomizationNotification', ['99'], 1014);
+  gc.inventory.push({ ...skin, id: '512' });
+  gc.emit('itemAcquired', gc.inventory.at(-1));
+  await Promise.resolve();
+  t.mock.timers.tick(500);
+  assert.equal(calls.length, 1);
+  gc.inventory[2].casket_id = undefined;
+  gc.emit('itemChanged', {}, gc.inventory[2]);
+  await Promise.resolve();
+  controller.abort();
+  t.mock.timers.tick(401);
+  await Promise.resolve();
+  assert.deepEqual(calls[1], ['98', skin.id]);
+  assert.deepEqual(progress, [[0, 2]]);
+  gc.inventory[2].casket_id = '98';
+  gc.emit('itemChanged', {}, gc.inventory[2]);
+  gc.emit('itemCustomizationNotification', ['98'], 1013);
+  await Promise.resolve();
+  t.mock.timers.tick(401);
+  assert.equal((await pending).done, 1);
+  assert.deepEqual(progress, [[0, 2], [1, 2]]);
+  assert.equal(calls.length, 2);
+  assert.equal(gc.listenerCount('itemChanged'), 1);
+  assert.equal(gc.listenerCount('itemCustomizationNotification'), 0);
+});
+test('withdrawal with a changed ID cannot deposit a lookalike or progress to the next item', async (t) => {
+  const { calls, manage, gc } = await setup(t, storage());
+  const pending = manage(between);
+  gc.inventory[2] = { ...skin, id: '812' };
+  gc.emit('itemAcquired', gc.inventory[2]);
+  gc.emit('itemCustomizationNotification', ['99'], 1014);
+  t.mock.timers.tick(14001);
+  await assert.rejects(pending, /0 of 2.*No deposit/);
+  assert.equal(calls.length, 1);
+});
+test('disconnect after withdrawal leaves the asset in Inventory, with no second request or retry', async (t) => {
+  const { calls, manage, gc, user } = await setup(t, storage());
+  const pending = manage(between);
+  gc.inventory[2].casket_id = undefined;
+  gc.emit('itemCustomizationNotification', ['99'], 1014);
+  await Promise.resolve();
+  user.emit('disconnected');
+  t.mock.timers.tick(401);
+  await assert.rejects(pending, /Deposit unconfirmed.*Inventory.*#98/);
+  assert.equal(calls.length, 1);
+});
+test('a deposit notice without a matching inventory update is not counted as success', async (t) => {
+  const { calls, manage, gc, progress } = await setup(t, storage());
+  const pending = manage(between);
+  gc.inventory[2].casket_id = undefined;
+  gc.emit('itemCustomizationNotification', ['99'], 1014);
+  await Promise.resolve();
+  t.mock.timers.tick(401);
+  await Promise.resolve();
+  gc.emit('itemCustomizationNotification', ['98'], 1013);
+  t.mock.timers.tick(14001);
+  await assert.rejects(pending, /0 of 2.*Deposit unconfirmed/);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(progress, [[0, 2]]);
 });
 test('equipment only uses eligible teams and slots, observes actual item update', async (t) => {
   const { gc, calls, manage } = await setup(t);

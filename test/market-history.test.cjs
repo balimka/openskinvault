@@ -51,7 +51,7 @@ test('independent catalog valuations persist across restarts without populating 
   assert.deepEqual(m.csfloat.total, [{ at: start, value: 2.51, priced: 3, quantity: 4, sourceAt: cs.at }]);
   assert.equal(m.buff163.total[0].value, 3.19);
   assert.equal(m.buff163.total[0].priced, 4);
-  assert.deepEqual(h.get('B').marketHistory, { buff163: {}, csfloat: {} });
+  assert.deepEqual(h.get('B').marketHistory, { buff163: {}, csfloat: {}, skinport: {}, csmoney: {} });
   h.close();
   assert.deepEqual(open().get('A').marketHistory, m);
 });

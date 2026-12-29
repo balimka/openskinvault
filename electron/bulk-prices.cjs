@@ -2,6 +2,8 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { comparisonMarkets } = require('./market-history.cjs');
+const supported = ['steam', ...comparisonMarkets];
 const HOUR = 3600000;
 const MAX_AGE = 36 * HOUR;
 const ROOT = 'https://prices.csgotrader.app/latest/';
@@ -37,7 +39,7 @@ async function downloadRates(fetch, signal) {
   return rates;
 }
 
-// All three catalogs and the display currency share a single public request.
+// All catalogs and the display currency share a single public request.
 // Cancelling one inventory scan must not cancel another consumer's request.
 function createRateSource(fetch) {
   let current, pending, refreshAt = 0;
@@ -55,15 +57,15 @@ function createRateSource(fetch) {
 }
 
 async function fetchSnapshot(fetch, signal, market = 'steam', readRates) {
-  if (!['steam', 'csfloat', 'buff163'].includes(market)) throw Error('Unsupported market');
-  const [steam, rates] = await Promise.all([
+  if (!supported.includes(market)) throw Error('Unsupported market');
+  const [catalog, rates] = await Promise.all([
     download(fetch, market + '.json', signal, 16 * 1024 * 1024),
     readRates ? readRates() : downloadRates(fetch, signal),
   ]);
   const rate = rates.data.EUR;
   const cents = Object.create(null);
   const fallback = Object.create(null);
-  for (const [name, row] of Object.entries(steam.data)) {
+  for (const [name, row] of Object.entries(catalog.data)) {
     if (!name || name.length > 512) continue;
     if (market === 'steam') {
       for (const period of periods) {
@@ -76,7 +78,10 @@ async function fetchSnapshot(fetch, signal, market = 'steam', readRates) {
         break;
       }
     } else {
-      const usd = row?.starting_at?.price;
+      // These are different CSGO Trader schemas. Never substitute a suggested
+      // price, a buy order or a quote from a different marketplace.
+      const usd = market === 'skinport' ? row?.starting_at
+        : market === 'csmoney' ? row?.price : row?.starting_at?.price;
       const value = Number.isFinite(usd) && Math.round(usd * rate * 100);
       if (validCents(value)) cents[name] = value;
     }
@@ -85,8 +90,8 @@ async function fetchSnapshot(fetch, signal, market = 'steam', readRates) {
   return {
     cents,
     fallback,
-    at: steam.at,
-    expires: Math.min(steam.at, rates.at) + MAX_AGE,
+    at: catalog.at,
+    expires: Math.min(catalog.at, rates.at) + MAX_AGE,
     fetched: Date.now(),
   };
 }
@@ -109,7 +114,7 @@ function usable(snapshot) {
 // The on-disk snapshot is public market data only. Project inventory names onto
 // it locally. Neither these quotes nor their timestamps enter the Steam ledger.
 function createBulkPrices({ dir, fetch, emit, market = 'steam', readRates }) {
-  if (!['steam', 'csfloat', 'buff163'].includes(market)) throw Error('Unsupported market');
+  if (!supported.includes(market)) throw Error('Unsupported market');
   const legacy = path.join(dir, 'bulk-' + market + '-eur-v1.json');
   const cache = market === 'steam' ? path.join(dir, 'bulk-steam-eur-v2.json') : legacy;
   let snapshot, active, controller, timer, pending;

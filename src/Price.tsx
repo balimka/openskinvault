@@ -1,5 +1,7 @@
+import { tr } from './i18n';
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { CircleHelp } from 'lucide-react';
 import { RollingNumber } from './RollingNumber';
 import {
   count,
@@ -15,6 +17,44 @@ import './price.css';
 import { useCurrency } from './useCurrency';
 
 const storageKey = 'openvault.primaryMarket';
+function usePriceTip() {
+  const id = useId();
+  const [box, setBox] = useState<DOMRect>();
+  const hide = () => setBox(undefined);
+  useEffect(() => {
+    if (!box) return;
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') hide(); };
+    window.addEventListener('keydown', escape);
+    window.addEventListener('resize', hide);
+    window.addEventListener('scroll', hide, true);
+    return () => {
+      window.removeEventListener('keydown', escape);
+      window.removeEventListener('resize', hide);
+      window.removeEventListener('scroll', hide, true);
+    };
+  }, [box]);
+  return { id, box, setBox, hide };
+}
+export function EstimateHelp() {
+  const { id, box, setBox, hide } = usePriceTip();
+  return (
+    <button className="estimate-help" type="button" aria-label={tr('What are estimated prices?')}
+      aria-describedby={box ? id : undefined}
+      onMouseEnter={e => setBox(e.currentTarget.getBoundingClientRect())}
+      onFocus={e => setBox(e.currentTarget.getBoundingClientRect())}
+      onClick={e => setBox(e.currentTarget.getBoundingClientRect())}
+      onMouseLeave={hide} onBlur={hide}>
+      <CircleHelp size={15} aria-hidden="true" />
+      {box && createPortal(
+        <span role="tooltip" className="estimate-tip" id={id} style={{
+          left: Math.max(10, Math.min(innerWidth - 330, box.left - 150)),
+          ...(box.bottom + 175 < innerHeight ? { top: box.bottom + 6 } : { bottom: innerHeight - box.top + 6 }),
+        }}>
+          {tr('Each distinct market name counts once, even if you own multiple copies. Estimates use past Steam sales and may differ from current listings.')}
+        </span>, document.body)}
+    </button>
+  );
+}
 export function savedMarket(): Market {
   try {
     const id = localStorage.getItem(storageKey);
@@ -31,23 +71,35 @@ export function MarketSelect({
   market,
   change,
   label,
+  realSources = false,
 }: {
   market: Market;
   change: (market: Market) => void;
   label: string;
+  realSources?: boolean;
 }) {
+  const names = useMarketNames();
   return (
     <select value={market} aria-label={label} onChange={(e) => change(e.target.value as Market)}>
       {marketIds.map((id) => (
         <option key={id} value={id}>
-          {marketNames[id]}
+          {realSources ? marketNames[id] : names[id]}
         </option>
       ))}
     </select>
   );
 }
-type Context = { market: Market; books: Record<Market, State['prices']> };
+type Context = { market: Market; books: Record<Market, State['prices']>; demo: boolean };
 export const PriceContext = createContext<Context | null>(null);
+// Simulated prices do not represent actual offers from any external market.
+export function useMarketNames(): Record<Market, string> {
+  return marketDisplayNames(!!useContext(PriceContext)?.demo);
+}
+export function marketDisplayNames(demo: boolean): Record<Market, string> {
+  if (!demo) return marketNames;
+  const label = tr('Market') + ' ';
+  return { steam: 'Steam', csfloat: label + 'A', buff163: label + 'B', skinport: label + 'C', csmoney: label + 'D' };
+}
 export function Price({
   items,
   quantity = items.length,
@@ -60,26 +112,12 @@ export function Price({
   partial?: boolean;
 }) {
   const ctx = useContext(PriceContext);
+  const names = useMarketNames();
   const { valuation, code } = useCurrency();
-  const id = useId();
+  const { id, box, setBox, hide } = usePriceTip();
   const target = useRef<HTMLSpanElement>(null);
-  const [box, setBox] = useState<DOMRect>();
+  const tipHeight = 50 + marketIds.length * 48;
   const show = () => setBox(target.current?.getBoundingClientRect());
-  const hide = () => setBox(undefined);
-  useEffect(() => {
-    if (!box) return;
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') hide();
-    };
-    window.addEventListener('keydown', escape);
-    window.addEventListener('resize', hide);
-    window.addEventListener('scroll', hide, true);
-    return () => {
-      window.removeEventListener('keydown', escape);
-      window.removeEventListener('resize', hide);
-      window.removeEventListener('scroll', hide, true);
-    };
-  }, [box]);
   if (!ctx) return <>{children}</>;
   return (
     <span
@@ -93,7 +131,7 @@ export function Price({
       onBlur={hide}
     >
       {typeof children === 'string' ? <RollingNumber value={children} /> : children}
-      {partial && <sup aria-label="Partial value">*</sup>}
+      {partial && <sup aria-label={tr('Partial value')}>*</sup>}
       {box &&
         createPortal(
           <div
@@ -102,14 +140,14 @@ export function Price({
             id={id}
             style={{
               left: Math.max(8, Math.min(innerWidth - 288, box.left + box.width / 2 - 140)),
-              top: box.bottom + 178 > innerHeight ? box.top - 9 : box.bottom + 9,
-              transform: box.bottom + 178 > innerHeight ? 'translateY(-100%)' : undefined,
+              top: box.bottom + tipHeight > innerHeight ? Math.max(tipHeight, box.top - 9) : box.bottom + 9,
+              transform: box.bottom + tipHeight > innerHeight ? 'translateY(-100%)' : undefined,
             }}
           >
             <div className="tip-heading">
-              Market prices{' '}
+              {tr('Market prices')}{' '}
               <span>
-                {count(quantity)} {quantity === 1 ? 'item' : 'items'} · {code}
+                {count(quantity)} {quantity === 1 ? tr('item') : tr('items')} · {code}
               </span>
             </div>
             {marketIds.map((m) => {
@@ -119,16 +157,16 @@ export function Price({
               const quote = name ? book[name] : undefined;
               const caption = quote
                 ? timestamp(quote.at)
-                : count(sum.priced) + ' / ' + count(quantity) + ' priced';
+                : count(sum.priced) + ' / ' + count(quantity) + tr(' priced');
               return (
                 <div key={m} className={m === ctx.market ? 'tip-active' : ''}>
                   <div>
-                    {marketNames[m]}
+                    {names[m]}
                     <small>
                       {quote?.salesPeriod
-                        ? quote.salesPeriod + ' sales · '
+                        ? tr(quote.salesPeriod + ' sales') + ' · '
                         : sum.estimated
-                        ? 'Estimate · '
+                        ? tr('Estimate · ')
                         : ''}
                       {caption}
                     </small>

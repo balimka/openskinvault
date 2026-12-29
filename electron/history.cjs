@@ -9,6 +9,32 @@ const MAX_GAP = 120000;
 const SPEEDUP_EVERY = 20;
 const STORAGE_REQUESTS_PER_LOOSE_REQUEST = 3;
 const DAY = 86_400_000;
+const rateLimitDelay = errors => Math.min(6, 2 ** errors) * 3_600_000;
+
+// Rank the entire holding, including loose copies. Use the same catalog for
+// all weights so an individual listing cannot reshuffle an in-flight batch.
+function hybridTargets(counts, feed) {
+  if (!feed?.prices || !(Date.now() < feed.expires)) return [];
+  const ranked = [];
+  let total = 0;
+  for (const [name, qty] of counts) {
+    const price = Object.hasOwn(feed.prices, name) && feed.prices[name];
+    if (!Number.isFinite(price) || price <= 0) continue;
+    const weight = Math.round(price * 100) * qty;
+    if (!weight) continue;
+    total += weight;
+    ranked.push({ name, weight });
+  }
+  ranked.sort((a, b) => b.weight - a.weight || a.name.localeCompare(b.name));
+  const targets = [];
+  let covered = 0;
+  for (const { name, weight } of ranked) {
+    targets.push(name);
+    covered += weight;
+    if (covered * 5 >= total * 4) break;
+  }
+  return targets;
+}
 
 // Steam returns localized strings. Reject ambiguous amounts and foreign currency.
 function euroCents(raw) {
@@ -63,19 +89,24 @@ function createHistory({
   fetch,
   emit = () => {},
   onProgress = () => {},
+  onAlerts = () => {},
   defaultSteamSource = 'listings',
 }) {
   const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
   mkdirSync(dir, { recursive: true });
   const db = new DatabaseSync(join(dir, 'openvault.sqlite'));
-  db.exec(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA busy_timeout = 2500;
+  const last = new Map();
+  let catalogs, alerts, personal;
+  // Commit schema creation once instead of flushing the WAL for every table.
+  try {
+    db.exec('PRAGMA busy_timeout = 2500; PRAGMA journal_mode = WAL;');
+    transaction(() => {
+      db.exec(`
     CREATE TABLE IF NOT EXISTS quotes (
       name TEXT, at INTEGER, cents INTEGER NOT NULL, PRIMARY KEY (name, at)
     ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS steam_source (
-      id INTEGER PRIMARY KEY CHECK(id=1), source TEXT NOT NULL CHECK(source IN ('sales','listings'))
+      id INTEGER PRIMARY KEY CHECK(id=1), source TEXT NOT NULL CHECK(source IN ('sales','listings','hybrid'))
     );
     CREATE TABLE IF NOT EXISTS tracked (
       account TEXT, name TEXT, PRIMARY KEY (account, name)
@@ -95,7 +126,33 @@ function createHistory({
     CREATE TABLE IF NOT EXISTS unlisted (
       name TEXT PRIMARY KEY, retry INTEGER NOT NULL
     ) WITHOUT ROWID;
-  `);
+      `);
+      const schema = db.prepare("SELECT sql FROM sqlite_master WHERE name='steam_source'").get();
+      if (!schema.sql.includes("'hybrid'")) {
+        db.exec(`ALTER TABLE steam_source RENAME TO previous_source;
+          CREATE TABLE steam_source (
+            id INTEGER PRIMARY KEY CHECK(id=1), source TEXT NOT NULL CHECK(source IN ('sales','listings','hybrid'))
+          );
+          INSERT INTO steam_source SELECT * FROM previous_source;
+          DROP TABLE previous_source;`);
+        // Upgrade the old short cooldown once, anchored to the last attempt.
+        const old = db.prepare('SELECT * FROM limits JOIN steam_pacing USING(id) WHERE id=1').get();
+        if (old?.reason === 'HTTP 429' && old.errors > 0) {
+          db.prepare('UPDATE limits SET blocked=max(blocked,?) WHERE id=1')
+            .run(old.next - old.gap + rateLimitDelay(old.errors - 1));
+        }
+      }
+      catalogs = require('./market-history.cjs').createMarketHistory(db, transaction);
+      alerts = require('./price-alerts.cjs').createPriceAlerts(db, transaction);
+      personal = require('./personal.cjs').createPersonal(db, transaction, () => {
+        last.clear();
+        emit();
+      });
+    });
+  } catch (error) {
+    db.close();
+    throw error;
+  }
   const queries = {
     addName: db.prepare('INSERT INTO tracked VALUES (?,?)'),
     clearNames: db.prepare('DELETE FROM tracked WHERE account=?'),
@@ -124,7 +181,6 @@ function createHistory({
   const failed = new Set();
   let hints;
   let waitForHints = 0;
-  const last = new Map();
   const queue = new Set();
   const checked = new Set();
   const visible = new Set();
@@ -153,12 +209,57 @@ function createHistory({
     }
   }
 
-  const catalogs = require('./market-history.cjs').createMarketHistory(db, transaction);
-  function recordMarket(market, snapshot) {
-    return !closed && catalogs.record(active, market, snapshot);
+  const feedPrice = (feed, name) => feed?.prices && Date.now() < feed.expires &&
+    Object.hasOwn(feed.prices, name) && Number.isFinite(feed.prices[name])
+    ? Math.round(feed.prices[name] * 100) : undefined;
+  function changeAlert(account, request, feeds) {
+    if (closed || !active || active.account !== account) throw Error('Wait for a live inventory.');
+    transaction(() => alerts.edit(active, request, source, (id, name) => {
+      if (id === 'hybrid') return hybridQuote(name, Date.now());
+      if (id !== 'listings') {
+        const feed = feeds?.[id];
+        return { cents: feedPrice(feed, name), at: feed?.at };
+      }
+      const quote = quotes.get(name);
+      if (quote && !defer.has(name) && Date.now() - quote.at < DAY) return quote;
+    }));
+    return alerts.list(account);
   }
+  function observe(source, at, lookup) {
+    const fired = alerts.observe(active, source, at, lookup);
+    if (fired.length) onAlerts(active.account, fired);
+    return !!fired.length;
+  }
+  function recordMarket(market, snapshot) {
+    if (closed || !active) return false;
+    const changed = catalogs.record(active, market, snapshot);
+    if (!snapshot?.prices || Date.now() >= snapshot.expires || (market === 'sales' && source !== 'sales')) return changed;
+    return observe(market, snapshot.at, name => feedPrice(snapshot, name)) || changed;
+  }
+  function hybridQuote(name, now) {
+    const q = quotes.get(name);
+    if (q && !defer.has(name) && now >= q.at && now - q.at < DAY) return q;
+    const cents = feedPrice(hints, name);
+    if (cents > 0) return { cents, at: hints.at };
+  }
+
+  function recordHybrid(now) {
+    if (!active || source !== 'hybrid' || !(now < hints?.expires)) return false;
+    const prices = Object.create(null);
+    for (const name of active.names) {
+      const q = hybridQuote(name, now);
+      if (q) prices[name] = q.cents / 100;
+    }
+    const changed = catalogs.record(active, 'hybrid', { ...hints, prices });
+    // Evaluate each rule against its actual observation time. An older
+    // fallback must never re-arm a rule after a more recent listing.
+    const fired = alerts.observe(active, 'hybrid', now, name => hybridQuote(name, now));
+    if (fired.length) onAlerts(active.account, fired);
+    return changed;
+  }
+
   function record(now) {
-    if (source === 'sales') return [];
+    if (source !== 'listings') return [];
     const { account, units } = active;
     const changes = [];
     function consider(id, cents) {
@@ -199,6 +300,12 @@ function createHistory({
   }
 
   function publish(now, name) {
+    if (source === 'hybrid') {
+      const changed = recordHybrid(now);
+      schedule();
+      if (changed || name) emit();
+      return;
+    }
     const balances = record(now);
     schedule();
     if (!name && !balances.length) return;
@@ -223,7 +330,7 @@ function createHistory({
   function cooldown(status, retry) {
     const now = Date.now();
     const base = status === 429 || status === 403 ? 90_000 : 30_000;
-    const backoff = Math.min(1_800_000, base * 2 ** limits.errors);
+    const backoff = status === 429 ? rateLimitDelay(limits.errors) : Math.min(1_800_000, base * 2 ** limits.errors);
     const retryAt = /^\d+$/.test(retry) ? now + Number(retry) * 1000 : Date.parse(retry);
     const until = Number.isFinite(retryAt) && retryAt <= 8640000000000000 ? retryAt : 0;
     setLimits(limits.next, Math.max(now + backoff, until), Math.min(10, limits.errors + 1));
@@ -251,6 +358,10 @@ function createHistory({
     if (!active) return;
     hints = estimates;
     waitForHints = 0;
+    if (source === 'hybrid') {
+      syncQueue(hybridTargets(active.counts, hints));
+      if (recordHybrid(Date.now())) emit();
+    }
     schedule();
   }
 
@@ -279,6 +390,7 @@ function createHistory({
   function progress(account) {
     if (source === 'sales' || !active || active.account !== account) return;
     const now = Date.now();
+    if (source === 'hybrid' && !(now < hints?.expires)) return;
     const waiting = [];
     const unavailable = [];
     let firstDue = Infinity;
@@ -340,6 +452,7 @@ function createHistory({
         queries.quote.run(name, at, cents);
         quotes.set(name, { at, cents });
         if (defer.delete(name)) queries.listed.run(name);
+        if (source === 'listings') observe('listings', at, item => item === name ? cents : undefined);
       } else {
         const retry = quoteLifetime(estimatedCents(name, at) ?? 0);
         defer.set(name, at + retry);
@@ -371,6 +484,7 @@ function createHistory({
   }
 
   function nextRequest(now) {
+    if (source === 'hybrid' && !(now < hints?.expires)) return { at: Infinity };
     const allowedAt = Math.max(limits.next, limits.blocked, waitForHints);
     if (allowedAt > now) return { at: allowedAt };
     const preferStorage = storageRequests < STORAGE_REQUESTS_PER_LOOSE_REQUEST;
@@ -388,8 +502,8 @@ function createHistory({
       const score =
         (checked.has(name) ? 16 : 0) +
         (failed.has(name) ? 8 : 0) +
-        (!preferStorage && active.storageNames.has(name) ? 4 : 0) +
-        (visibleStreak < 3 && visible.size && !visible.has(name) ? 2 : 0);
+        (source === 'listings' && !preferStorage && active.storageNames.has(name) ? 4 : 0) +
+        (source === 'listings' && visibleStreak < 3 && visible.size && !visible.has(name) ? 2 : 0);
       if (score < rank || (score === rank && impact > bestImpact)) {
         best = name;
         rank = score;
@@ -437,13 +551,31 @@ function createHistory({
     });
     quotes.clear();
     for (const q of queries.latest.all(next.account)) quotes.set(q.name, q);
+    if (source === 'listings') syncQueue(next.names);
+  }
+
+  function syncQueue(names) {
+    const targets = names instanceof Set ? names : new Set(names);
     for (const name of queue) {
-      if (next.names.has(name)) continue;
+      if (targets.has(name)) continue;
       queue.delete(name);
       failed.delete(name);
       checked.delete(name);
     }
-    for (const name of next.names) queue.add(name);
+    for (const name of targets) queue.add(name);
+  }
+
+  function replayListingAlerts() {
+    // Another profile may have refreshed the shared listing cache since this
+    // account last ran. Preserve observation times so replays are idempotent.
+    const now = Date.now();
+    const names = new Set(alerts.list(active.account)
+      .filter(rule => rule.enabled && rule.source === 'listings').map(rule => rule.name));
+    for (const name of names) {
+      const q = quotes.get(name);
+      if (!q || defer.has(name) || q.at > now || now - q.at >= DAY) continue;
+      observe('listings', q.at, item => item === name ? q.cents : undefined);
+    }
   }
 
   function update(snapshot, awaitEstimates = false) {
@@ -456,14 +588,20 @@ function createHistory({
       return;
     }
     if (!active && awaitEstimates) waitForHints = Date.now() + 2000;
-    if (
-      !active ||
+    const reload = !active ||
       next.names.size !== active.names.size ||
-      [...next.names].some((name) => !active.names.has(name))
-    ) {
-      loadListings(next);
-    }
+      [...next.names].some((name) => !active.names.has(name));
+    if (reload) loadListings(next);
     active = next;
+    if (source === 'hybrid') {
+      syncQueue(hybridTargets(next.counts, hints));
+      schedule();
+      // The desktop immediately rematches the feed against the new names.
+      if (reload && awaitEstimates) return;
+      if (recordHybrid(Date.now())) emit();
+      return;
+    }
+    if (reload) replayListingAlerts();
     const changed = record(Date.now());
     schedule();
     if (changed.length) emit();
@@ -480,7 +618,7 @@ function createHistory({
   }
 
   function setSteamSource(value) {
-    if (value !== 'sales' && value !== 'listings') throw Error('Invalid Steam price source.');
+    if (!['sales', 'listings', 'hybrid'].includes(value)) throw Error('Invalid Steam price source.');
     if (source === value) return;
     db.prepare('INSERT OR REPLACE INTO steam_source VALUES(1,?)').run(value);
     source = value;
@@ -490,9 +628,15 @@ function createHistory({
     quotes.clear();
     visible.clear();
     waitForHints = 0;
-    if (active && source === 'listings') {
+    if (active && source !== 'sales') {
       loadListings(active);
-      record(Date.now());
+      if (source === 'hybrid') {
+        syncQueue(hybridTargets(active.counts, hints));
+        recordHybrid(Date.now());
+      } else {
+        replayListingAlerts();
+        record(Date.now());
+      }
       schedule();
     }
   }
@@ -516,18 +660,19 @@ function createHistory({
     const prices = {};
     const history = {};
     if (!accountId || closed) return { prices, history };
-    const { sales, ...marketHistory } = catalogs.get(accountId);
-    if (source === 'sales') return { prices, history: sales || {}, marketHistory };
+    const { sales, hybrid, ...marketHistory } = catalogs.get(accountId);
+    const priceAlerts = alerts.list(accountId);
+    if (source === 'sales') return { prices, history: sales || {}, marketHistory, priceAlerts };
     for (const { name, cents, at } of queries.latest.all(accountId)) {
       const quote = { value: cents / 100, at };
       if (defer.has(name)) quote.unavailable = true;
       Object.defineProperty(prices, name, { value: quote, enumerable: true });
     }
-    for (const { unit, cents, at } of queries.chart.all(accountId, Date.now() - 32 * DAY)) {
+    if (source === 'listings') for (const { unit, cents, at } of queries.chart.all(accountId, Date.now() - 32 * DAY)) {
       if (!Object.hasOwn(history, unit)) history[unit] = [];
       history[unit].push({ value: cents / 100, at });
     }
-    const result = { prices, history, marketHistory };
+    const result = { prices, history: source === 'hybrid' ? hybrid || {} : history, marketHistory, priceAlerts };
     if (limits.blocked > Date.now()) result.retryAt = limits.blocked;
     result.valuationAge = DAY;
     return result;
@@ -553,9 +698,11 @@ function createHistory({
     closed = true;
   }
   return {
+    personal,
     update,
     setEstimates,
     recordMarket,
+    changeAlert,
     pause,
     get,
     progress,

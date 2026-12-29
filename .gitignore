@@ -8,6 +8,9 @@ data/
 *.sqlite*
 *.db
 steam-login.bin*
+steam-accounts.json*
+profiles/
+*.osv
 catalog-en.json*
 bulk-*-eur-*.json*
 *.tmp

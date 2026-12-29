@@ -4,11 +4,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { createHash } = require('node:crypto');
 const { load } = require('js-yaml');
-const { version } = require('../package.json');
+const { preview, folder } = require('./preview.cjs');
+const version = require('../package.json').version + (preview ? '-preview.' + preview : '');
 const { installerName, validateManifest } = require('../electron/updates.cjs');
 
 const name = installerName(version);
-const out = process.argv.includes('--local') ? 'out/local-windows/' : 'out/';
+const out = preview || process.argv.includes('--local') ? 'out/' + folder + '/' : 'out/';
 const manifest = load(fs.readFileSync(out + 'latest.yml', 'utf8'));
 const installer = fs.readFileSync(out + name);
 validateManifest(manifest, version, installer.length);

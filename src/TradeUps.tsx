@@ -1,9 +1,11 @@
+import { desktopMessage, tr } from './i18n';
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpFromLine, ArrowUpRight, Check, FlaskConical, ImageOff, Plus, Search, X } from 'lucide-react';
-import { type State, type Market, type Catalog, type Item, marketNames, timestamp } from './model';
+import { type State, type Market, type Catalog, type Item, marketNames, timestamp, percentLabel } from './model';
 import { useCurrency } from './useCurrency';
 import { MarketSelect } from './Price';
 import { RollingNumber } from './RollingNumber';
+import { TradeHistory, TradeViews } from './TradeHistory';
 import { forecast, valueContract, candidates, size, fits, type TradeIndex, type Picked } from './trade';
 import { example, samplePrice, samples } from './tradeDemo';
 import './trade.css';
@@ -19,25 +21,25 @@ type Props = {
 };
 const errorText = (e: unknown) =>
   e instanceof Error
-    ? e.message.replace(/^Error invoking remote method '[^']+': Error: /, '')
-    : 'Check your inventory before continuing.';
+    ? desktopMessage(e.message)
+    : tr('Check your inventory before continuing.');
 const colors = ['#8193a1', '#3387bb', '#425be2', '#8945d9', '#c53191', '#dc4841'];
 function Skin({ row }: { row: Picked }) {
   return (
     <span className="tu-skin" style={{ borderColor: colors[row.src.tier] }}>
       <b>{row.item.name}</b>
       <small>
-        {row.trade.wear.toFixed(7)} · {row.location} · {row.src.collection.replace(/^The | Collection$/g, '')}
-        {row.trade.extras ? ' · Customized' : ''}
+        {row.trade.wear.toFixed(7)} · {row.unit ? row.location : tr('Inventory')} · {row.src.collection.replace(/^The | Collection$/g, '')}
+        {row.trade.extras ? tr(' · Customized') : ''}
       </small>
     </span>
   );
 }
-type Receipt = { id: string; name?: string };
+type Receipt = { id: string; name?: string; historyWarning?: boolean };
 function TradeResult({ receipt, item, dismiss }: { receipt: Receipt; item?: Item; dismiss: () => void }) {
   const card = useRef<HTMLElement>(null);
   const [failed, setFailed] = useState<string>();
-  const name = item?.name ?? receipt.name ?? 'New item';
+  const name = item?.name ?? receipt.name ?? tr('New item');
   const wear = item?.float;
   useEffect(() => {
     card.current?.scrollIntoView({ block: 'nearest' });
@@ -52,17 +54,18 @@ function TradeResult({ receipt, item, dismiss }: { receipt: Receipt; item?: Item
         {item?.image && failed !== item.image ? (
           <img alt={name} src={item.image} onError={() => setFailed(item.image)} />
         ) : (
-          <ImageOff size={28} aria-label="Preview unavailable" />
+          <ImageOff size={28} aria-label={tr('Preview unavailable')} />
         )}
       </div>
       <div role="status" aria-atomic="true" className="tu-received">
         <div className="tu-confirmed">
-          <Check size={17} strokeWidth={3} /> Trade-up confirmed
+          <Check size={17} strokeWidth={3} /> {tr('Trade-up confirmed')}
         </div>
         <h2>{name}</h2>
+        {receipt.historyWarning && <p role="alert">{tr('Contract confirmed, but local history could not be saved.')}</p>}
         <small>
           {item?.rarity && <b>{item.rarity}</b>}
-          {!item && 'Waiting for inventory · '}#{receipt.id}
+          {!item && tr('Waiting for inventory · ')}#{receipt.id}
         </small>
       </div>
       <div className="tu-wear">
@@ -78,7 +81,7 @@ function TradeResult({ receipt, item, dismiss }: { receipt: Receipt; item?: Item
           </>
         )}
       </div>
-      <button className="tu-dismiss" aria-label="Dismiss trade-up result" onClick={dismiss}>
+      <button className="tu-dismiss" aria-label={tr('Dismiss trade-up result')} onClick={dismiss}>
         <X size={18} />
       </button>
     </section>
@@ -90,6 +93,7 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState('');
   const [result, setResult] = useState<string | Receipt>('');
+  const [showHistory, setShowHistory] = useState(false);
   const [market, setMarket] = useState(primary);
   const [ids, setIds] = useState<string[]>(demo ? samples.slice(0, 10).map((x) => x.item.id) : []);
   const [query, setQuery] = useState('');
@@ -154,7 +158,9 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
     };
   }, [market, quoteKey, demo, names, feed?.fetched]);
   function price(name: string) {
-    if (demo) return Math.round(samplePrice(name) * { steam: 100, csfloat: 83, buff163: 77 }[market]) / 100;
+    if (demo) return Math.round(samplePrice(name) * {
+      steam: 100, csfloat: 83, buff163: 77, skinport: 87, csmoney: 91,
+    }[market]) / 100;
     return (
       books[market][name]?.value ??
       (quotes?.key === quoteKey && quotes.data.expires > now ? quotes.data.prices[name] : undefined)
@@ -201,7 +207,7 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
       try {
         await window.vault!.move(row.unit!, row.item.id, 'out');
         setResult(
-          'Withdrawal acknowledged. Verify the item in Inventory. If its ID changed, select it again.'
+          tr('Withdrawal acknowledged. Verify the item in Inventory. If its ID changed, select it again.')
         );
       } catch (e) {
         setResult(errorText(e));
@@ -213,11 +219,11 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
     const catalogAt = index.at;
     dialog.current?.close();
     void act(async () => {
-      setResult('Waiting for confirmation and CS2…');
+      setResult(tr('Waiting for confirmation and CS2…'));
       try {
         const response = await window.vault!.craft(account!, ids, catalogAt);
         if (response.cancelled) {
-          setResult('Cancelled. No contract sent.');
+          setResult(tr('Cancelled. No contract sent.'));
           return;
         }
         setIds([]);
@@ -227,66 +233,71 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
       }
     });
   }
+  const tabs = <TradeViews history={showHistory} busy={busy} onChange={setShowHistory} />;
+  if (showHistory)
+    return <div className="tu">{tabs}<TradeHistory account={account} demo={demo} /></div>;
   if (!index)
     return (
+      <div className="tu">
+      {tabs}
       <div className="panel tu-loading">
-        {error || 'Loading collection and wear data…'}{' '}
+        {error || tr('Loading collection and wear data…')}{' '}
         {error && (
           <button className="soft" onClick={() => setAttempt(attempt + 1)}>
-            Retry
+            {tr('Retry')}
           </button>
         )}
+      </div>
       </div>
     );
   return (
     <div className="tu">
+      {tabs}
       <section className="tu-summary">
         <div className="tu-heading">
           <FlaskConical size={22} />
           <div>
             <h2>
-              {first ? (first.trade.st ? 'StatTrak™ ' : '') + first.src.rarity + ' contract' : 'New contract'}
+              {first ? (first.trade.st ? 'StatTrak™ ' : '') + first.src.rarity + tr(' contract') : tr('New contract')}
             </h2>
             <small>
               {first?.src.tier === 5
                 ? first.trade.st
-                  ? 'StatTrak™ knife'
-                  : 'Knife or gloves'
-                : '10 matching skins · 5 for Covert'}
+                  ? tr('StatTrak™ knife')
+                  : tr('Knife or gloves')
+                : tr('10 matching skins · 5 for Covert')}
             </small>
           </div>
         </div>
         <div>
-          <small>Input cost</small>
+          <small>{tr('Input cost')}</small>
           <strong>
             <RollingNumber value={money(cost)} />
           </strong>
         </div>
         <div>
-          <small>Expected value</small>
+          <small>{tr('Expected value')}</small>
           <strong>
             <RollingNumber value={money(expected)} />
           </strong>
         </div>
         <div>
-          <small>Expected profit</small>
+          <small>{tr('Expected profit')}</small>
           <strong className={gain == null ? '' : gain < 0 ? 'tu-down' : 'tu-up'}>
             {gain != null && gain > 0 ? '+' : ''}
             <RollingNumber value={money(gain)} />
           </strong>
         </div>
-        <MarketSelect label="Trade-up market" market={market} change={setMarket} />
+        <MarketSelect label={tr('Trade-up market')} market={market} change={setMarket} />
       </section>
       {!!index.excluded && (
         <div className="tu-note" role="status">
-          Some collections are unavailable because their outcome data is incomplete. Only complete contracts
-          are shown.
+          {tr('Some collections are unavailable because their outcome data is incomplete. Only complete contracts are shown.')}
         </div>
       )}
       {demo && (
         <div className="tu-note">
-          Interactive example · Sample prices and a limited outcome pool. No real items can be moved or
-          consumed.
+          {tr('Interactive example · Sample prices and a limited outcome pool. No real items can be moved or consumed.')}
         </div>
       )}
       {typeof result !== 'string' ? (
@@ -307,27 +318,27 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
         <section className="panel tu-picker">
           <div className="tu-head">
             <h2>
-              Eligible skins <small>{filtered.length}</small>
+              {tr('Eligible skins')} <small>{filtered.length}</small>
             </h2>
-            <select aria-label="Sort eligible skins" value={order} onChange={(e) => setOrder(e.target.value)}>
+            <select aria-label={tr('Sort eligible skins')} value={order} onChange={(e) => setOrder(e.target.value)}>
               {['Price', 'Float', 'Name'].map((x) => (
-                <option key={x}>{x}</option>
+                <option key={x} value={x}>{tr(x)}</option>
               ))}
             </select>
           </div>
           <label className="tu-search">
             <Search size={16} />
             <input
-              aria-label="Find skins"
-              placeholder="Search skin, collection or ID"
+              aria-label={tr('Find skins')}
+              placeholder={tr('Search skin, collection or ID')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
           </label>
           <div className="tu-filters">
-            <select aria-label="Item location" value={source} onChange={(e) => setSource(e.target.value)}>
-              <option value="">All locations</option>
-              <option value="loose">Inventory</option>
+            <select aria-label={tr('Item location')} value={source} onChange={(e) => setSource(e.target.value)}>
+              <option value="">{tr('All locations')}</option>
+              <option value="loose">{tr('Inventory')}</option>
               {[...new Map(all.filter((x) => x.unit).map((x) => [x.unit, x.location]))].map(([id, name]) => (
                 <option key={id} value={id}>
                   {name}
@@ -335,12 +346,12 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
               ))}
             </select>
             <select
-              aria-label="Rarity"
+              aria-label={tr('Rarity')}
               disabled={!!first}
               value={first?.src.rarity ?? grade}
               onChange={(e) => setGrade(e.target.value)}
             >
-              <option value="">All rarities</option>
+              <option value="">{tr('All rarities')}</option>
               {[...new Set(all.map((x) => x.src.rarity))].map((x) => (
                 <option key={x}>{x}</option>
               ))}
@@ -368,13 +379,12 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
             })}
             {!filtered.length && (
               <p>
-                No matching skins. Try another location or rarity. Only loaded collections with an eligible
-                upgrade are listed.
+                {tr('No matching skins. Try another location or rarity. Only loaded collections with an eligible upgrade are listed.')}
               </p>
             )}
             {filtered.length > limit && (
               <button className="soft" onClick={() => setLimit(limit + 60)}>
-                Show more
+                {tr('Show more')}
               </button>
             )}
           </div>
@@ -383,7 +393,7 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
           <section className="panel">
             <div className="tu-head">
               <h2>
-                Selected{' '}
+                {tr('Selected')}{' '}
                 <small>
                   {picks.length} / {required}
                 </small>
@@ -397,7 +407,7 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
                   setResult('');
                 }}
               >
-                Clear all
+                {tr('Clear all')}
               </button>
             </div>
             <div className="tu-progress">
@@ -407,14 +417,14 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
             </div>
             {!picks.length && (
               <p>
-                Select a skin to set the rarity and StatTrak type. Combine collections to change the odds.
+                {tr('Select a skin to set the rarity and StatTrak type. Combine collections to change the odds.')}
               </p>
             )}
             {changed && (
               <p role="alert">
-                Selection changed.{' '}
+                {tr('Selection changed.')}{' '}
                 <button className="link" onClick={() => setIds(picks.map((x) => x.item.id))}>
-                  Remove missing items
+                  {tr('Remove missing items')}
                 </button>
               </p>
             )}
@@ -425,12 +435,12 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
                   {x.unit && (
                     <button className="soft" disabled={!canAct} onClick={() => withdraw(x)}>
                       <ArrowUpFromLine size={14} />
-                      Withdraw
+                      {tr('Withdraw')}
                     </button>
                   )}
                   <button
                     disabled={busy}
-                    aria-label={'Remove ' + x.item.id}
+                    aria-label={tr('Remove ') + x.item.id}
                     onClick={() => toggle(x.item.id)}
                   >
                     <X size={16} />
@@ -439,7 +449,7 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
               ))}
             </div>
             {stored.length > 0 && (
-              <p>Withdraw each stored skin to Inventory before confirming. Withdrawals are separate moves.</p>
+              <p>{tr('Withdraw each stored skin to Inventory before confirming. Withdrawals are separate moves.')}</p>
             )}
             <button
               className="primary tu-review"
@@ -450,36 +460,35 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
                 dialog.current?.showModal();
               }}
             >
-              Review trade-up <ArrowUpRight size={17} />
+              {tr('Review trade-up')} <ArrowUpRight size={17} />
             </button>
           </section>
           <section className="panel">
             <div className="tu-head">
               <h2>
-                Possible outcomes <small>{priced.length}</small>
+                {tr('Possible outcomes')} <small>{priced.length}</small>
               </h2>
-              {ready && <small>{priced.filter((x) => x.price != null).length} priced</small>}
+              {ready && <small>{priced.filter((x) => x.price != null).length} {tr('priced')}</small>}
             </div>
             {!ready ? (
-              <p>Complete the selection to see estimated odds, output floats and profit before fees.</p>
+              <p>{tr('Complete the selection to see estimated odds, output floats and profit before fees.')}</p>
             ) : (
               <>
                 {gain != null && cost != null && (
                   <p>
-                    Estimated chance of profit{' '}
+                    {tr('Estimated chance of profit')}{' '}
                     <b>
-                      {(
+                      {percentLabel(
                         100 * priced.reduce((total, x) => total + (x.price! > cost ? x.chance : 0), 0)
-                      ).toFixed(2)}
-                      %
+                      )}
                     </b>{' '}
-                    before fees
+                    {tr('before fees')}
                   </p>
                 )}
                 <div className="tu-results">
                   {priced.map((x) => (
                     <div key={x.name} className="tu-row">
-                      <strong>{(x.chance * 100).toFixed(2)}%</strong>
+                      <strong>{percentLabel(x.chance * 100)}</strong>
                       <span>
                         <b>{x.name}</b>
                         <small>{x.float == null ? 'Vanilla' : 'Float ≈ ' + x.float.toFixed(7)}</small>
@@ -492,32 +501,31 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
                   ))}
                 </div>
                 {(cost == null || expected == null) && (
-                  <p>Missing quotes. Profit requires every input and outcome price.</p>
+                  <p>{tr('Missing quotes. Profit requires every input and outcome price.')}</p>
                 )}
               </>
             )}
             <p>
-              Estimates before fees. Each input has equal weight, split across its collection’s eligible
-              finishes. Phases share a listing. Rare odds, float boundaries and prices may differ in CS2.
+              {tr('Estimates before fees. Each input has equal weight, split across its collection’s eligible finishes. Phases share a listing. Rare odds, float boundaries and prices may differ in CS2.')}
             </p>
             {!demo && (
               <small>
-                Catalog {timestamp(index.at)} · {marketNames[market]}{' '}
-                {feed && feed.expires > now ? timestamp(feed.at) : '· limited prices'}
+                {tr('Catalog')} {timestamp(index.at)} · {marketNames[market]}{' '}
+                {feed && feed.expires > now ? timestamp(feed.at) : tr('· limited prices')}
               </small>
             )}
           </section>
         </div>
       </div>
-      <dialog ref={dialog} className="tu-dialog" aria-label="Review trade-up">
+      <dialog ref={dialog} className="tu-dialog" aria-label={tr('Review trade-up')}>
         <div className="tu-head">
-          <h2>Review trade-up</h2>
-          <button onClick={() => dialog.current?.close()} aria-label="Close review">
+          <h2>{tr('Review trade-up')}</h2>
+          <button onClick={() => dialog.current?.close()} aria-label={tr('Close review')}>
             <X />
           </button>
         </div>
         <p>
-          {state.account?.name} · {marketNames[market]} · Input cost {money(cost)} · Expected profit{' '}
+          {state.account?.name} · {marketNames[market]} {tr('· Input cost')} {money(cost)} {tr('· Expected profit')}{' '}
           {money(gain)}
         </p>
         <div className="tu-confirm-list">
@@ -530,16 +538,14 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
           ))}
         </div>
         <p>
-          One random result. Prices and outcomes are estimates. Stickers, customizations and Souvenir status
-          will be lost.
+          {tr('One random result. Prices and outcomes are estimates. Stickers, customizations and Souvenir status will be lost.')}
         </p>
         <label>
-          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> I
-          understand that all {required} items will be permanently consumed.
+          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> {tr('I understand that all')} {required} {tr('items will be permanently consumed.')}
         </label>
-        {!validReview && <p>Selection, prices or connection changed. Close and review again.</p>}
+        {!validReview && <p>{tr('Selection, prices or connection changed. Close and review again.')}</p>}
         <button className="primary tu-review" disabled={!consent || !validReview} onClick={submit}>
-          Continue to final confirmation
+          {tr('Continue to final confirmation')}
         </button>
       </dialog>
     </div>

@@ -1,4 +1,5 @@
 'use strict';
+const { validId } = require('./asset-id.cjs');
 
 // Generate a Steam review page only. MultiSell takes quantities by name, never asset IDs.
 function listingUrl(state, owner, selection) {
@@ -16,7 +17,7 @@ function listingUrl(state, owner, selection) {
   const quantities = new Map();
   for (const row of selection) {
     const item = loose.get(row?.id);
-    if (!item || !/^[1-9]\d{0,19}$/.test(item.id) || !item.marketName || item.marketName !== row.name)
+    if (!item || !validId(item.id) || !item.marketName || item.marketName !== row.name)
       throw Error('Selection changed. Refresh your inventory before listing.');
     loose.delete(item.id);
     if (!item.multiSell) {

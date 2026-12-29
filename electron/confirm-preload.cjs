@@ -1,22 +1,33 @@
 'use strict';
 const { ipcRenderer } = require('electron');
-ipcRenderer.once('trade:details', (_event, { account, lines, mode }) => {
+ipcRenderer.once('trade:details', (_event, { account, lines, mode, language, copy }) => {
   const byId = (id) => document.getElementById(id);
   const list = byId('skins');
-  byId('account').textContent = account;
-  byId('count').textContent = lines.length + ' skins';
-  byId('consume').textContent = 'Consume ' + lines.length + ' items';
-  if (mode === 'open') {
-    document.title = 'Open container';
-    document.querySelector('h1').textContent = 'Open container';
-    byId('count').textContent = lines.length === 2 ? '1 container + 1 key' : '1 container';
-    byId('consume').textContent = 'Open permanently';
-    document.querySelector('section strong').textContent = 'This cannot be undone.';
-    document.querySelector('section p').textContent =
-      'Opening consumes the listed items for a random result. No purchase or rental will be requested. The result may be worth less.';
-    document.querySelectorAll('th')[1].textContent = 'Item';
-    document.querySelectorAll('th')[2].textContent = 'Type';
+  // Use the same preferences without exposing any additional IPC to this window.
+  try {
+    const theme = localStorage.getItem('openvault.theme');
+    if (theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches))
+      document.documentElement.dataset.theme = 'dark';
+  } catch {
+    // Keep the default presentation when browser storage is disabled.
   }
+  byId('account').textContent = account;
+  document.documentElement.lang = language || 'en';
+  document.title = copy.title;
+  document.querySelector('h1').textContent = copy.title;
+  document.querySelector('header small').textContent = copy.heading;
+  byId('close').setAttribute('aria-label', copy.close);
+  byId('count').textContent = copy.count;
+  document.querySelector('.summary strong:last-of-type').textContent = copy.result;
+  document.querySelector('main').setAttribute('aria-label', copy.list);
+  const headings = document.querySelectorAll('th');
+  headings[1].textContent = copy.item;
+  headings[2].textContent = copy.type;
+  headings[3].textContent = copy.id;
+  document.querySelector('section strong').textContent = copy.warning;
+  document.querySelector('section p').textContent = copy.details;
+  byId('cancel').textContent = copy.cancel;
+  byId('consume').textContent = copy.consume;
   for (const [i, item] of lines.entries()) {
     const row = document.createElement('tr');
     const cell = (value) => {
@@ -29,10 +40,11 @@ ipcRenderer.once('trade:details', (_event, { account, lines, mode }) => {
     const name = cell(item.name);
     if (item.customized) {
       const warning = document.createElement('span');
-      warning.textContent = 'Customized';
+      warning.textContent = copy.customized;
       name.append(warning);
     }
-    cell(mode === 'open' ? item.role : item.wear.toFixed(7));
+    const role = item.role === 'Key' ? copy.key : copy.container;
+    cell(mode === 'open' ? role : item.wear.toFixed(7));
     cell('#' + item.id);
     list.append(row);
   }

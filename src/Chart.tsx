@@ -1,7 +1,10 @@
+import { tr } from './i18n';
 import { useId, useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, Eye, EyeOff, Minus } from 'lucide-react';
 import {
   DAY,
+  locale,
+  percentLabel,
   delta,
   ranges,
   timestamp,
@@ -57,7 +60,7 @@ export function Spark({ points, up }: { points: Quote[]; up: boolean }) {
 }
 export function Change({ change, large = false }: { change: ReturnType<typeof delta>; large?: boolean }) {
   const { money } = useCurrency();
-  if (!change) return <span className="muted">{large ? 'Waiting for a baseline' : '—'}</span>;
+  if (!change) return <span className="muted">{large ? tr('Waiting for a baseline') : '—'}</span>;
   const { diff, percent } = change;
   const Icon = diff > 0 ? ArrowUpRight : diff < 0 ? ArrowDownRight : Minus;
   const sign = diff > 0 ? '+' : diff < 0 ? '−' : '';
@@ -69,7 +72,7 @@ export function Change({ change, large = false }: { change: ReturnType<typeof de
       <Icon size={large ? 17 : 15} strokeWidth={2.25} />
       {(large || percent === undefined) && <RollingNumber value={sign + money(Math.abs(diff))} />}
       {percent !== undefined && (
-        <RollingNumber value={(large ? ' (' : sign) + Math.abs(percent).toFixed(2) + (large ? '%)' : '%')} />
+        <RollingNumber value={(large ? ' (' : sign) + percentLabel(Math.abs(percent)) + (large ? ')' : '')} />
       )}
     </span>
   );
@@ -124,7 +127,7 @@ export function Trend({
   const d = path(coords);
   const stamp = (at: number) =>
     new Date(at).toLocaleString(
-      'en-GB',
+      locale('en-GB'),
       days === 1 ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short' }
     );
   const baseline = estimated && !sales ? undefined : delta(points, days, value, now, coverage);
@@ -136,7 +139,7 @@ export function Trend({
             {title}
             <button
               className="eye"
-              aria-label={mask ? 'Show chart values' : 'Hide chart values'}
+              aria-label={mask ? tr('Show chart values') : tr('Hide chart values')}
               onClick={() => setMask(!mask)}
             >
               {mask ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -157,11 +160,11 @@ export function Trend({
           </div>
           <div className="gain">
             {!mask &&
-              (estimated && !sales ? <span>Awaiting Steam prices</span> : <Change large change={baseline} />)}
-            <span>{days === 1 ? 'Past 24 hours' : 'Past ' + days + ' days'}</span>
+              (estimated && !sales ? <span>{tr('Awaiting Steam prices')}</span> : <Change large change={baseline} />)}
+            <span>{days === 1 ? tr('Past 24 hours') : tr('Past ') + days + tr(' days')}</span>
           </div>
         </div>
-        <div className="segments" aria-label="Time range">
+        <div className="segments" aria-label={tr('Time range')}>
           {ranges.map((r) => (
             <button
               key={r}
@@ -171,7 +174,7 @@ export function Trend({
               }}
               aria-pressed={days === r}
             >
-              {r === 1 ? '24H' : r + 'D'}
+              {r === 1 ? tr('24H') : r + tr('D')}
             </button>
           ))}
         </div>
@@ -195,7 +198,7 @@ export function Trend({
                 </span>
               </div>
             ))}
-            <svg viewBox="0 0 700 160" preserveAspectRatio="none" aria-label="Portfolio value over time">
+            <svg viewBox="0 0 700 160" preserveAspectRatio="none" aria-label={tr('Portfolio value over time')}>
               <defs>
                 <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
                   <stop stopColor="#b4ff00" stopOpacity=".33" />
@@ -228,7 +231,7 @@ export function Trend({
                 {timestamp(focus.p.at)}
                 {!mask && focus.p.priced !== undefined && (
                   <div>
-                    {focus.p.priced} / {focus.p.quantity} priced
+                    {focus.p.priced} / {focus.p.quantity} {tr('priced')}
                   </div>
                 )}
                 <strong>{mask ? '••••' : money(focus.p.value)}</strong>
@@ -242,7 +245,7 @@ export function Trend({
           </div>
         </div>
       ) : (
-        <div className="graph-empty">The chart appears after two recorded values.</div>
+        <div className="graph-empty">{tr('The chart appears after two recorded values.')}</div>
       )}
     </section>
   );

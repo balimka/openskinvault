@@ -82,6 +82,7 @@ test('standard, Souvenir, StatTrak and Covert recipe selection and input guards'
       raw(0, 3),
       raw(0, 1, true),
       { ...raw(0), id: '0123' },
+      { ...raw(0), id: String(0xf000000000010007n) },
       { ...raw(0), casket_id: '9' },
       { ...raw(0), paint_wear: 0.0999 },
       { ...raw(0), paint_wear: 0.7001 },
@@ -191,7 +192,7 @@ async function setup(t) {
   t.mock.timers.tick(5000);
   gc.emit('connectedToGC');
   await app.refresh();
-  const craft = (confirm = async () => true) => app.craft('A', ids(list()), index, confirm, () => {});
+  const craft = (confirm = async () => true, log) => app.craft('A', ids(list()), index, confirm, () => {}, log);
   return { app, user, gc, requests, craft };
 }
 test('cancel and stale inventory during manual confirmation never send', async (t) => {
@@ -214,18 +215,68 @@ test('cancel and stale inventory during manual confirmation never send', async (
 });
 test('submit once using exact IDs, require matching response and reconciled inventory', async (t) => {
   const { user, gc, requests, craft } = await setup(t);
-  const result = craft();
+  const recorded = [];
+  const result = craft(undefined, (inputs, output) => recorded.push({ inputs, output }));
   await Promise.resolve();
   checkRequest(requests, ids(list()), 4);
   await assert.rejects(craft());
   respond(user, 5, '42');
   respond(user, 4, '43');
+  assert.equal(recorded.length, 0);
   assert.equal(gc.listenerCount('craftingComplete'), 1);
   gc.inventory = [{ ...raw(1, 3), id: '43' }];
   gc.emit('itemAcquired', gc.inventory[0]);
   assert.deepEqual(await result, { id: '43', name: 'Ruby (Well-Worn)' });
+  assert.equal(recorded.length, 1);
+  assert.deepEqual(ids(recorded[0].inputs), ids(list()));
+  assert.equal(recorded[0].output.name, 'Ruby (Well-Worn)');
+  assert.equal(recorded[0].output.id, '43');
   assert.equal(gc.listenerCount('craftingComplete'), 0);
   assert.equal(requests.length, 1);
+});
+test('a local log failure cannot turn a confirmed trade-up into a failed result', async (t) => {
+  const { user, gc, requests, craft } = await setup(t);
+  const result = craft(undefined, () => { throw Error('disk full'); });
+  await Promise.resolve();
+  gc.inventory = [{ ...raw(1, 3), id: '43' }];
+  respond(user, 4, '43');
+  assert.deepEqual(await result, { id: '43', name: 'Ruby (Well-Worn)', historyWarning: true });
+  assert.equal(requests.length, 1);
+});
+test('trade history persists exact assets only for the requested account', (t) => {
+  const fs = require('node:fs');
+  const { createTradeLog } = require('../electron/trade-log.cjs');
+  const dir = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'vault-trade-'));
+  const log = createTradeLog(dir);
+  t.after(() => {
+    log.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const lines = list().map((item) => ({ id: item.id, name: 'Sample', float: 0.12345, stickers: ['not saved'] }));
+  log.append('A', lines, { id: '1', name: 'Test 1' });
+  log.append('A', lines, { id: '1', name: 'Duplicate' });
+  log.append('B', lines, { id: '1', name: 'Different account' });
+  log.close();
+  assert.equal(log.page('B').entries[0].output.name, 'Different account');
+  const { entries } = log.page('A');
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].output.name, 'Test 1');
+  assert.deepEqual(entries[0].inputs[0], { id: lines[0].id, name: 'Sample', float: 0.12345 });
+});
+test('trade history shows newest entries first without repeating page boundaries', (t) => {
+  const log = require('../electron/trade-log.cjs').createTradeLog();
+  t.after(() => log.close());
+  const lines = list();
+  for (let i = 1; i <= 21; i++) log.append('A', lines, { id: String(i), name: 'Test ' + i });
+  const page = log.page('A');
+  assert.equal(page.entries.length, 20);
+  assert.equal(page.more, true);
+  assert.equal(page.entries[0].output.name, 'Test 21');
+  const tail = log.page('A', page.entries.at(-1).seq);
+  assert.equal(tail.more, false);
+  assert.equal(tail.entries.length, 1);
+  assert.equal(tail.entries[0].output.name, 'Test 1');
+  assert.throws(() => log.page('A', -1));
 });
 test('timeout blocks resubmission even after refresh', async (t) => {
   const { app, gc, requests, craft } = await setup(t);
@@ -399,6 +450,8 @@ test('catalog versions must match before and after the final confirmation', asyn
   t.after(() => runtime.close());
   emit({ type: 'status', status: 'connected' });
   emit({ type: 'inventory', ...state(list()) });
+  assert.throws(() => runtime.tradeHistory('B'), /account/);
+  assert.deepEqual(runtime.tradeHistory('A').entries, []);
   const first = (await runtime.tradeCatalog()).at;
   const confirm = () => {
     dialogs++;
@@ -418,4 +471,5 @@ test('catalog versions must match before and after the final confirmation', asyn
   assert.equal(dialogs, 1);
   assert.equal(sent, 0);
   assert.equal(runtime.isMoving(), false);
+  assert.deepEqual(runtime.tradeHistory('A').entries, []);
 });

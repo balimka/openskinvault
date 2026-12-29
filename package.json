@@ -1,7 +1,7 @@
 {
   "name": "openvault-cs2",
   "productName": "OpenSkinVault CS2",
-  "version": "0.1.0-alpha.5",
+  "version": "0.1.0",
   "description": "A local CS2 inventory and storage portfolio",
   "homepage": "https://openskinvault.com",
   "license": "SEE LICENSE IN LICENSE",
@@ -68,7 +68,7 @@
       "provider": "github",
       "owner": "balimka",
       "repo": "openskinvault",
-      "releaseType": "prerelease"
+      "releaseType": "draft"
     },
     "nsis": {
       "oneClick": true,

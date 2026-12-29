@@ -77,6 +77,43 @@
 .market-caption b {
   color: var(--ink);
 }
+.estimate-help {
+  display: inline-flex;
+  vertical-align: middle;
+  align-items: center;
+  justify-content: center;
+  margin-left: 3px;
+  color: inherit;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: transparent;
+  cursor: help;
+}
+.estimate-help:hover, .estimate-help:focus-visible { color: #002340; background: var(--lime); }
+.estimate-tip {
+  position: fixed;
+  z-index: 120;
+  width: 320px;
+  background: #002340;
+  color: white;
+  box-shadow: 0 8px 26px #00234030;
+  border: 1px solid #33526d;
+  border-radius: 14px;
+  padding: 14px 16px;
+  font-size: 13px;
+  line-height: 1.55;
+  pointer-events: none;
+}
+.hybrid-caption {
+  border-inline-start: 3px solid var(--lime);
+  padding-inline-start: 12px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.hybrid-caption > div + div {
+  margin-top: 3px;
+}
 .unit-row .price-cell small {
   font-size: 11px;
   color: #536c80;
