@@ -79,13 +79,13 @@ export function Welcome({
   const [slow, setSlow] = useState(false);
   const [shown, setShown] = useState('');
   const ready = received && (!!live.account || (live.status === 'offline' && !live.remembered));
-  const name = live.account?.name || live.preparing?.name || (ready ? tr('Guest') : '');
+  const name = live.account?.name || live.preparing?.name || '';
   const { read = 0, total = 0 } = live.preparing || {};
   const measured = total > 0;
   const label = name ? tr('Welcome, ') + name : tr('Welcome');
-  const skip = live.status === 'paused' || live.status === 'error' || !!live.qr;
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const [intro, setIntro] = useState(cinematic && window.location.hash === '#intro' && !reduced);
+  const skip = (ready && !live.account && !intro) || live.status === 'paused' || live.status === 'error' || !!live.qr;
   useEffect(() => {
     if (!intro) return;
     const escape = (event: KeyboardEvent) => {
@@ -153,6 +153,7 @@ export function Welcome({
         </button>
       </div>
     );
+  if (skip) return null;
   const status = ready
     ? tr('Opening overview')
     : measured

@@ -76,6 +76,8 @@ import { LicenseReader } from './LicenseReader';
 import { Welcome, savedStartupAnimation, saveStartupAnimation, type StartupAnimation } from './Welcome';
 import { AppearanceSettings, useAppearance } from './Appearance';
 import './theme.css';
+import { StartScreen } from './StartScreen';
+import { entryScreen, hasSeenTour, markTourSeen } from './entry';
 
 type Page =
   | 'Overview'
@@ -202,7 +204,7 @@ function App() {
   const [receivedState, setReceivedState] = useState(!api);
   const [animation, setAnimation] = useState(savedStartupAnimation);
   const [welcome, setWelcome] = useState<'cinematic' | 'classic' | false>(
-    animation === 'disabled' || supportPreview ? false : animation
+    animation === 'disabled' || supportPreview || location.hash === '#background' ? false : animation
   );
   const greeted = useRef(false);
   const [page, setPage] = useState<Page>('Overview');
@@ -228,11 +230,45 @@ function App() {
   const moves = useMoveProgress(act);
   const [notice, setNotice] = useState('');
   const [time, setTime] = useState(Date.now);
-  const [demoAt] = useState(Date.now);
+  const [seen, setSeen] = useState(hasSeenTour);
+  const [demo, setDemo] = useState(supportPreview);
+  const [replay, setReplay] = useState(false);
+  const [options, setOptions] = useState(false);
+  const [demoAt, setDemoAt] = useState(Date.now);
   const [demoCosts, setDemoCosts] = useState<Costs>();
-  const preview = useMemo(() => sample(demoAt), [demoAt]);
-  const isDemo = !live.account;
-  const s = isDemo ? preview : live;
+  const entry = entryScreen(receivedState ? live : null, seen, demo);
+  const workspace = entry === 'live' || entry === 'demo';
+  function finishTour() {
+    markTourSeen();
+    setSeen(true);
+    setReplay(false);
+  }
+  function changeDemo(show: boolean) {
+    setDemoCosts(undefined);
+    setUnit('');
+    setPage('Overview');
+    setDays(30);
+    setSeries('total');
+    setHistoryMarket(undefined);
+    setTransfer(undefined);
+    setDemoAt(Date.now());
+    setDemo(show);
+    window.scrollTo(0,0);
+  }
+  useLayoutEffect(() => {
+    if (!receivedState) return;
+    if (!seen && (live.account || live.remembered || live.profiles?.length || live.status !== 'offline')) {
+      markTourSeen();
+      setSeen(true);
+    }
+    if (live.account) {
+      setDemo(false);
+      setOptions(false);
+    }
+  }, [live.account, live.profiles, live.remembered, live.status, receivedState, seen]);
+  const isDemo = entry === 'demo';
+  const preview = useMemo(() => isDemo ? sample(demoAt) : null, [isDemo, demoAt]);
+  const s = preview ?? live;
   const now = isDemo ? demoAt : time;
   const {
     rows,
@@ -280,9 +316,9 @@ function App() {
   const connected = live.status === 'connected';
   const priceSync = !isDemo && connected ? live.priceSync : undefined;
   const pricing = priceSync && priceSync.waiting.length > 0;
-  const pending = live.status === 'connecting' || (connected && isDemo) || live.status === 'paused';
+  const pending = live.status === 'connecting' || (connected && !live.account) || live.status === 'paused';
   const paused = live.status === 'paused';
-  const canMove = !isDemo && connected;
+  const canMove = entry === 'live' && connected;
   const unseen = rows.filter((u) => u.value === undefined).length;
   const selectedUnit = transfer?.unit
     ? rows.find((u) => u.id === transfer.unit?.id)
@@ -321,6 +357,7 @@ function App() {
     if (live.status === 'offline' || live.status === 'error') greeted.current = false;
     const autoLogin = live.remembered && !login && live.status === 'connecting';
     if (!greeted.current && (live.account || live.preparing || autoLogin)) {
+      if (location.hash === '#background' && document.hidden) { greeted.current = true; return; }
       greeted.current = true;
       // Signing in later can show the greeting, but never replay the opening movie.
       if (animation !== 'disabled') setWelcome((current) => current || 'classic');
@@ -345,10 +382,10 @@ function App() {
     return () => clearTimeout(timer);
   }, [notice]);
   useEffect(() => {
-    if (isDemo) return;
+    if (!live.account) return;
     const t = setInterval(() => setTime(Date.now()), 30000);
     return () => clearInterval(t);
-  }, [isDemo]);
+  }, [live.account?.id]);
   function go(p: Page, r?: Row) {
     if (busy && !moves.active && ['Trade Ups', 'Inventory', 'Storage units'].includes(page)) return;
     const target = r?.id || '';
@@ -502,7 +539,7 @@ function App() {
       })
     ),
   ];
-  const shell = (
+  const shell = workspace && !replay && (
     <div className="shell" inert={!!welcome}>
       <aside>
         {brand}
@@ -567,6 +604,10 @@ function App() {
           </button>
         </div>
       </aside>
+      {isDemo && <div className="demo-strip">
+        <Eye size={16}/><strong>{tr('Demo mode')}</strong><span>{tr('Sample items and prices')}</span>
+        <button className="demo-exit" onClick={() => changeDemo(false)}>{tr('Exit demo')} <LogOut size={14}/></button>
+      </div>}
       <main>
         <header>
           <div>
@@ -606,10 +647,6 @@ function App() {
           {page !== 'Support' && <div className="actions">
             {isDemo ? (
               <>
-                <span className="demo">
-                  <Eye size={16} />
-                  {tr('Demo mode')}
-                </span>
                 <button className="primary" onClick={showLogin}>
                   <SteamIcon />
                   {pending ? tr('Steam connection') : tr('Connect Steam')}
@@ -893,6 +930,9 @@ function App() {
           <section className="panel settings">
             <UpdateSetting info={update} />
             <AppearanceSettings {...appearance} />
+            <Setting icon={<Film />} name={tr('Quick tour')} description={tr('Inventory & prices') + ' · ' + tr('Storage transfers') + ' · ' + tr('Steam & privacy')}>
+              <button className="soft settings-tour" disabled={busy || moves.visible} onClick={() => setReplay(true)}>{tr('Replay walkthrough')}</button>
+            </Setting>
             <Setting icon={<Heart />} name={tr('Support OpenSkinVault')}
               description={tr('Contribute, share feedback or learn how the project is funded.')}>
               <button className="soft" onClick={() => go('Support')}>{tr('Support')} <ChevronRight size={16} /></button>
@@ -1119,51 +1159,6 @@ function App() {
           <LicenseReader />
         </Dialog>
       )}
-      {login && !welcome && (
-        <Dialog close={closeLogin} title={tr('Connect Steam')}>
-          {live.qr ? (
-            <>
-              <div className="qr">
-                <QRCodeSVG size={224} value={live.qr} marginSize={3} />
-              </div>
-              <p>{tr('Scan this code in Steam Mobile. Approve only the sign-in you just requested.')}</p>
-            </>
-          ) : pending ? (
-            <div className="waiting">
-              <LoaderCircle className="spin" />
-              {liveMessage || tr('Loading your inventory…')}
-            </div>
-          ) : (
-            <>
-              <p>
-                {tr('Use Steam Mobile to scan a QR code. OpenSkinVault will load your inventory and track the value of your storage units on this PC.')}
-              </p>
-              {live.status === 'error' && <p role="alert">{liveMessage}</p>}
-              <AccountTools live={live} busy={busy} act={act} />
-              <label className="remember">
-                <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-                {tr('Remember me on this PC')}
-              </label>
-              {api ? (
-                <button
-                  disabled={busy}
-                  className="primary full"
-                  onClick={() => void act(() => api.login(remember))}
-                >
-                  <SteamIcon />
-                  {tr('Get Steam QR code')}
-                </button>
-              ) : (
-                <p>{tr('Open the desktop app to sign in.')}</p>
-              )}
-            </>
-          )}
-          <div className="safe">
-            <LockKeyhole size={15} />
-            {tr('Never enter a Steam password in OpenSkinVault.')}
-          </div>
-        </Dialog>
-      )}
       {transfer && (
         <Dialog title={tr('Move one item')} close={() => setTransfer(undefined)}>
           <div className="move-item">
@@ -1215,11 +1210,6 @@ function App() {
           )}
         </Dialog>
       )}
-      {notice && (
-        <div role="status" className="notice" onClick={() => setNotice('')}>
-          {notice}
-        </div>
-      )}
     </div>
   );
   return (
@@ -1227,7 +1217,72 @@ function App() {
       {welcome && (
         <Welcome cinematic={welcome === 'cinematic'} live={live} received={receivedState} finish={setWelcome} />
       )}
-      <CurrencyContext.Provider value={currency}>{shell}</CurrencyContext.Provider>
+      <CurrencyContext.Provider value={currency}>
+        {workspace && !replay ? shell : entry !== 'waiting' && (
+          <div inert={!!welcome}>
+            <StartScreen disabled={!!welcome} key={replay ? 'replay' : entry} first={entry === 'welcome'} replay={replay}
+              finish={finishTour} tour={() => setReplay(true)} signIn={showLogin} demo={() => changeDemo(true)}
+              updateNotice={<UpdateNotice info={update} review={() => setOptions(true)} disabled={busy}/>}
+              steamIcon={<SteamIcon/>} language={appearance.language}
+              setLanguage={value => void appearance.change('language',value)}
+              settings={() => setOptions(true)} busy={pending || busy}
+              status={liveMessage || (pending ? tr('Connecting to Steam') : undefined)} />
+          </div>
+        )}
+        {options && !welcome && <Dialog title={tr('Settings')} close={() => setOptions(false)}>
+          <div className="start-options"><UpdateSetting info={update}/><AppearanceSettings {...appearance}/></div>
+        </Dialog>}
+        {login && !welcome && (
+          <Dialog close={closeLogin} title={tr('Connect Steam')}>
+            {live.qr ? (
+              <>
+                <div className="qr">
+                  <QRCodeSVG size={224} value={live.qr} marginSize={3} />
+                </div>
+                <p>{tr('Scan this code in Steam Mobile. Approve only the sign-in you just requested.')}</p>
+              </>
+            ) : pending ? (
+              <div className="waiting">
+                <LoaderCircle className="spin" />
+                {liveMessage || tr('Loading your inventory…')}
+              </div>
+            ) : (
+              <>
+                <p>
+                  {tr('Use Steam Mobile to scan a QR code. OpenSkinVault will load your inventory and track the value of your storage units on this PC.')}
+                </p>
+                {live.status === 'error' && <p role="alert">{liveMessage}</p>}
+                <AccountTools live={live} busy={busy} act={act} />
+                <label className="remember">
+                  <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+                  {tr('Remember me on this PC')}
+                </label>
+                {api ? (
+                  <button
+                    disabled={busy}
+                    className="primary full"
+                    onClick={() => void act(() => api.login(remember))}
+                  >
+                    <SteamIcon />
+                    {tr('Get Steam QR code')}
+                  </button>
+                ) : (
+                  <p>{tr('Open the desktop app to sign in.')}</p>
+                )}
+              </>
+            )}
+            <div className="safe">
+              <LockKeyhole size={15} />
+              {tr('Never enter a Steam password in OpenSkinVault.')}
+            </div>
+          </Dialog>
+        )}
+        {notice && (
+          <div role="status" className="notice" onClick={() => setNotice('')}>
+            {notice}
+          </div>
+        )}
+      </CurrencyContext.Provider>
     </PriceContext.Provider>
   );
 }

@@ -92,12 +92,13 @@ aside {
   width: 44px;
 }
 @media (min-width: 976px) {
+  aside { container-type: inline-size; scrollbar-width: thin; }
   aside .brand {
     margin-inline: 0;
     gap: .22em;
     white-space: nowrap;
     letter-spacing: -.052em;
-    font-size: calc(var(--rail) * .097);
+    font-size: min(calc(var(--rail) * .097), 11.4cqw);
   }
   aside .brand img {
     width: 1.6em;

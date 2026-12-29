@@ -21,7 +21,7 @@ const fail = (error) => {
 };
 process.on('uncaughtException', fail);
 process.on('unhandledRejection', fail);
-setTimeout(() => fail(Error('Timeout')), 120000);
+setTimeout(() => fail(Error('Timeout')), 150000);
 app.once('browser-window-created', (_, win) => {
   const web = win.webContents;
   web.on('preload-error', (_e, _path, error) => fail(error));
@@ -91,11 +91,57 @@ app.once('browser-window-created', (_, win) => {
     await sleep(700);
     await js('document.fonts.ready.then(()=>true)');
     assert.equal(await js('window.vault.getState().then(s=>s.status)'), 'offline');
-    await waitForOverview();
-    await check('Demo mode');
+    for (let i=0; i<70 && await js("!!document.querySelector('.welcome')"); i++) await sleep(100);
+    const noInventory = async () => assert(await js("!document.querySelector('.shell, .hero-value, .demo-strip')"));
     // Let GitHub previews show the entire table without scrollbars or mid-transition frames.
     const still = '*, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { transition: none !important; animation: none !important }';
     const freeze = await web.insertCSS(still);
+    await noInventory();
+    await check('Get started');
+    win.setContentSize(1440, 900);
+    await capture('start-welcome');
+    await click('.start-next');
+    await check('Inventory & prices');
+    await capture('start-tour');
+    await click('.start-next');
+    await check('Storage transfers');
+    await capture('start-storage');
+    await click('.start-back');
+    await check('Inventory & prices');
+    await click('.start-skip');
+    await noInventory();
+    assert.equal(await js("localStorage.getItem('openvault.tourSeen')"), '1');
+    await capture('start-home');
+    const beforeLogin = await js('window.vault.getState()');
+    web.send('vault:changed', {...beforeLogin, status:'error', message:'Saved sign-in is unavailable. Please sign in again.'});
+    await sleep(180);
+    await noInventory();
+    await check('Saved sign-in is unavailable.');
+    web.send('vault:changed', beforeLogin);
+    await sleep(180);
+    await click('.start-tools');
+    await check('App updates');
+    await capture('start-options');
+    await click('dialog .icon-btn');
+    await click('.start-login');
+    await check('Get Steam QR code');
+    await click('dialog .icon-btn');
+    await noInventory();
+    await click('.start-replay');
+    await click('.start-next');
+    await click('.start-next');
+    await check('Finish');
+    win.setContentSize(1024, 700);
+    await capture('start-security');
+    await click('.start-next');
+    await click('.start-demo');
+    await waitForOverview();
+    await check('Demo mode');
+    await click('.demo-exit');
+    await noInventory();
+    await check('Explore demo');
+    await click('.start-demo');
+    await waitForOverview();
     win.setContentSize(1440, 1060);
     await capture('overview');
     assert.equal(await js("document.querySelector('aside .brand').textContent.trim()"), 'OpenSkinVault');
@@ -382,7 +428,7 @@ app.once('browser-window-created', (_, win) => {
     assert.equal(info.status, 'disabled');
     await check('v' + info.version);
     const release = {
-      ...info, status: 'available', next: '0.1.1',
+      ...info, status: 'available', next: '0.1.2',
       notes: 'Example release · Faster price history and improved storage search.',
     };
     await check('Official changelog');
@@ -394,7 +440,7 @@ app.once('browser-window-created', (_, win) => {
     web.send('vault:updates', release);
     await sleep(180);
     assert.equal(await js("!!document.querySelector('.update-notice')"), false);
-    release.next = '0.1.2';
+    release.next = '0.1.3';
     web.send('vault:updates', release);
     await sleep(180);
     await check('OpenSkinVault v' + release.next + ' is available.');
@@ -478,6 +524,14 @@ app.once('browser-window-created', (_, win) => {
     web.send('vault:changed', live);
     await waitForOverview();
     await check('New unit');
+    await click('nav.lower button');
+    await click('.settings-tour');
+    await check('Inventory & prices');
+    await press('Escape');
+    await check('Steam profiles');
+    await click('nav button:first-child');
+    await check('New unit');
+    assert(await js("!document.querySelector('.demo-strip')"));
     await check('€0.00');
     const names = ['Prisma Case', 'Recoil Case', 'Dreams & Nightmares Case', 'Snakebite Case', 'Fracture Case'];
     const items = names.map((name, i) => ({ id: String(i + 1), name, marketName: name }));
@@ -1070,7 +1124,7 @@ app.once('browser-window-created', (_, win) => {
     }
     data.close();
     console.log(
-      'PASS offline bridge, welcome, overview, ranges, unit view, transfer guard, search, inventory, history, settings, updates, Steam dialog, compact layout, price progress, countdown, cooldown, trade-ups, inventory management, batch cancellation and manual review'
+      'PASS offline bridge, welcome, tour, home, explicit demo, overview, ranges, unit view, transfer guard, search, inventory, history, settings, updates, Steam dialog, compact layout, price progress, countdown, cooldown, trade-ups, inventory management, batch cancellation and manual review'
     );
     app.quit();
   });

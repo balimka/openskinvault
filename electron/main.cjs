@@ -844,7 +844,7 @@ function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu
           fallback = { ...fallback, status: 'error', message: 'Could not open local desktop services.' };
         }
       }
-      await win.loadFile(page, { hash: !smoke && mode === 'show' ? 'intro' : '' });
+      await win.loadFile(page, { hash: smoke ? '' : mode === 'show' ? 'intro' : 'background' });
       updates.start();
       notify();
       if (runtime) {

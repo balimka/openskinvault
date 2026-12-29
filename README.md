@@ -17,6 +17,10 @@
 
 *All screenshots show the built-in demo portfolio. You can explore it without a Steam account.*
 
+## First launch
+
+Choose **Get started** for a three-step walkthrough, or choose **Skip** to go straight to the home screen. Choose **Sign in with Steam** for your own inventory or **Explore demo** for sample items and prices. **Exit demo** returns home. Replay the walkthrough from home or Settings. Remembered profiles reconnect automatically.
+
 ## Desktop platforms
 
 OpenSkinVault keeps the original OpenVault profile folder and update filenames so existing installations can keep their settings and history. Earlier releases still show the original name.
@@ -37,7 +41,7 @@ The installed program is `OpenSkinVault.exe`. The installer retains the OpenVaul
 
 1. Download the [Windows installer](https://github.com/balimka/openskinvault/releases/latest) and `SHA256SUMS.txt`. The Windows build is unsigned. Compare the output of `Get-FileHash` for the installer with its entry in that file.
 2. Run `OpenVault-CS2-Setup-<version>-x64.exe` and open OpenSkinVault from the Start menu.
-3. In **Storage units**, search for `Prisma` to find a case across the demo portfolio. Open a unit to see its contents, then switch between **24H**, **7D** and **30D**.
+3. Choose **Explore demo** on the home screen. In **Storage units**, search for `Prisma` to find a case across the demo portfolio. Open a unit to see its contents, then switch between **24H**, **7D** and **30D**.
 
 > [!IMPORTANT]
 > The automated transfer tests use simulated inventories. Start with one item and check its destination in CS2. Demo mode disables transfers. In a live account, **Confirm transfer** sends a real request to CS2.
@@ -63,7 +67,7 @@ Closing or quitting the app never installs an update automatically. Checksums re
 
 ## Connect your inventory
 
-Close CS2 and quit any other inventory managers, including those in the system tray. Select **Connect Steam → Get Steam QR code**, then scan it with Steam Mobile. Approve only the sign-in you just requested. OpenSkinVault never asks you to type a Steam password.
+Close CS2 and quit any other inventory managers, including those in the system tray. Select **Sign in with Steam → Get Steam QR code** on the home screen, or **Connect Steam** inside the demo, then scan it with Steam Mobile. Approve only the sign-in you just requested. OpenSkinVault never asks you to type a Steam password.
 
 Choose **Remember me on this PC** before requesting a code if you want to reconnect on launch. Linux requires a secure keyring to remember sign-in. If unavailable, leave this option off. **Settings → Start with Windows** or **Start at login** enables background startup in a packaged build. Both options are off by default. On Linux, re-enable startup after moving or renaming the AppImage.
 

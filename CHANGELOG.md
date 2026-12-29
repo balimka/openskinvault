@@ -6,6 +6,14 @@ The entries under Unreleased describe the development build. Dates refer to publ
 
 ## [Unreleased]
 
+### Added
+
+- Start with a skippable walkthrough available in eight languages. Replay it from the home screen or Settings.
+
+### Changed
+
+- Choose Steam sign-in or a clearly labeled demo when signed out. Saved sessions reconnect without opening the demo.
+
 ## [0.1.0] - 2026-12-29
 
 ### Added
