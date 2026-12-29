@@ -74,7 +74,7 @@ test('full pipeline rescans unused items with the same fees, threshold and inven
   assert.equal(result.portfolio.baseline, baseline);
   assert(check(result.matches) > baseline);
   assert(result.matches.every((m) => Math.abs(m.gain - 0.52) < 1e-9));
-  assert(result.checked > previous.checked && result.checked <= 60000);
+  assert(result.checked > previous.checked && result.checked <= 120000);
   assert.equal(scanPortfolio(input, 75).matches.length, 0);
   assert.equal(scanPortfolio({ ...input, prices: { In: 1, High: 10 } }, 0).matches.length, 0);
 });
@@ -87,4 +87,40 @@ test('dense and sparse inputs have explicit budgets and no display cap', () => {
     check(optimizePortfolio(Array.from({ length: 110 }, (_, i) => row(1, String(i)))).selected),
     110
   );
+});
+
+test('wider search resolves a contested group that exceeded the old budget', () => {
+  const edges = [
+    ['a', 'b'],
+    ['b', 'c'],
+    ['a', 'c'],
+  ];
+  const rows = Array.from({ length: 7200 }, (_, i) =>
+    row(10 - i / 10000, ...edges[i % 3], String(i % 40), String(40 + (i % 53)), String(93 + (i % 31)))
+  );
+  assert(optimizePortfolio(rows, 20_000_000).limited);
+  const completed = optimizePortfolio(rows);
+  assert(!completed.limited);
+  assert.deepEqual(completed.selected, [rows[0]]);
+});
+test('refinement candidates share the scan cap and reject duplicate input IDs', () => {
+  const rows = Array.from({ length: 8 }, (_, i) => ({
+    item: { id: String(i), marketName: 'In' },
+    trade: { st: false, wear: 0.1 },
+    src: { pool: 'a', min: 0, max: 1, tier: 5 },
+  }));
+  const pools = { a: [{ name: 'Result', min: 0, max: 1, vanilla: true }] };
+  const input = {
+    rows,
+    index: { pools },
+    prices: { In: 1, Result: 8 },
+    fees: null,
+    onlySeeds: true,
+    seeds: ['00123', '01234', '43210', '12345', '23456'].map((s) => s.split('')),
+  };
+  const seen = new Set();
+  const first = findTrades(input, undefined, seen, 2);
+  assert.equal(first.checked, 2);
+  assert.equal(first.matches.length, 2);
+  assert.equal(findTrades(input, undefined, seen, 2).checked, 1);
 });

@@ -9,6 +9,8 @@ import {
   type SearchResult,
 } from './finder.ts';
 
+const PORTFOLIO_LIMIT = 120_000;
+const SEARCH_BUDGET = 600_000_000;
 const total = (list: Match[]) => list.reduce((sum, m) => sum + m.gain, 0);
 
 // Contracts sharing an asset are connected. Separate components can be optimized
@@ -41,7 +43,7 @@ function components(matches: Match[]) {
 
 // Maximum weight set packing. A deterministic work budget bounds large searches.
 // All comparisons use unrounded net EV. Steam asset IDs stay strings.
-export function optimizePortfolio(matches: Match[], budget = 20000000) {
+export function optimizePortfolio(matches: Match[], budget = SEARCH_BUDGET) {
   const selected: Match[] = [];
   let limited = false;
   const ranked = matches.slice().sort((a, b) => b.gain - a.gain);
@@ -65,11 +67,24 @@ export function optimizePortfolio(matches: Match[], budget = 20000000) {
         return k;
       })
     );
-    // Assign each row to its most contested asset. At most one row in
-    // each such bucket can be taken, giving an upper bound on any suffix.
+    // Assign a non-negative weight to each asset. The sum for a contract
+    // must cover its gain. Top up only the deficit on its most contested
+    // asset. A disjoint set cannot claim any weight twice, so their total
+    // gives a valid upper bound on every suffix.
     const bucket = assets.map((a) => a.reduce((x, y) => (frequency[x] >= frequency[y] ? x : y)));
     const prices = new Float64Array(ids.size);
     const blocked = new Uint8Array(ids.size);
+    // For dense inventories, reject conflicts with a few word comparisons.
+    // Fall back to sparse IDs rather than allocate a contract-by-asset matrix
+    // when an inventory has many distinct items.
+    const words = Math.ceil(ids.size / 32);
+    const masks = words <= 6 ? new Uint32Array(group.length * words) : undefined;
+    if (masks)
+      assets.forEach((list, i) => {
+        for (const id of list) masks[i * words + (id >>> 5)] |= 1 << (id & 31);
+      });
+    const suffixAssets = new Uint32Array(ids.size);
+    let stamp = 0;
     const path: Match[] = [];
     function visit(rows: number[], gain: number) {
       if (gain > value) {
@@ -82,13 +97,27 @@ export function optimizePortfolio(matches: Match[], budget = 20000000) {
         return;
       }
       const bound = new Float64Array(rows.length);
-      let upper = 0;
+      let upper = 0,
+        distinct = 0,
+        shortest = Infinity;
+      stamp++;
       for (let i = rows.length - 1; i >= 0; i--) {
         const r = rows[i],
           key = bucket[r];
-        upper += group[r].gain - prices[key];
-        prices[key] = group[r].gain;
-        bound[i] = upper;
+        let deficit = group[r].gain;
+        for (const id of assets[r]) {
+          deficit -= prices[id];
+          if (suffixAssets[id] !== stamp) {
+            suffixAssets[id] = stamp;
+            distinct++;
+          }
+        }
+        if (deficit > 0) {
+          upper += deficit;
+          prices[key] += deficit;
+        }
+        shortest = Math.min(shortest, assets[r].length);
+        bound[i] = Math.min(upper, Math.floor(distinct / shortest) * group[r].gain);
       }
       for (const r of rows) prices[bucket[r]] = 0;
       for (let i = 0; i < rows.length; i++) {
@@ -99,13 +128,23 @@ export function optimizePortfolio(matches: Match[], budget = 20000000) {
         }
         const r = rows[i];
         const next: number[] = [];
-        for (const id of assets[r]) blocked[id] = 1;
-        outer: for (let j = i + 1; j < rows.length; j++) {
-          const candidate = rows[j];
-          for (const id of assets[candidate]) if (blocked[id]) continue outer;
-          next.push(candidate);
+        if (masks) {
+          const offset = r * words;
+          dense: for (let j = i + 1; j < rows.length; j++) {
+            const candidate = rows[j],
+              start = candidate * words;
+            for (let w = 0; w < words; w++) if (masks[offset + w] & masks[start + w]) continue dense;
+            next.push(candidate);
+          }
+        } else {
+          for (const id of assets[r]) blocked[id] = 1;
+          sparse: for (let j = i + 1; j < rows.length; j++) {
+            const candidate = rows[j];
+            for (const id of assets[candidate]) if (blocked[id]) continue sparse;
+            next.push(candidate);
+          }
+          for (const id of assets[r]) blocked[id] = 0;
         }
-        for (const id of assets[r]) blocked[id] = 0;
         path.push(group[r]);
         visit(next, gain + group[r].gain);
         path.pop();
@@ -149,6 +188,38 @@ export function alternatives(rows: Match[]) {
   return { roi: roi.selected, risk: risk.selected, limited: roi.limited || risk.limited };
 }
 
+// Price both sides of swaps between compatible contracts, plus replacements
+// from the unused inventory. All candidates still go through the full forecast.
+function refinements(input: SearchData, chosen: Match[]) {
+  const byId = new Map(input.rows.map((x) => [x.item.id, x]));
+  const used = new Set(chosen.flatMap((m) => m.ids));
+  const result: string[][] = [];
+  const add = (m: Match, i: number, id: string) => m.ids.map((old, j) => (j === i ? id : old));
+  const compatible = (a: string, b: string) => {
+    const x = byId.get(a)!,
+      y = byId.get(b)!;
+    return x.src.tier === y.src.tier && x.trade.st === y.trade.st;
+  };
+  for (let a = 0; a < chosen.length; a++) {
+    const x = chosen[a];
+    for (const y of chosen.slice(a + 1)) {
+      if (!compatible(x.ids[0], y.ids[0])) continue;
+      for (let i = 0; i < x.ids.length; i++)
+        for (let j = 0; j < y.ids.length; j++) {
+          result.push(add(x, i, y.ids[j]), add(y, j, x.ids[i]));
+          if (result.length >= 12000) return result;
+        }
+    }
+  }
+  for (const x of chosen)
+    for (const { item } of input.rows) {
+      if (used.has(item.id) || !compatible(x.ids[0], item.id)) continue;
+      for (let i = 0; i < x.ids.length; i++) result.push(add(x, i, item.id));
+      if (result.length >= 12000) return result;
+    }
+  return result;
+}
+
 export function scanPortfolio(
   input: SearchData,
   minimum: number,
@@ -163,27 +234,43 @@ export function scanPortfolio(
 
   // Deep Scan favors high-value inputs. Remove the current portfolio and
   // scan unused assets for additional candidates under the same price snapshot.
-  for (let pass = 0; pass < 2 && result.limited && selected.length && result.checked < 60000; pass++) {
+  for (
+    let pass = 0;
+    pass < 4 && result.limited && selected.length && result.checked < PORTFOLIO_LIMIT;
+    pass++
+  ) {
     const used = new Set(selected.flatMap((m) => m.ids));
     const rows = input.rows.filter((x) => !used.has(x.item.id));
-    if (rows.length < 5) break;
+    const proposals = refinements(input, selected);
+    const swaps = findTrades(
+      { ...input, seeds: proposals, onlySeeds: true },
+      undefined,
+      seen,
+      PORTFOLIO_LIMIT - result.checked
+    );
+    result.checked += swaps.checked;
+    result.missing += swaps.missing;
     const extra = findTrades(
       { ...input, seeds: undefined, rows, deep: true },
       (n) => progress?.(result.checked + n),
       seen,
-      60000 - result.checked
+      PORTFOLIO_LIMIT - result.checked
     );
     result.checked += extra.checked;
     result.missing += extra.missing;
-    candidates += extra.matches.length;
+    candidates += extra.matches.length + swaps.matches.length;
     const additions = selectMatches(extra.matches, minimum, 'gain', false);
-    if (!additions.length) break;
+    const replacements = selectMatches(swaps.matches, minimum, 'gain', false);
+    if (!additions.length && !replacements.length) break;
+    const before = total(selected);
     // Keep an attainable improvement even if the expanded search hits its budget.
     selected.push(...selectMatches(additions, 0, 'gain', true));
-    eligible.push(...additions);
+    for (const m of additions) eligible.push(m);
+    for (const m of replacements) eligible.push(m);
     const improved = optimizePortfolio(eligible);
     if (total(improved.selected) > total(selected)) selected = improved.selected;
     limited = improved.limited;
+    if (total(selected) <= before + 1e-10) break;
   }
   const other = alternatives(eligible);
   // Under a work limit, retain feasible plans we already know how to achieve.

@@ -6,18 +6,25 @@ The entries under Unreleased describe the development build. Dates refer to publ
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-29
+
 ### Added
 
-- Choose Max Profit, Max ROI or Low Risk. Cross-Market Optimizer compares net proceeds per outcome while keeping input prices on one market. Steam Wallet proceeds are optional.
-- Portfolio Optimizer compares groups of independent trade-ups with Deep Scan after sale fees, and looks for additional contracts using unused items.
-- Profit finder deducts estimated sale fees on all five markets. Select **No shared items** to see contracts with distinct inventory copies and their combined expected profit.
-- Use Deep Scan to explore additional collection and wear combinations. Filter Profit & loss by the presence of an average purchase price.
-- Search for trade-ups with positive estimated profit across Inventory and loaded storage units. Filter by location, rarity and profit probability, then load the inputs into Builder for manual review. Steam estimates in the finder deduct the output sale fee.
-- Start with a skippable walkthrough available in eight languages. Replay it from the home screen or Settings.
+- Search Inventory and loaded storage units for positive expected-value trade-ups. Choose Quick scan or Deep Scan and load a suggestion into Builder for manual review.
+- Compare independent groups of contracts with Portfolio Optimizer. Choose Max Profit, Max ROI or Low Risk. Each item is used at most once per group.
+- Compare net proceeds for each possible outcome with Cross-Market Optimizer. One market sets the input cost. Steam Wallet credit is optional.
+- Filter Profit & loss by whether an average purchase price is recorded.
+- Start with a skippable walkthrough in eight languages. Replay it from the home screen or Settings.
 
 ### Changed
 
+- Portfolio Optimizer checks up to 120,000 combinations, including swaps between compatible contracts and up to four passes over unused items. The app flags incomplete searches.
+- Profit finder deducts estimated sale fees on all five markets. Withdrawal fees are excluded. Positive expected profit can still mean a loss.
 - Choose Steam sign-in or a clearly labeled demo when signed out. Saved sessions reconnect without opening the demo.
+
+### Security
+
+- Windows packages are unsigned. The macOS disk images contain ad hoc signed apps without Apple notarization. Verify your download against SHA256SUMS.txt.
 
 ## [0.1.0] - 2026-12-29
 

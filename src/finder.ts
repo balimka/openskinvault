@@ -92,6 +92,7 @@ export function bestExits(sheets: MarketSheet[]): ExitBook {
 export type SearchData = {
   exits?: ExitBook;
   seeds?: string[][];
+  onlySeeds?: boolean;
   rows: Picked[];
   index: TradeIndex;
   prices: Record<string, number>;
@@ -308,7 +309,7 @@ function* deepSuggestions(
 }
 
 export function findTrades(
-  { rows, index, prices, fees, deep = false, exits, seeds }: SearchData,
+  { rows, index, prices, fees, deep = false, exits, seeds, onlySeeds }: SearchData,
   progress?: (checked: number) => void,
   seen = new Set<string>(),
   limit = 60000
@@ -414,8 +415,10 @@ export function findTrades(
     }
     scan([seedRows()], limit, 150000);
   }
-  scan(streams, Math.min(12000, limit), 30000);
-  if (deep) scan(extra, limit, 150000);
+  if (!onlySeeds) {
+    scan(streams, Math.min(12000, limit), 30000);
+    if (deep) scan(extra, limit, 150000);
+  }
   matches.sort((a, b) => b.gain - a.gain || b.chance - a.chance || a.cost - b.cost);
   return { matches, checked, missing, unpriced, limited: limited || !!streams.length || !!extra.length };
 }

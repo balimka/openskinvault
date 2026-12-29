@@ -9,7 +9,7 @@
     &nbsp; · &nbsp; <a href="#desktop-platforms">Desktop platforms</a>
     &nbsp; · &nbsp; <a href="#support-openskinvault">Support OpenSkinVault</a>
   </p>
-  <p><strong>v0.1.0</strong> &nbsp; · &nbsp; Windows · Linux · macOS</p>
+  <p><strong>v0.1.2</strong> &nbsp; · &nbsp; Windows · Linux · macOS</p>
   <p>Free for personal use · <a href="LICENSE">Source available</a> · <a href="COMMERCIAL-LICENSE.txt">Commercial license</a></p>
 </div>
 
@@ -169,7 +169,7 @@ These estimates exclude withdrawals, private sales and promotions. Catalog price
 
 **No shared items** works across all matching results before the 50-row display limit. In your chosen sort order, it keeps a contract only when none of its asset IDs has already been used. Identically named copies with different IDs remain eligible. **Combined expected profit** sums the displayed contracts only. This selection favors the first matches in the ranking and may miss a higher combined total.
 
-**Portfolio Optimizer** compares groups of profitable contracts with no shared item IDs. It first calculates the Deep Scan baseline in expected-profit order using the same market, sale fees, prices and minimum chance. It then searches for the best combined expected profit, including up to two extra passes over unused items within the 60,000-combination limit. Sorting only changes the display order. Totals include the entire selected group, including additional pages.
+**Portfolio Optimizer** compares groups of profitable contracts with no shared item IDs. It first calculates the Deep Scan baseline in expected-profit order using the same market, sale fees, prices and minimum chance. It then searches for the best combined expected profit, including up to four extra passes that exchange compatible items between contracts and try unused items within a total limit of 120,000 combinations. Sorting only changes the display order. Totals include the entire selected group, including additional pages.
 
 Choose **Max Profit** for the highest total net expected profit. **Max ROI** maximizes expected profit divided by total input cost. A group's return is a cost-weighted average, so this often selects one contract. **Low Risk** minimizes the probability of at least one losing contract among positive-EV choices. Break-even outcomes do not count as losses. Risk assumes independent outcomes and differs from the probability of an overall loss. Ties favor higher combined expected profit. The three strategies are alternatives and may use the same items.
 
@@ -261,7 +261,7 @@ The installer and update metadata are in `out/`. The UI smoke test uses a tempor
 
 ### Preparing release notes for all platforms
 
-Public releases use the `v0.1.x` series, starting with `v0.1.0`, then `v0.1.1`, `v0.1.2` and so on. Use the plain version (`0.1.0`) in package metadata and update manifests. Reserve the `v` prefix for Git tags and display. For local tests before a release, append `-preview.N` to the upcoming version so the updater can still offer the public build.
+Public releases use the `v0.1.x` series, with `v0.1.2` following `v0.1.0`. Use the plain version (`0.1.0`) in package metadata and update manifests. Reserve the `v` prefix for Git tags and display. For local tests before a release, append `-preview.N` to the upcoming version so the updater can still offer the public build.
 
 Keep changes in [Unreleased](CHANGELOG.md#unreleased). When cutting a release, leave that heading empty and move its entries under `## [version] - YYYY-MM-DD` using the package version and UTC publication date. Run `node scripts/release-notes.cjs` after the version bump. Use its output as the GitHub release description. The app reads that description. The website imports the same headings and bullets on the next release snapshot refresh and manual deployment.
 
