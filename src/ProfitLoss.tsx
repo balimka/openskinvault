@@ -80,6 +80,7 @@ export function ProfitLoss({ state, books, primary, demo, setDemo }: {
   const [market, setMarket] = useState(primary);
   const [location, setLocation] = useState('all');
   const [search, setSearch] = useState('');
+  const [paidFilter, setPaidFilter] = useState('all');
   const [editing, setEditing] = useState('');
   const [limit, setLimit] = useState(50);
   const [error, setError] = useState(false);
@@ -114,11 +115,13 @@ export function ProfitLoss({ state, books, primary, demo, setDemo }: {
   }, [location, search, state.items, state.units]);
   const rows = useMemo(() => group(items).map(copies => ({
     copies, name: key(copies[0]), ...profit(copies, costs ?? {}, prices),
-  })).sort((a,b) => Math.abs(b.difference ?? 0) - Math.abs(a.difference ?? 0) || b.copies.length - a.copies.length),
-    [items, costs, prices]);
+  })).filter(row => paidFilter === 'all' || (paidFilter === 'with' ? row.tracked > 0 : row.tracked === 0))
+    .sort((a,b) => Math.abs(b.difference ?? 0) - Math.abs(a.difference ?? 0) || b.copies.length - a.copies.length),
+    [items, costs, prices, paidFilter]);
   if (error) return <p role="alert">{tr('Could not load purchase prices.')}</p>;
   if (!costs) return <p role="status">{tr('Loading purchase prices…')}</p>;
-  const totals = profit(items, costs, prices);
+  const visible = paidFilter === 'all' ? items : rows.flatMap(row=>row.copies);
+  const totals = profit(visible, costs, prices);
   const change = (v?: number) => v !== undefined && v > 0 ? '+' + money(v) : money(v);
   const color = (v?: number) => !v ? '' : v < 0 ? 'profit-down' : 'profit-up';
   const reset = () => { setEditing(''); setLimit(50); };
@@ -135,7 +138,7 @@ export function ProfitLoss({ state, books, primary, demo, setDemo }: {
         </div>
         <div><span>{tr('Cost basis')}</span><strong><RollingNumber value={money(totals.cost)}/></strong></div>
         <div><span>{tr('Market value')}</span><strong><RollingNumber value={valuation(totals.value, totals.estimated)}/></strong></div>
-        <div><span>{tr('Items compared')}</span><strong>{count(totals.matched)} / {count(items.length)}</strong></div>
+        <div><span>{tr('Items compared')}</span><strong>{count(totals.matched)} / {count(visible.length)}</strong></div>
       </section>
       <section className="panel profit-ledger">
         <div className="profit-tools">
@@ -147,10 +150,16 @@ export function ProfitLoss({ state, books, primary, demo, setDemo }: {
             <option value="inventory">{tr('Inventory')}</option>
             {state.units.map(u => <option key={u.id} value={u.id} disabled={!u.loaded}>{u.name}</option>)}
           </select>
+          <select className="profit-paid" aria-label={tr('Avg. paid')} value={paidFilter}
+            onChange={e => { setPaidFilter(e.target.value); reset(); }}>
+            <option value="all">{tr('All items')}</option>
+            <option value="with">{tr('With avg. paid')}</option>
+            <option value="without">{tr('Without avg. paid')}</option>
+          </select>
           <MarketSelect label={tr('Profit market')} market={market} change={setMarket}/>
         </div>
         <p>{tr('Before fees. Totals include only loaded items with both a cost and a current quote.')}</p>
-        <p>{count(items.length - totals.tracked)} {tr('without cost ·')} {count(totals.tracked - totals.matched)} {tr('without a quote for comparison')}</p>
+        <p>{count(visible.length - totals.tracked)} {tr('without cost ·')} {count(totals.tracked - totals.matched)} {tr('without a quote for comparison')}</p>
         {!owner && <p>{tr('Sample costs are temporary. Sign in to save your purchase prices.')}</p>}
         <div className="profit-row profit-labels">
           <span>{tr('Item')}</span><span>{tr('Cost entered')}</span><span>{tr('Avg. paid')}</span><span>{tr('Unit price')}</span><span>{tr('Est. P/L')}</span><span/>

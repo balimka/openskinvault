@@ -892,5 +892,13 @@
   "Contracts": "Sözleşmeler",
   "Limited search. Other combinations may exist.": "Arama sınırlı. Başka kombinasyonlar da olabilir.",
   "Up to 50 results. Locked, equipped, customized and Souvenir items are excluded.": "En fazla 50 sonuç. Kilitli, kuşanılmış, özelleştirilmiş ve hatıra eşyaları hariç tutulur.",
-  "Deduct Steam sale fee from outcomes": "Sonuçlardan Steam satış ücretini düş"
+  "Deduct Steam sale fee from outcomes": "Sonuçlardan Steam satış ücretini düş",
+  "All items": "Tüm eşyalar",
+  "With avg. paid": "Ort. alış fiyatı olan",
+  "Without avg. paid": "Ort. alış fiyatı olmayan",
+  "Scan mode": "Tarama modu",
+  "Quick scan": "Hızlı tarama",
+  "Deep Scan": "Derin tarama",
+  "Optimizes collection mixes across wear ranges. Up to 60,000 combinations.": "Farklı aşınma aralıklarında koleksiyonları karşılaştırır. En fazla 60.000 kombinasyon.",
+  "Quick scan by price and float.": "Fiyat ve aşınmaya göre hızlı tarama."
 }

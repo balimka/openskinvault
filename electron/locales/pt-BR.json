@@ -892,5 +892,13 @@
   "Contracts": "Contratos",
   "Limited search. Other combinations may exist.": "Busca limitada. Pode haver outras combinações.",
   "Up to 50 results. Locked, equipped, customized and Souvenir items are excluded.": "Até 50 resultados. Itens bloqueados, equipados, personalizados e de lembrança ficam de fora.",
-  "Deduct Steam sale fee from outcomes": "Descontar a taxa de venda do Steam dos resultados"
+  "Deduct Steam sale fee from outcomes": "Descontar a taxa de venda do Steam dos resultados",
+  "All items": "Todos os itens",
+  "With avg. paid": "Com preço médio pago",
+  "Without avg. paid": "Sem preço médio pago",
+  "Scan mode": "Modo de busca",
+  "Quick scan": "Busca rápida",
+  "Deep Scan": "Busca detalhada",
+  "Optimizes collection mixes across wear ranges. Up to 60,000 combinations.": "Otimiza combinações de coleções por faixa de desgaste. Até 60.000 combinações.",
+  "Quick scan by price and float.": "Busca rápida por preço e desgaste."
 }

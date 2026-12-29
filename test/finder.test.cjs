@@ -104,3 +104,76 @@ test('finder labels are available in every app language', () => {
       assert(labels[key], lang + ' missing ' + key);
   }
 });
+
+test('deep scan finds a profitable mix of many collections missed by price and wear alone', () => {
+  const rows = Array.from({ length: 44 }, (_, i) => skin(i, 'pool' + i, 4, 0.1));
+  const pools = {},
+    quotes = { Skin: 1 };
+  rows.forEach((row, i) => {
+    pools[row.src.pool] = [output('out' + i)];
+    quotes['out' + i] = i >= 20 && i < 30 ? 13 : 1;
+  });
+  const input = { rows, prices: quotes, steam: false, index: { pools } };
+  const quick = findTrades(input);
+  const deep = findTrades({ ...input, deep: true });
+  assert.equal(quick.matches.length, 0);
+  assert.equal(deep.matches[0].cost, 10);
+  assert(Math.abs(deep.matches[0].gain - 3) < 1e-8);
+  assert(deep.checked > quick.checked);
+  assert.deepEqual(
+    deep.matches[0].ids.slice().sort(),
+    rows.slice(20, 30).map((x) => x.item.id)
+  );
+  assert.equal(new Set(deep.matches.map((m) => m.ids.slice().sort().join(','))).size, deep.matches.length);
+});
+test('deep scan exhausts medium groups and retains the quick scan results', () => {
+  const rows = Array.from({ length: 16 }, (_, i) => skin(i));
+  const input = { rows, prices, index, steam: false };
+  const quick = findTrades(input);
+  const deep = findTrades({ ...input, deep: true });
+  assert.equal(deep.checked, 4368);
+  assert.equal(deep.limited, false);
+  const deepIds = new Set(deep.matches.map((m) => m.ids.slice().sort().join(',')));
+  assert(quick.matches.every((m) => deepIds.has(m.ids.slice().sort().join(','))));
+});
+
+test('deep scan recovers the optimal mix across wear ranges in the 24-skin fixture', () => {
+  const rows = Array.from({ length: 24 }, (_, i) => skin(i, 'c' + (i % 8), 5, 0.1 + ((i * 37) % 95) / 125));
+  const prices = {},
+    pools = {};
+  rows.forEach((r, i) => {
+    r.src.min = 0.1;
+    r.src.max = 0.9;
+    r.item.marketName = 'input' + i;
+    prices[r.item.marketName] = 1 + ((i * 103) % 400) / 100;
+  });
+  for (let j = 0; j < 8; j++) {
+    const name = 'out' + j;
+    pools['c' + j] = [{ name, min: 0, max: 0.5 }];
+    for (const [k, v] of [
+      'Factory New',
+      'Minimal Wear',
+      'Field-Tested',
+      'Well-Worn',
+      'Battle-Scarred',
+    ].entries())
+      prices[name + ' (' + v + ')'] = Math.round((((24 - k * 5) * (j + 1)) / 8) * 100) / 100;
+  }
+  const input = { rows, index: { pools }, prices, steam: false };
+  let best = -Infinity;
+  function compare(start, batch) {
+    if (batch.length === 5) {
+      const gain =
+        forecast(batch, input.index).reduce((sum, o) => sum + o.chance * prices[o.name], 0) -
+        batch.reduce((sum, x) => sum + prices[x.item.marketName], 0);
+      best = Math.max(best, gain);
+      return;
+    }
+    for (let i = start; i <= rows.length + batch.length - 5; i++) compare(i + 1, [...batch, rows[i]]);
+  }
+  compare(0, []);
+  assert(findTrades(input).matches[0].gain < best);
+  const deep = findTrades({ ...input, deep: true });
+  assert(Math.abs(deep.matches[0].gain - best) < 1e-8);
+  assert(deep.limited);
+});

@@ -56,7 +56,7 @@ function exterior(f: number) {
     ? 'Well-Worn'
     : 'Battle-Scarred';
 }
-function outputName(o: Output, st: boolean, float?: number) {
+export function outputName(o: Output, st: boolean, float?: number) {
   const star = o.name.startsWith('★ ') ? '★ ' : '';
   return star + (st ? 'StatTrak™ ' : '') + o.name.slice(star.length) +
     (float === undefined ? '' : ' (' + exterior(float) + ')');

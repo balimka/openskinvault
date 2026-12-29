@@ -892,5 +892,13 @@
   "Contracts": "Контракты",
   "Limited search. Other combinations may exist.": "Поиск ограничен. Возможны другие комбинации.",
   "Up to 50 results. Locked, equipped, customized and Souvenir items are excluded.": "До 50 результатов. Исключены заблокированные, экипированные, изменённые и сувенирные предметы.",
-  "Deduct Steam sale fee from outcomes": "Вычесть комиссию Steam при продаже результата"
+  "Deduct Steam sale fee from outcomes": "Вычесть комиссию Steam при продаже результата",
+  "All items": "Все предметы",
+  "With avg. paid": "Со средней ценой покупки",
+  "Without avg. paid": "Без средней цены покупки",
+  "Scan mode": "Режим поиска",
+  "Quick scan": "Быстрый поиск",
+  "Deep Scan": "Глубокий поиск",
+  "Optimizes collection mixes across wear ranges. Up to 60,000 combinations.": "Подбирает сочетания коллекций с учётом износа. До 60 000 комбинаций.",
+  "Quick scan by price and float.": "Быстрый поиск по цене и износу."
 }

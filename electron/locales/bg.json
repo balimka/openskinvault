@@ -892,5 +892,13 @@
   "Contracts": "Договори",
   "Limited search. Other combinations may exist.": "Търсенето е ограничено. Възможни са и други комбинации.",
   "Up to 50 results. Locked, equipped, customized and Souvenir items are excluded.": "До 50 резултата. Пропускаме заключени, екипирани, персонализирани и сувенирни предмети.",
-  "Deduct Steam sale fee from outcomes": "Приспадай таксата на Steam от цената на всеки резултат"
+  "Deduct Steam sale fee from outcomes": "Приспадай таксата на Steam от цената на всеки резултат",
+  "All items": "Всички предмети",
+  "With avg. paid": "С покупна цена",
+  "Without avg. paid": "Без покупна цена",
+  "Scan mode": "Режим на търсене",
+  "Quick scan": "Бързо търсене",
+  "Deep Scan": "Подробно търсене",
+  "Optimizes collection mixes across wear ranges. Up to 60,000 combinations.": "Сравнява колекции при различна степен на износване. До 60 000 комбинации.",
+  "Quick scan by price and float.": "Бързо сравнение по цена и износване."
 }

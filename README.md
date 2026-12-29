@@ -92,7 +92,7 @@ A single backup can contain up to 1,000,000 records and 100 MiB. The app decline
 
 - **Settings → Steam profiles** lets you add another account and switch between remembered profiles. Only the active account refreshes. Sign out removes its saved login. Forget removes another saved login. Both keep local history. Profile names and IDs are stored locally in `steam-accounts.json`. Each remembered login uses OS-backed storage under `profiles/<Steam ID>/`.
 - **Settings → Back up and restore** exports the current account's storage value history across markets, combined totals and purchase costs as a private, unencrypted `.osv` file. Restore checks the account and asks before adding missing records. Existing entries win. The archive excludes login details, the shared quote cache, alert rules and Trade Up history.
-- **Profit & loss** compares the price you enter per copy with the selected market before fees. Choose one asset, missing costs or an entire row. The app stores costs in euros at the exchange rate used when entering them. Totals include loaded items with both a cost and a quote. Purchases are not imported from Steam.
+- **Profit & loss** compares the price you enter per copy with the selected market before fees. Choose one asset, missing costs or an entire row. The app stores costs in euros at the exchange rate used when entering them. Totals include loaded items with both a cost and a quote. Filter by **With avg. paid** or **Without avg. paid**. A row has an average when at least one copy has a recorded cost, including zero. Totals follow the visible groups. Purchases are not imported from Steam.
 
 ## Quick navigation
 
@@ -157,7 +157,7 @@ The tab caches public [CSGO-API](https://github.com/ByMykel/CSGO-API) collection
 
 The finder subtracts the full market cost of inputs from the probability-weighted value of the outcomes. For Steam, it first deducts the estimated sale fee from each possible output. Other markets show gross values before fees. Builder uses the same setting when you load a suggestion. The finder uses cached prices, which can include estimates, and skips contracts missing any price. Positive expected profit can still mean a loss on a single contract. Results can overlap, so their profits cannot be added together.
 
-For small groups of compatible skins the search checks every combination. For larger groups it samples by price and normalized wear, including single collections and pairs, with a limit of 12,000 evaluations. A limited search can miss profitable contracts.
+**Quick scan** checks up to 12,000 combinations using price and normalized wear. **Deep Scan** keeps those results and checks up to 60,000 combinations in total. It enumerates small groups and searches larger groups for profitable mixes across collections and wear ranges. It checks final outcomes using the exact input floats. Both modes can miss contracts when the search is limited. Switch back to Quick scan to stop a deep scan.
 
 **Trade Ups → History** shows new contracts confirmed through OpenSkinVault on this device. Expand a result to see the consumed items, asset IDs, floats and pattern seeds when available. The local `trade-ups.sqlite` file keeps each Steam account's records separate. Earlier contracts are not imported. Price history backups exclude this file.
 

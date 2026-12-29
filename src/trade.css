@@ -433,6 +433,8 @@
 .finder-summary .tu-heading { flex: 1 1 205px; }
 .finder-summary > div:not(.tu-heading) { flex: 1 1 auto; }
 .finder-summary small { margin-top: 3px; }
+.finder-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 14px; }
+.finder-mode small { flex: 1 1 240px; }
 .finder-tools {
   display: grid;
   grid-template-columns: repeat(4, minmax(0,1fr));

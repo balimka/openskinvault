@@ -892,5 +892,13 @@
   "Contracts": "合同",
   "Limited search. Other combinations may exist.": "搜索范围有限，可能还有其他组合。",
   "Up to 50 results. Locked, equipped, customized and Souvenir items are excluded.": "最多显示 50 个结果。已排除锁定、已装备、自定义和纪念品物品。",
-  "Deduct Steam sale fee from outcomes": "从产出物品价格中扣除 Steam 出售手续费"
+  "Deduct Steam sale fee from outcomes": "从产出物品价格中扣除 Steam 出售手续费",
+  "All items": "全部物品",
+  "With avg. paid": "有平均买入价",
+  "Without avg. paid": "无平均买入价",
+  "Scan mode": "扫描模式",
+  "Quick scan": "快速扫描",
+  "Deep Scan": "深度扫描",
+  "Optimizes collection mixes across wear ranges. Up to 60,000 combinations.": "根据磨损区间优化收藏品组合。最多检查 60,000 种组合。",
+  "Quick scan by price and float.": "按价格和磨损值快速扫描。"
 }

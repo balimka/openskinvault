@@ -297,6 +297,17 @@ app.once('browser-window-created', (_, win) => {
       })()`);
       await sleep(120);
     };
+    // Demo groups can all have partial costs. Make one demo row fully unpriced.
+    await click('.profit-entry .soft');
+    await js("const scope=document.querySelector('.cost-editor select');scope.value='all';scope.dispatchEvent(new Event('change',{bubbles:true}));true");
+    await click('.cost-editor .soft');
+    for (const mode of ['with','without','all']) {
+      await preference('Avg. paid', mode);
+      const values = await js("Array.from(document.querySelectorAll('.profit-entry .profit-row'),row=>row.children[2].innerText)");
+      assert(values.length > 0, 'No demo rows for '+ mode);
+      if (mode!=='all') assert(values.every(value=>(value==='—')===(mode==='without')), 'Avg. paid row filter');
+      if(mode==='without') await capture('profit-no-average');
+    }
     await click('nav.lower button');
     await preference('Theme', 'dark');
     const languages = require('../electron/languages.json');
@@ -363,6 +374,10 @@ app.once('browser-window-created', (_, win) => {
     await check('Full input cost · Steam sale fee deducted');
     await check('Worst result');
     assert.equal(await js("document.querySelectorAll('.finder-row').length"), 1);
+    await click('.finder-deep');
+    await waitForElement('.finder-load');
+    assert(await js("document.querySelector('.finder-deep').getAttribute('aria-pressed')==='true'"));
+    await check('Optimizes collection mixes across wear ranges. Up to 60,000 combinations.');
     await capture('trade-finder');
     await js("const minChance=document.querySelectorAll('.finder-tools select')[2];minChance.value='75';minChance.dispatchEvent(new Event('change',{bubbles:true}));true");
     await waitForElement('.finder-empty');

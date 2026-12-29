@@ -68,15 +68,25 @@ export function TradeFinder(props: Props) {
   const [grade, setGrade] = useState('');
   const [minimum, setMinimum] = useState(0);
   const [sort, setSort] = useState('gain');
+  const [deep, setDeep] = useState(false);
+  const [progress, setProgress] = useState(0);
   const [retry, setRetry] = useState(0);
   const [result, setResult] = useState<{ key: string; data?: SearchResult }>();
-  const { key, rows, prices, missing, active } = useMemo(
+  const {
+    key: snapshotKey,
+    rows,
+    prices,
+    missing,
+    active,
+  } = useMemo(
     () => snapshot(props, location, grade),
     [all, index, props.book, props.feed, market, props.now, demo, location, grade]
   );
+  const key = (deep ? 'deep:' : 'quick:') + snapshotKey;
   const current = result?.key === key ? result : undefined;
   const data = current?.data;
   useEffect(() => {
+    setProgress(0);
     let stopped = false;
     let worker: Worker | undefined;
     function fail() {
@@ -100,11 +110,22 @@ export function TradeFinder(props: Props) {
       }
       worker = new Worker(new URL('./finder.worker.ts', import.meta.url), { type: 'module' });
       worker.onerror = fail;
-      worker.onmessage = (event: MessageEvent<SearchResult>) => {
-        if (!stopped) setResult({ key, data: event.data });
+      worker.onmessage = (event: MessageEvent<SearchResult | { progress: number }>) => {
+        if (stopped) return;
+        if ('progress' in event.data) {
+          setProgress(event.data.progress);
+          return;
+        }
+        setResult({ key, data: event.data });
         worker?.terminate();
       };
-      worker.postMessage({ rows, index: { pools: index.pools }, prices: quotes, steam: market === 'steam' });
+      worker.postMessage({
+        rows,
+        index: { pools: index.pools },
+        prices: quotes,
+        deep,
+        steam: market === 'steam',
+      });
     }
     void run().catch(fail);
     return () => {
@@ -137,7 +158,7 @@ export function TradeFinder(props: Props) {
         </div>
         <div>
           <small>{tr('Checked')}</small>
-          <strong>{data ? count(data.checked) : '—'}</strong>
+          <strong>{data ? count(data.checked) : deep && progress ? count(progress) : '—'}</strong>
         </div>
         <div>
           <small>{tr('Positive EV')}</small>
@@ -153,6 +174,26 @@ export function TradeFinder(props: Props) {
         </div>
       )}
       <section className="panel finder">
+        <div className="finder-mode">
+          <div className="tu-views" role="group" aria-label={tr('Scan mode')}>
+            <button type="button" className="soft" aria-pressed={!deep} onClick={() => setDeep(false)}>
+              {tr('Quick scan')}
+            </button>
+            <button
+              type="button"
+              className="soft finder-deep"
+              aria-pressed={deep}
+              onClick={() => setDeep(true)}
+            >
+              <ScanSearch size={16} /> {tr('Deep Scan')}
+            </button>
+          </div>
+          <small>
+            {deep
+              ? tr('Optimizes collection mixes across wear ranges. Up to 60,000 combinations.')
+              : tr('Quick scan by price and float.')}
+          </small>
+        </div>
         <div className="finder-tools">
           <select
             aria-label={tr('Item location')}
