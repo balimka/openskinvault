@@ -875,5 +875,22 @@
   "Quick tour": "Kurze Tour",
   "Sample items and prices": "Beispielgegenstände und -preise",
   "Exit demo": "Demo beenden",
-  "Select items and choose Move to… to send them to another unit. Keep one inventory slot free and check the destination before confirming.": "Markiere Gegenstände und wähle „Verschieben nach…“. Halte einen Inventarplatz frei und prüfe das Ziel vor dem Bestätigen."
+  "Select items and choose Move to… to send them to another unit. Keep one inventory slot free and check the destination before confirming.": "Markiere Gegenstände und wähle „Verschieben nach…“. Halte einen Inventarplatz frei und prüfe das Ziel vor dem Bestätigen.",
+  "Profit finder": "Gewinnsuche",
+  "Full input cost · Steam sale fee deducted": "Voller Einsatz · Steam-Verkaufsgebühr abgezogen",
+  "Checked": "Geprüft",
+  "Positive EV": "Positiver Erwartungswert",
+  "Chance of profit": "Gewinnchance",
+  "Estimates only. You can lose money. Results may share items. Loading a contract replaces your selection without moving or consuming skins.": "Schätzungen mit Verlustrisiko. Vorschläge können dieselben Gegenstände enthalten. Beim Laden wird deine Auswahl ersetzt, ohne Skins zu verschieben oder zu verbrauchen.",
+  "Checking combinations…": "Kombinationen werden geprüft…",
+  "Search unavailable.": "Suche nicht verfügbar.",
+  "No positive matches found. Try other filters or another market.": "Keine Treffer mit erwartetem Gewinn. Ändere die Filter oder den Markt.",
+  "In storage": "Eingelagert",
+  "Worst result": "Schlechtester Ausgang",
+  "Load in builder": "Im Editor laden",
+  "Items": "Gegenstände",
+  "Contracts": "Verträge",
+  "Limited search. Other combinations may exist.": "Begrenzte Suche. Weitere Kombinationen sind möglich.",
+  "Up to 50 results. Locked, equipped, customized and Souvenir items are excluded.": "Bis zu 50 Ergebnisse. Gesperrte, ausgerüstete, angepasste und Souvenir-Gegenstände sind ausgeschlossen.",
+  "Deduct Steam sale fee from outcomes": "Steam-Verkaufsgebühr vom Erlös abziehen"
 }

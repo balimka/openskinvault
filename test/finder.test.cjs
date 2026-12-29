@@ -1,0 +1,106 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { findTrades, safeInput, outcomePrice } = require('../src/finder.ts');
+const { forecast, poolNames } = require('../src/trade.ts');
+
+function skin(i, pool = 'a', tier = 5, wear = 0.1) {
+  return {
+    item: { id: String(i), name: 'Skin', marketName: 'Skin' },
+    trade: { quality: 4, st: false, wear },
+    src: { pool, min: 0, max: 1, tier, collection: pool },
+    location: 'Inventory',
+  };
+}
+const items = Array.from({ length: 5 }, (_, i) => skin(i));
+const output = (name) => ({ name, min: 0, max: 1, vanilla: true, st: true });
+const index = { pools: { a: [output('High'), output('Low')], b: [output('Other')] } };
+const prices = { Skin: 1, High: 12, Low: 2, Other: 3 };
+function scan(rows = items, quotes = prices, steam = false, data = index) {
+  return findTrades({ rows, prices: quotes, steam, index: data });
+}
+test('only positive expected profit, with chance and loss calculated separately', () => {
+  const [best] = scan().matches;
+  assert.equal(best.gain, 2);
+  assert.equal(best.chance, 0.5);
+  assert.equal(best.worst, -3);
+  assert.equal(best.cost, 5);
+  assert.equal(scan(items, { ...prices, High: 8 }).matches.length, 0);
+  assert.equal(scan(items, { ...prices, High: 8.2 }, true).matches.length, 0);
+  assert.equal(outcomePrice(0.03, true), 0.01);
+  assert.equal(outcomePrice(0.02, true), undefined);
+});
+test('incomplete and invalid quotes cannot manufacture profit', () => {
+  for (const bad of [0, -1, NaN, undefined, Infinity]) {
+    assert.equal(scan(items, { ...prices, Skin: bad }).matches.length, 0);
+    assert.equal(scan(items, { ...prices, Low: bad }).missing, 1);
+    assert.equal(scan(items, { ...prices, Low: bad }).matches.length, 0);
+  }
+});
+test('respect compatibility, distinct IDs, customization and restrictions', () => {
+  for (const extra of [items[0], skin(8, 'a', 4), { ...skin(9), trade: { wear: 0, st: true, quality: 9 } }])
+    assert.equal(scan([...items.slice(0, 4), extra]).matches.length, 0);
+  for (const patch of [
+    { trade: { extras: true } },
+    { trade: { quality: 12 } },
+    { item: { equipped: [{}] } },
+    { item: { tradableAfter: 501 } },
+    { item: { stickers: [{}] } },
+  ])
+    assert.equal(safeInput({ ...skin(1), ...patch }, 500), false);
+  assert(safeInput({ ...skin(1), unit: 'example' }, 500));
+});
+test('find mixed ten-item contracts and weight probabilities by collection', () => {
+  const rows = Array.from({ length: 10 }, (_, i) => skin(i, i < 7 ? 'a' : 'b', 4));
+  const [best] = scan(rows, { ...prices, High: 32 }).matches;
+  assert.equal(best.ids.length, 10);
+  assert.equal(best.chance, 0.35);
+  assert(Math.abs(best.gain - 2.8) < 1e-8);
+});
+test('small inventory matches brute force, respecting exact normalized float and StatTrak names', () => {
+  const rows = Array.from({ length: 7 }, (_, i) => skin(i, 'a', 5, i < 5 ? 0.12 : 0.4));
+  rows.forEach((x, i) => {
+    x.src.min = 0.1;
+    x.src.max = 0.6;
+    x.trade.st = true;
+    x.trade.quality = 9;
+    x.item.marketName = 'Input' + i;
+  });
+  const data = { pools: { a: [{ ...output('★ Knife'), vanilla: false }] } };
+  const quotes = Object.fromEntries(rows.map((x, i) => [x.item.marketName, 7 - i]));
+  for (const n of poolNames(data, rows[0])) quotes[n] = n.endsWith('(Factory New)') ? 50 : 18;
+  let max = 0;
+  for (let i = 0; i < 7; i++)
+    for (let j = i + 1; j < 7; j++) {
+      const subset = rows.filter((_, k) => k !== i && k !== j);
+      const result = forecast(subset, data)[0];
+      max = Math.max(max, quotes[result.name] - subset.reduce((s, x) => s + quotes[x.item.marketName], 0));
+    }
+  assert.equal(max, 25);
+  assert.equal(scan(rows, quotes, false, data).matches[0].gain, max);
+});
+test('large searches stay bounded and expose their limits', () => {
+  const rows = Array.from({ length: 10000 }, (_, i) => skin(i, i % 3 ? 'a' : 'b', 5, (i % 100) / 100));
+  const result = scan(rows);
+  assert(result.limited);
+  assert(result.checked > 0 && result.checked <= 12000);
+  assert(result.matches.length);
+});
+
+test('find an intermediate mix when the cheapest set misses a wear threshold', () => {
+  const rows = Array.from({ length: 24 }, (_, i) => skin(i, 'a', 5, i < 12 ? 0.1 : 0));
+  for (const [i, row] of rows.entries()) row.item.marketName = i < 12 ? 'Cheap' : 'Clean';
+  const data = { pools: { a: [{ ...output('Skin'), vanilla: false }] } };
+  const quotes = { Cheap: 1, Clean: 3, 'Skin (Factory New)': 10, 'Skin (Minimal Wear)': 4 };
+  assert.equal(scan(rows, quotes, false, data).matches[0].gain, 1);
+});
+test('finder labels are available in every app language', () => {
+  const fs = require('node:fs');
+  const source = fs.readFileSync(require.resolve('../src/TradeFinder.tsx'), 'utf8');
+  const keys = [...source.matchAll(/tr\('([^']+)'\)/g)].map((m) => m[1]);
+  assert(keys.length > 15);
+  for (const lang of Object.keys(require('../electron/languages.json')).slice(1)) {
+    const labels = require('../electron/locales/' + lang + '.json');
+    for (const key of [...keys, 'Deduct Steam sale fee from outcomes'])
+      assert(labels[key], lang + ' missing ' + key);
+  }
+});

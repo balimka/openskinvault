@@ -1,3 +1,4 @@
+import type { Market } from './model';
 import type { Picked, TradeIndex } from './trade';
 const phoenix = {
   name: 'AK-47 | Redline',
@@ -53,9 +54,9 @@ export const samples: Picked[] = Array.from({ length: 15 }, (_, i) => {
 });
 export function samplePrice(name: string) {
   return name.includes('Bayonet')
-    ? 520
+    ? 230
     : name.includes('Karambit')
-    ? 1450
+    ? 580
     : name.includes('Asiimov')
     ? 142
     : name.includes('Redline')
@@ -65,4 +66,10 @@ export function samplePrice(name: string) {
     : name.includes('Antique')
     ? 16
     : 65;
+}
+
+export function demoQuote(name: string, market: Market) {
+  return Math.round(samplePrice(name) * {
+    steam: 100, csfloat: 83, buff163: 77, skinport: 87, csmoney: 91,
+  }[market]) / 100;
 }

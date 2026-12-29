@@ -875,5 +875,22 @@
   "Quick tour": "Szybki samouczek",
   "Sample items and prices": "Przykładowe przedmioty i ceny",
   "Exit demo": "Zamknij demo",
-  "Select items and choose Move to… to send them to another unit. Keep one inventory slot free and check the destination before confirming.": "Zaznacz przedmioty i wybierz „Przenieś do…”. Zostaw jedno wolne miejsce w ekwipunku i sprawdź cel przed potwierdzeniem."
+  "Select items and choose Move to… to send them to another unit. Keep one inventory slot free and check the destination before confirming.": "Zaznacz przedmioty i wybierz „Przenieś do…”. Zostaw jedno wolne miejsce w ekwipunku i sprawdź cel przed potwierdzeniem.",
+  "Profit finder": "Szukaj zysku",
+  "Full input cost · Steam sale fee deducted": "Pełny koszt przedmiotów · Po prowizji Steam od sprzedaży",
+  "Checked": "Sprawdzono",
+  "Positive EV": "Dodatnia wartość oczekiwana",
+  "Chance of profit": "Szansa na zysk",
+  "Estimates only. You can lose money. Results may share items. Loading a contract replaces your selection without moving or consuming skins.": "To szacunki. Możesz stracić pieniądze. Sugestie mogą zawierać te same przedmioty. Wczytanie zastępuje wybór bez przenoszenia ani zużywania skinów.",
+  "Checking combinations…": "Sprawdzanie kombinacji…",
+  "Search unavailable.": "Wyszukiwanie niedostępne.",
+  "No positive matches found. Try other filters or another market.": "Nie znaleziono kontraktów z oczekiwanym zyskiem. Zmień filtry lub rynek.",
+  "In storage": "W schowku",
+  "Worst result": "Najgorszy wynik",
+  "Load in builder": "Wczytaj w kreatorze",
+  "Items": "Przedmioty",
+  "Contracts": "Kontrakty",
+  "Limited search. Other combinations may exist.": "Ograniczone wyszukiwanie. Możliwe są inne kombinacje.",
+  "Up to 50 results. Locked, equipped, customized and Souvenir items are excluded.": "Do 50 wyników. Pomijamy przedmioty z blokadą, wyposażone, zmodyfikowane i pamiątkowe.",
+  "Deduct Steam sale fee from outcomes": "Odlicz prowizję Steam od sprzedaży wyniku"
 }

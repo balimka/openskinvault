@@ -875,5 +875,22 @@
   "Quick tour": "Краткий обзор",
   "Sample items and prices": "Примеры предметов и цен",
   "Exit demo": "Выйти из демо",
-  "Select items and choose Move to… to send them to another unit. Keep one inventory slot free and check the destination before confirming.": "Выберите предметы и нажмите «Переместить в…». Оставьте одно свободное место в инвентаре и проверьте хранилище перед подтверждением."
+  "Select items and choose Move to… to send them to another unit. Keep one inventory slot free and check the destination before confirming.": "Выберите предметы и нажмите «Переместить в…». Оставьте одно свободное место в инвентаре и проверьте хранилище перед подтверждением.",
+  "Profit finder": "Kâr arama",
+  "Full input cost · Steam sale fee deducted": "Tam girdi maliyeti · Steam satış ücreti düşüldü",
+  "Checked": "İncelenen",
+  "Positive EV": "Pozitif beklenen değer",
+  "Chance of profit": "Kâr olasılığı",
+  "Estimates only. You can lose money. Results may share items. Loading a contract replaces your selection without moving or consuming skins.": "Sonuçlar tahminidir. Zarar edebilirsin. Öneriler aynı eşyaları içerebilir. Sözleşmeyi yüklemek seçimini değiştirir, kaplamalar taşınmaz veya tüketilmez.",
+  "Checking combinations…": "Kombinasyonlar inceleniyor…",
+  "Search unavailable.": "Arama kullanılamıyor.",
+  "No positive matches found. Try other filters or another market.": "Beklenen kârı pozitif olan sözleşme bulunamadı. Filtreleri veya pazarı değiştir.",
+  "In storage": "Depoda",
+  "Worst result": "En kötü sonuç",
+  "Load in builder": "Düzenleyiciye yükle",
+  "Items": "Eşyalar",
+  "Contracts": "Sözleşmeler",
+  "Limited search. Other combinations may exist.": "Arama sınırlı. Başka kombinasyonlar da olabilir.",
+  "Up to 50 results. Locked, equipped, customized and Souvenir items are excluded.": "En fazla 50 sonuç. Kilitli, kuşanılmış, özelleştirilmiş ve hatıra eşyaları hariç tutulur.",
+  "Deduct Steam sale fee from outcomes": "Sonuçlardan Steam satış ücretini düş"
 }

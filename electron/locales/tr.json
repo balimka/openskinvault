@@ -875,5 +875,22 @@
   "Quick tour": "Kısa tur",
   "Sample items and prices": "Örnek eşyalar ve fiyatlar",
   "Exit demo": "Demodan çık",
-  "Select items and choose Move to… to send them to another unit. Keep one inventory slot free and check the destination before confirming.": "Eşyaları seçip “Şuraya taşı…” düğmesine bas. Envanterde bir boş yer bırak ve onaylamadan önce hedefi kontrol et."
+  "Select items and choose Move to… to send them to another unit. Keep one inventory slot free and check the destination before confirming.": "Eşyaları seçip “Şuraya taşı…” düğmesine bas. Envanterde bir boş yer bırak ve onaylamadan önce hedefi kontrol et.",
+  "Profit finder": "Поиск прибыли",
+  "Full input cost · Steam sale fee deducted": "Полная стоимость предметов · За вычетом комиссии Steam за продажу",
+  "Checked": "Проверено",
+  "Positive EV": "С ожидаемой прибылью",
+  "Chance of profit": "Шанс прибыли",
+  "Estimates only. You can lose money. Results may share items. Loading a contract replaces your selection without moving or consuming skins.": "Это оценки. Возможны убытки. Варианты могут содержать одни и те же предметы. Загрузка заменит выбор без перемещения или расходования скинов.",
+  "Checking combinations…": "Проверка комбинаций…",
+  "Search unavailable.": "Поиск недоступен.",
+  "No positive matches found. Try other filters or another market.": "Контрактов с ожидаемой прибылью не найдено. Измените фильтры или площадку.",
+  "In storage": "На хранении",
+  "Worst result": "Худший исход",
+  "Load in builder": "Открыть в редакторе",
+  "Items": "Предметы",
+  "Contracts": "Контракты",
+  "Limited search. Other combinations may exist.": "Поиск ограничен. Возможны другие комбинации.",
+  "Up to 50 results. Locked, equipped, customized and Souvenir items are excluded.": "До 50 результатов. Исключены заблокированные, экипированные, изменённые и сувенирные предметы.",
+  "Deduct Steam sale fee from outcomes": "Вычесть комиссию Steam при продаже результата"
 }

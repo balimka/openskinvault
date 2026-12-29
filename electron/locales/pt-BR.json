@@ -875,5 +875,22 @@
   "Quick tour": "Tour rápido",
   "Sample items and prices": "Itens e preços de exemplo",
   "Exit demo": "Sair da demo",
-  "Select items and choose Move to… to send them to another unit. Keep one inventory slot free and check the destination before confirming.": "Selecione os itens e escolha “Mover para…”. Deixe uma vaga no inventário e confira o destino antes de confirmar."
+  "Select items and choose Move to… to send them to another unit. Keep one inventory slot free and check the destination before confirming.": "Selecione os itens e escolha “Mover para…”. Deixe uma vaga no inventário e confira o destino antes de confirmar.",
+  "Profit finder": "Busca de lucro",
+  "Full input cost · Steam sale fee deducted": "Custo integral dos itens · Descontada a taxa de venda do Steam",
+  "Checked": "Verificados",
+  "Positive EV": "Valor esperado positivo",
+  "Chance of profit": "Chance de lucro",
+  "Estimates only. You can lose money. Results may share items. Loading a contract replaces your selection without moving or consuming skins.": "São estimativas. Você pode perder dinheiro. As sugestões podem compartilhar itens. Carregar um contrato substitui a seleção sem mover nem consumir skins.",
+  "Checking combinations…": "Verificando combinações…",
+  "Search unavailable.": "Busca indisponível.",
+  "No positive matches found. Try other filters or another market.": "Nenhum contrato com lucro esperado. Tente outros filtros ou outro mercado.",
+  "In storage": "No depósito",
+  "Worst result": "Pior resultado",
+  "Load in builder": "Abrir no editor",
+  "Items": "Itens",
+  "Contracts": "Contratos",
+  "Limited search. Other combinations may exist.": "Busca limitada. Pode haver outras combinações.",
+  "Up to 50 results. Locked, equipped, customized and Souvenir items are excluded.": "Até 50 resultados. Itens bloqueados, equipados, personalizados e de lembrança ficam de fora.",
+  "Deduct Steam sale fee from outcomes": "Descontar a taxa de venda do Steam dos resultados"
 }

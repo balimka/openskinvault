@@ -875,5 +875,22 @@
   "Quick tour": "Кратка обиколка",
   "Sample items and prices": "Примерни предмети и цени",
   "Exit demo": "Изход от демото",
-  "Select items and choose Move to… to send them to another unit. Keep one inventory slot free and check the destination before confirming.": "Избери предметите и натисни „Премести в…“. Остави едно свободно място в инвентара и провери целевия склад преди потвърждение."
+  "Select items and choose Move to… to send them to another unit. Keep one inventory slot free and check the destination before confirming.": "Избери предметите и натисни „Премести в…“. Остави едно свободно място в инвентара и провери целевия склад преди потвърждение.",
+  "Profit finder": "Търсене на печалба",
+  "Full input cost · Steam sale fee deducted": "Пълна цена на предметите · След таксата за продажба в Steam",
+  "Checked": "Проверени",
+  "Positive EV": "С очаквана печалба",
+  "Chance of profit": "Шанс за печалба",
+  "Estimates only. You can lose money. Results may share items. Loading a contract replaces your selection without moving or consuming skins.": "Прогнозите не гарантират печалба. Един скин може да участва в няколко предложения. Зареждането заменя избора ти, без да мести или изразходва скинове.",
+  "Checking combinations…": "Проверявам комбинациите…",
+  "Search unavailable.": "Търсенето е недостъпно.",
+  "No positive matches found. Try other filters or another market.": "Няма намерени договори с очаквана печалба. Пробвай други филтри или пазар.",
+  "In storage": "В склад",
+  "Worst result": "Най-лош резултат",
+  "Load in builder": "Зареди в редактора",
+  "Items": "Предмети",
+  "Contracts": "Договори",
+  "Limited search. Other combinations may exist.": "Търсенето е ограничено. Възможни са и други комбинации.",
+  "Up to 50 results. Locked, equipped, customized and Souvenir items are excluded.": "До 50 резултата. Пропускаме заключени, екипирани, персонализирани и сувенирни предмети.",
+  "Deduct Steam sale fee from outcomes": "Приспадай таксата на Steam от цената на всеки резултат"
 }

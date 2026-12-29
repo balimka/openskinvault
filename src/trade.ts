@@ -56,6 +56,24 @@ function exterior(f: number) {
     ? 'Well-Worn'
     : 'Battle-Scarred';
 }
+function outputName(o: Output, st: boolean, float?: number) {
+  const star = o.name.startsWith('★ ') ? '★ ' : '';
+  return star + (st ? 'StatTrak™ ' : '') + o.name.slice(star.length) +
+    (float === undefined ? '' : ' (' + exterior(float) + ')');
+}
+
+// All market names reachable by this pool, independent of the final average float.
+export function poolNames(index: TradeIndex, { src, trade }: Picked) {
+  const names = new Set<string>();
+  for (const o of index.pools[src.pool] ?? []) {
+    if (trade.st && !o.st) continue;
+    if (o.vanilla) names.add(outputName(o, trade.st));
+    else for (const f of [o.min, 0.07, 0.15, 0.38, 0.45, o.max])
+      if (f >= o.min && f <= o.max) names.add(outputName(o, trade.st, f));
+  }
+  return names;
+}
+
 export function forecast(items: Picked[], index: TradeIndex): Outcome[] {
   const first = items[0];
   if (
@@ -79,12 +97,7 @@ export function forecast(items: Picked[], index: TradeIndex): Outcome[] {
     if (!outputs?.length) return [];
     for (const o of outputs) {
       const float = o.vanilla ? undefined : o.min + average * (o.max - o.min);
-      const star = o.name.startsWith('★ ') ? '★ ' : '';
-      const name =
-        star +
-        (first.trade.st ? 'StatTrak™ ' : '') +
-        o.name.slice(star.length) +
-        (float === undefined ? '' : ' (' + exterior(float) + ')');
+      const name = outputName(o, first.trade.st, float);
       const chance = (results.get(name)?.chance ?? 0) + n / items.length / outputs.length;
       results.set(name, { name, float, chance });
     }

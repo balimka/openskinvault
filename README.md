@@ -153,6 +153,12 @@ Open **Trade Ups** in demo mode to experiment with sample prices and a limited s
 
 The tab caches public [CSGO-API](https://github.com/ByMykel/CSGO-API) collection metadata for 24 hours. Outcome prices use existing local market data. Execution is experimental and tested with a simulated coordinator.
 
+**Trade Ups → Profit finder** checks owned skins in Inventory and loaded storage units. It excludes locked, equipped, customized and Souvenir items. Select a market, location, rarity and minimum probability of profit. Sort up to 50 suggestions by expected profit, ROI or chance of profit. **Load in builder** replaces your selection. It never withdraws skins or submits a contract.
+
+The finder subtracts the full market cost of inputs from the probability-weighted value of the outcomes. For Steam, it first deducts the estimated sale fee from each possible output. Other markets show gross values before fees. Builder uses the same setting when you load a suggestion. The finder uses cached prices, which can include estimates, and skips contracts missing any price. Positive expected profit can still mean a loss on a single contract. Results can overlap, so their profits cannot be added together.
+
+For small groups of compatible skins the search checks every combination. For larger groups it samples by price and normalized wear, including single collections and pairs, with a limit of 12,000 evaluations. A limited search can miss profitable contracts.
+
 **Trade Ups → History** shows new contracts confirmed through OpenSkinVault on this device. Expand a result to see the consumed items, asset IDs, floats and pattern seeds when available. The local `trade-ups.sqlite` file keeps each Steam account's records separate. Earlier contracts are not imported. Price history backups exclude this file.
 
 ## How to read the numbers

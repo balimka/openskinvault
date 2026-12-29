@@ -5,9 +5,11 @@ import { type State, type Market, type Catalog, type Item, marketNames, timestam
 import { useCurrency } from './useCurrency';
 import { MarketSelect } from './Price';
 import { RollingNumber } from './RollingNumber';
-import { TradeHistory, TradeViews } from './TradeHistory';
+import { TradeFinder } from './TradeFinder';
+import { outcomePrice } from './finder';
+import { TradeHistory, TradeViews, type TradeView } from './TradeHistory';
 import { forecast, valueContract, candidates, size, fits, type TradeIndex, type Picked } from './trade';
-import { example, samplePrice, samples } from './tradeDemo';
+import { example, demoQuote, samples } from './tradeDemo';
 import './trade.css';
 
 type Props = {
@@ -93,7 +95,8 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState('');
   const [result, setResult] = useState<string | Receipt>('');
-  const [showHistory, setShowHistory] = useState(false);
+  const [view, setView] = useState<TradeView>('builder');
+  const [deductFees, setDeductFees] = useState(false);
   const [market, setMarket] = useState(primary);
   const [ids, setIds] = useState<string[]>(demo ? samples.slice(0, 10).map((x) => x.item.id) : []);
   const [query, setQuery] = useState('');
@@ -158,24 +161,26 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
     };
   }, [market, quoteKey, demo, names, feed?.fetched]);
   function price(name: string) {
-    if (demo) return Math.round(samplePrice(name) * {
-      steam: 100, csfloat: 83, buff163: 77, skinport: 87, csmoney: 91,
-    }[market]) / 100;
+    if (demo) return demoQuote(name, market);
     return (
       books[market][name]?.value ??
       (quotes?.key === quoteKey && quotes.data.expires > now ? quotes.data.prices[name] : undefined)
     );
   }
   const inputPrice = (x: Picked) => (x.item.marketName ? price(x.item.marketName) : undefined);
-  const priced = outcomes.map((x) => ({ ...x, price: price(x.name) }));
+  const net = market === 'steam' && deductFees;
+  const basis = net ? tr('Full input cost · Steam sale fee deducted') : tr('before fees');
+  const priced = outcomes.map((x) => ({ ...x, price: outcomePrice(price(x.name), net) }));
   const { cost, expected, gain } = valueContract(picks.map(inputPrice), priced);
   const ready = !!outcomes.length;
   const canAct = !demo && !!account && state.status === 'connected' && !busy;
   const stamp = JSON.stringify([
     index?.at,
     market,
+    net,
     picks.map((x) => [x.item.id, x.unit, x.item.name, x.trade, inputPrice(x)]),
     priced,
+    net && outcomes.map(x=>price(x.name)),
   ]);
   const validReview = stamp === review && ready && canAct && !stored.length;
   const filtered = all
@@ -233,8 +238,8 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
       }
     });
   }
-  const tabs = <TradeViews history={showHistory} busy={busy} onChange={setShowHistory} />;
-  if (showHistory)
+  const tabs = <TradeViews view={view} busy={busy} onChange={setView} />;
+  if (view === 'history')
     return <div className="tu">{tabs}<TradeHistory account={account} demo={demo} /></div>;
   if (!index)
     return (
@@ -250,6 +255,23 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
       </div>
       </div>
     );
+  if (view === 'finder') return <div className="tu">
+    {tabs}
+    <TradeFinder all={all} index={index} book={books[market]} feed={feed} now={now}
+      busy={busy} demo={demo} market={market} change={setMarket}
+      load={selection => {
+        setIds(selection);
+        setSource('');
+        setGrade('');
+        setQuery('');
+        setResult('');
+        setConsent(false);
+        setReview('');
+        setDeductFees(market === 'steam');
+        setView('builder');
+        window.scrollTo(0,0);
+      }}/>
+  </div>;
   return (
     <div className="tu">
       {tabs}
@@ -290,6 +312,10 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
         </div>
         <MarketSelect label={tr('Trade-up market')} market={market} change={setMarket} />
       </section>
+      {market === 'steam' && (
+        <label className="tu-fees"><input type="checkbox" checked={deductFees} disabled={busy}
+          onChange={e=>setDeductFees(e.target.checked)}/>{tr('Deduct Steam sale fee from outcomes')}</label>
+      )}
       {!!index.excluded && (
         <div className="tu-note" role="status">
           {tr('Some collections are unavailable because their outcome data is incomplete. Only complete contracts are shown.')}
@@ -482,7 +508,7 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
                         100 * priced.reduce((total, x) => total + (x.price! > cost ? x.chance : 0), 0)
                       )}
                     </b>{' '}
-                    {tr('before fees')}
+                    {basis}
                   </p>
                 )}
                 <div className="tu-results">
@@ -506,7 +532,7 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
               </>
             )}
             <p>
-              {tr('Estimates before fees. Each input has equal weight, split across its collection’s eligible finishes. Phases share a listing. Rare odds, float boundaries and prices may differ in CS2.')}
+              {net ? basis : tr('Estimates before fees. Each input has equal weight, split across its collection’s eligible finishes. Phases share a listing. Rare odds, float boundaries and prices may differ in CS2.')}
             </p>
             {!demo && (
               <small>
@@ -526,7 +552,7 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
         </div>
         <p>
           {state.account?.name} · {marketNames[market]} {tr('· Input cost')} {money(cost)} {tr('· Expected profit')}{' '}
-          {money(gain)}
+          {money(gain)} · {basis}
         </p>
         <div className="tu-confirm-list">
           {picks.map((x) => (

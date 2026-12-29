@@ -875,5 +875,22 @@
   "Quick tour": "快速引导",
   "Sample items and prices": "示例物品和价格",
   "Exit demo": "退出演示",
-  "Select items and choose Move to… to send them to another unit. Keep one inventory slot free and check the destination before confirming.": "选中物品后点击“移至…”转移到其他储存组件。请在库存中预留一个空位，并在确认前核对目标。"
+  "Select items and choose Move to… to send them to another unit. Keep one inventory slot free and check the destination before confirming.": "选中物品后点击“移至…”转移到其他储存组件。请在库存中预留一个空位，并在确认前核对目标。",
+  "Profit finder": "盈利筛选",
+  "Full input cost · Steam sale fee deducted": "按投入物品全价计算 · 已扣除 Steam 出售手续费",
+  "Checked": "已检查",
+  "Positive EV": "正期望收益",
+  "Chance of profit": "盈利概率",
+  "Estimates only. You can lose money. Results may share items. Loading a contract replaces your selection without moving or consuming skins.": "仅供估算，可能亏损。不同方案可能使用相同物品。载入方案会替换当前选择，不会移动或消耗皮肤。",
+  "Checking combinations…": "正在检查组合…",
+  "Search unavailable.": "搜索暂不可用。",
+  "No positive matches found. Try other filters or another market.": "未找到期望收益为正的合同。请尝试其他筛选条件或市场。",
+  "In storage": "在储存组件中",
+  "Worst result": "最差结果",
+  "Load in builder": "载入编辑器",
+  "Items": "物品",
+  "Contracts": "合同",
+  "Limited search. Other combinations may exist.": "搜索范围有限，可能还有其他组合。",
+  "Up to 50 results. Locked, equipped, customized and Souvenir items are excluded.": "最多显示 50 个结果。已排除锁定、已装备、自定义和纪念品物品。",
+  "Deduct Steam sale fee from outcomes": "从产出物品价格中扣除 Steam 出售手续费"
 }

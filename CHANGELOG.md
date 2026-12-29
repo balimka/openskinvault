@@ -8,6 +8,7 @@ The entries under Unreleased describe the development build. Dates refer to publ
 
 ### Added
 
+- Search for trade-ups with positive estimated profit across Inventory and loaded storage units. Filter by location, rarity and profit probability, then load the inputs into Builder for manual review. Steam estimates in the finder deduct the output sale fee.
 - Start with a skippable walkthrough available in eight languages. Replay it from the home screen or Settings.
 
 ### Changed

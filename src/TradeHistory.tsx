@@ -1,6 +1,6 @@
 import { tr } from './i18n';
 import { useEffect, useState } from 'react';
-import { ChevronDown, FlaskConical, History, ImageOff } from 'lucide-react';
+import { ChevronDown, FlaskConical, History, ImageOff, ScanSearch } from 'lucide-react';
 import { fullTimestamp, type Item, type TradeEntry } from './model';
 import { example, samples } from './tradeDemo';
 import { forecast } from './trade';
@@ -89,13 +89,17 @@ export function TradeHistory({ account, demo }: { account?: string; demo: boolea
   );
 }
 
-export function TradeViews({ history, busy, onChange }: { history: boolean; busy: boolean; onChange: (value: boolean) => void }) {
+export type TradeView = 'builder' | 'finder' | 'history';
+export function TradeViews({ view, busy, onChange }: { view: TradeView; busy: boolean; onChange: (value: TradeView) => void }) {
   return (
     <div className="tu-views" role="group" aria-label={tr('Trade-up view')}>
-      <button className="soft" aria-pressed={!history} disabled={busy} onClick={() => onChange(false)}>
+      <button className="soft" aria-pressed={view==='builder'} disabled={busy} onClick={() => onChange('builder')}>
         <FlaskConical size={15} /> {tr('Builder')}
       </button>
-      <button className="soft" aria-pressed={history} disabled={busy} onClick={() => onChange(true)}>
+      <button className="soft" aria-pressed={view==='finder'} disabled={busy} onClick={() => onChange('finder')}>
+        <ScanSearch size={15} /> {tr('Profit finder')}
+      </button>
+      <button className="soft" aria-pressed={view==='history'} disabled={busy} onClick={() => onChange('history')}>
         <History size={15} /> {tr('History')}
       </button>
     </div>

@@ -65,6 +65,13 @@ app.once('browser-window-created', (_, win) => {
     await sleep(130);
     await waitForNavigation();
   };
+  async function waitForElement(selector) {
+    for(let i=0;i<50;i++) {
+      if (await js('!!document.querySelector('+JSON.stringify(selector)+')')) return;
+      await sleep(100);
+    }
+    throw Error('Timed out waiting for '+selector);
+  }
   const check = async (text) =>
     assert(await js('document.body.innerText.includes(' + JSON.stringify(text) + ')'), text);
   async function openMenu(selector) {
@@ -350,6 +357,25 @@ app.once('browser-window-created', (_, win) => {
     assert(await js("document.querySelector('.tu-review').disabled"));
     win.setContentSize(1440,1010);
     await capture('trade-ups');
+    await click('.tu-views button:nth-child(2)');
+    await waitForElement('.finder-load');
+    await check('Load in builder');
+    await check('Full input cost · Steam sale fee deducted');
+    await check('Worst result');
+    assert.equal(await js("document.querySelectorAll('.finder-row').length"), 1);
+    await capture('trade-finder');
+    await js("const minChance=document.querySelectorAll('.finder-tools select')[2];minChance.value='75';minChance.dispatchEvent(new Event('change',{bubbles:true}));true");
+    await waitForElement('.finder-empty');
+    await check('No positive matches found. Try other filters or another market.');
+    await js("minChance.value='50';minChance.dispatchEvent(new Event('change',{bubbles:true}));true");
+    await waitForElement('.finder-load');
+    win.setContentSize(1024,700);
+    await capture('trade-finder-compact');
+    await click('.finder-load');
+    await check('Covert contract');
+    assert(await js("document.querySelector('.tu-fees input').checked && document.querySelector('.tu-review').disabled"));
+    await click('.tu-fees input');
+    win.setContentSize(1440,1010);
     await click('.tu-views button:last-child');
     await click('.tu-history summary');
     await check('Trade-up history');
@@ -929,14 +955,14 @@ app.once('browser-window-created', (_, win) => {
     await sleep(140);
     await check('Refreshing inventory…');
     finishMoves();
-    await sleep(160);
+    await waitForElement('.move-result');
     await check('Transfer complete');
     await check('Completed test batch.');
     await click('.move-result button');
     await click('nav button:nth-child(3)');
     await backgroundMove();
     failMoves();
-    await sleep(160);
+    await waitForElement('.move-result');
     await check('Transfer interrupted');
     await check('Item location changed after 0 confirmed moves.');
     await click('.move-result button');
@@ -990,7 +1016,14 @@ app.once('browser-window-created', (_, win) => {
     sendTradeState();
     await sleep(220);
     await click('nav button:nth-child(6)');
-    for (let i = 1; i <= 5; i++) await click('.tu-list button:nth-child(' + i + ')');
+    await click('.tu-views button:nth-child(2)');
+    await waitForElement('.finder-load');
+    await check('Load in builder');
+    assert.equal(confirmations.length, 0);
+    await click('.finder-load');
+    await check('Covert contract');
+    assert.equal(confirmations.length, 0);
+    await click('.tu-fees input');
     await check('€44.00');
     await click('.tu-review');
     await click('dialog[open] input');
@@ -998,7 +1031,7 @@ app.once('browser-window-created', (_, win) => {
     sendTradeState();
     await sleep(350);
     await check('€49.00');
-    assert.equal(quoteRequests, 2);
+    assert.equal(quoteRequests, 3);
     assert(await js("document.querySelector('dialog[open] .tu-review').disabled"));
     await click('dialog[open] .tu-head button');
     await click('.tu-review');
