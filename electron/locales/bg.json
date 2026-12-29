@@ -910,5 +910,21 @@
   "Keeps the highest ranked contracts first. Each item is used at most once.": "Първо се избират договорите начело на списъка. Всяка бройка участва само веднъж.",
   "Contracts may share items.": "Един предмет може да участва в няколко договора.",
   "Estimated after sale fees. Withdrawal fees excluded. Losses are possible. Loading replaces your selection only.": "Прогноза след таксата за продажба, без такси за теглене. Възможна е загуба. Зареждането само заменя избора ти.",
-  "Avg. fee": "Средна такса"
+  "Avg. fee": "Средна такса",
+  "Portfolio Optimizer": "Оптимизатор на портфейла",
+  "Finds groups of contracts with the highest combined expected profit. Each item is used once at most.": "Търси групата договори с най-висока обща очаквана печалба. Всеки предмет участва най-много веднъж.",
+  "Improvement": "Подобрение",
+  "Optimization limit reached. Showing the best group found.": "Достигнат е лимитът за търсене. Показваме най-добрата намерена група.",
+  "Best group among the combinations checked.": "Най-добрата група сред проверените комбинации.",
+  "Locked, equipped, customized and Souvenir items are excluded.": "Пропускаме заключени, екипирани, персонализирани и сувенирни предмети.",
+  "Cross-Market Optimizer": "Оптимизатор между пазари",
+  "Include Steam Wallet credit": "Включи баланс в Steam Wallet",
+  "Best net sale per outcome": "Най-добра нетна цена за всеки резултат",
+  "Strategy": "Стратегия",
+  "Max Profit": "Макс. печалба",
+  "Max ROI": "Макс. ROI",
+  "Low Risk": "Нисък риск",
+  "Difference": "Разлика",
+  "Risk": "Риск",
+  "Each item is used at most once. Risk is the chance of at least one losing contract.": "Всеки предмет участва най-много веднъж. Рискът е вероятността поне един договор да е на загуба."
 }

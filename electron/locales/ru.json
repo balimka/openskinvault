@@ -910,5 +910,21 @@
   "Keeps the highest ranked contracts first. Each item is used at most once.": "Üst sıradaki sözleşmeler önceliklidir. Her eşya en fazla bir kez kullanılır.",
   "Contracts may share items.": "Sözleşmeler aynı eşyaları içerebilir.",
   "Estimated after sale fees. Withdrawal fees excluded. Losses are possible. Loading replaces your selection only.": "Satış ücreti düşülür, para çekme ücretleri hariçtir. Zarar edebilirsin. Yüklemek yalnızca seçimini değiştirir.",
-  "Avg. fee": "Ort. ücret"
+  "Avg. fee": "Ort. ücret",
+  "Portfolio Optimizer": "Оптимизатор портфеля",
+  "Finds groups of contracts with the highest combined expected profit. Each item is used once at most.": "Ищет группу контрактов с наибольшей суммарной ожидаемой прибылью. Каждый предмет используется не более одного раза.",
+  "Improvement": "Прирост",
+  "Optimization limit reached. Showing the best group found.": "Достигнут лимит поиска. Показана лучшая найденная группа.",
+  "Best group among the combinations checked.": "Лучшая группа среди проверенных комбинаций.",
+  "Locked, equipped, customized and Souvenir items are excluded.": "Заблокированные, экипированные, изменённые и сувенирные предметы исключены.",
+  "Cross-Market Optimizer": "Оптимизация по площадкам",
+  "Include Steam Wallet credit": "Учитывать средства кошелька Steam",
+  "Best net sale per outcome": "Лучшая цена после комиссии для каждого результата",
+  "Strategy": "Стратегия",
+  "Max Profit": "Макс. прибыль",
+  "Max ROI": "Макс. ROI",
+  "Low Risk": "Низкий риск",
+  "Difference": "Разница",
+  "Risk": "Риск",
+  "Each item is used at most once. Risk is the chance of at least one losing contract.": "Каждый предмет используется не более одного раза. Риск — вероятность убытка хотя бы по одному контракту."
 }

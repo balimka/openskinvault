@@ -446,6 +446,33 @@
 .finder-distinct label { cursor: pointer; font-weight: 650; }
 .finder-distinct input { margin: 0; width: 16px; height: 16px; accent-color: var(--positive); }
 .finder-distinct b { margin-inline-start: auto; color: var(--positive); }
+.plan-options, .plan-options label, .plan-exits > div {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+}
+.plan-options { gap: 12px 22px; margin-bottom: 16px; }
+.plan-options label { cursor: pointer; font-size: 13px; font-weight: 650; }
+.plan-options input { margin: 0; width: 16px; height: 16px; accent-color: var(--positive); }
+.plan-choices { display: grid; grid-template-columns: repeat(auto-fit,minmax(168px,1fr)); gap: 10px; margin-top: 16px; }
+.plan-choices button.soft { display: grid; gap: 6px; justify-content: stretch; text-align: left; padding: 14px; border-radius: 16px; white-space: normal; height: auto; border: 1px solid var(--rule); }
+.plan-choices button[aria-pressed=true] { border-color: var(--positive); box-shadow: inset 0 0 0 1px var(--positive); }
+.plan-choices button[aria-pressed=true] span { color: #002340; background: var(--lime); }
+.plan-choices span { justify-self: start; border-radius: 20px; padding: 3px 8px; font-size: 13px; }
+.plan-choices b { font-size: 20px; }
+.plan-exits { grid-column: 1/-1; font-size: 13px; }
+.plan-exits summary { cursor: pointer; font-weight: 650; }
+.plan-exits > div { justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--rule); }
+.finder-comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  background: var(--paper);
+}
+.finder-comparison > div { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; }
+.finder-comparison b { font-size: 19px; font-variant-numeric: tabular-nums; }
 .finder-empty { padding: 38px 12px; justify-content: center; font-weight: 600; }
 .finder-row {
   border-top: 1px solid var(--rule);

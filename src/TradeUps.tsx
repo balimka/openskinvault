@@ -3,10 +3,11 @@ import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUpFromLine, ArrowUpRight, Check, FlaskConical, ImageOff, Plus, Search, X } from 'lucide-react';
 import { type State, type Market, type Catalog, type Item, marketNames, timestamp, percentLabel } from './model';
 import { useCurrency } from './useCurrency';
-import { MarketSelect } from './Price';
+import { MarketSelect, useMarketNames } from './Price';
 import { RollingNumber } from './RollingNumber';
 import { TradeFinder } from './TradeFinder';
-import { feeLabels, feeSchedule, outcomePrice } from './finder';
+import { quoteSnapshot, readSheets } from './marketSheets';
+import { bestExits, type ExitBook, feeLabels, feeSchedule, outcomePrice } from './finder';
 import { TradeHistory, TradeViews, type TradeView } from './TradeHistory';
 import { forecast, valueContract, candidates, size, fits, type TradeIndex, type Picked } from './trade';
 import { example, demoQuote, samples } from './tradeDemo';
@@ -97,6 +98,9 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
   const [result, setResult] = useState<string | Receipt>('');
   const [view, setView] = useState<TradeView>('builder');
   const [unique, setUnique] = useState(false);
+  const [routeMode,setRouteMode]=useState<'off'|'cash'|'wallet'>('off');
+  const [routes,setRoutes]=useState<{key:string;exits:ExitBook}>();
+  const labels=useMarketNames();
   const [deductFees, setDeductFees] = useState(false);
   const [market, setMarket] = useState(primary);
   const [ids, setIds] = useState<string[]>(demo ? samples.slice(0, 10).map((x) => x.item.id) : []);
@@ -170,10 +174,21 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
   }
   const inputPrice = (x: Picked) => (x.item.marketName ? price(x.item.marketName) : undefined);
   const net = deductFees;
-  const basis = !net ? tr('before fees') : market === 'steam' ? tr('Full input cost · Steam sale fee deducted')
+  const cross = net && routeMode!=='off';
+  const snapshot = cross && outcomes.length ? quoteSnapshot({books,state,market,demo,now},[],outcomes.map(o=>o.name),true,routeMode==='wallet') : undefined;
+  useEffect(()=>{
+    if(!snapshot)return;
+    let stopped=false;
+    void readSheets(snapshot,()=>stopped).then(data=>{
+      if(!stopped && data.sheets)setRoutes({key:snapshot.key,exits:bestExits(data.sheets)});
+    }).catch(()=>{if(!stopped)setRoutes(undefined)});
+    return ()=>{stopped=true};
+  },[snapshot?.key]);
+  const exits=snapshot && routes?.key===snapshot.key?routes.exits:undefined;
+  const basis = cross ? tr('Best net sale per outcome')+' · '+tr('Input cost')+' '+labels[market] : !net ? tr('before fees') : market === 'steam' ? tr('Full input cost · Steam sale fee deducted')
     : tr('Sale fee deducted') + ' · ' + feeLabels[market];
   const fees = net ? feeSchedule(market, demo, feed, quotes?.key===quoteKey && quotes.data.expires>now ? quotes.data : undefined) : null;
-  const priced = outcomes.map((x) => ({ ...x, price: outcomePrice(price(x.name), fees, x.name) }));
+  const priced = outcomes.map((x) => ({ ...x, exit:exits?.[x.name]?.market, price: cross ? exits?.[x.name]?.net : outcomePrice(price(x.name), fees, x.name) }));
   const { cost, expected, gain } = valueContract(picks.map(inputPrice), priced);
   const ready = !!outcomes.length;
   const canAct = !demo && !!account && state.status === 'connected' && !busy;
@@ -260,9 +275,10 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
     );
   if (view === 'finder') return <div className="tu">
     {tabs}
-    <TradeFinder unique={unique} setUnique={setUnique} all={all} index={index} book={books[market]} feed={feed} now={now}
+    <TradeFinder unique={unique} setUnique={setUnique} all={all} index={index} books={books} state={state} now={now}
       busy={busy} demo={demo} market={market} change={setMarket}
-      load={selection => {
+      load={(selection,across,wallet) => {
+        setRouteMode(across?(wallet?'wallet':'cash'):'off');
         setIds(selection);
         setSource('');
         setGrade('');
@@ -315,9 +331,11 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
         </div>
         <MarketSelect label={tr('Trade-up market')} market={market} change={setMarket} />
       </section>
-      <label className="tu-fees"><input type="checkbox" checked={deductFees} disabled={busy}
+      {cross ? <label className="tu-fees"><input type="checkbox" checked disabled={busy} onChange={()=>setRouteMode('off')}/>
+        {tr('Cross-Market Optimizer')} · {basis}{routeMode==='wallet'?' · '+tr('Include Steam Wallet credit'):''}</label>
+      : <label className="tu-fees"><input type="checkbox" checked={deductFees} disabled={busy}
         onChange={e=>setDeductFees(e.target.checked)}/>
-        {market==='steam' ? tr('Deduct Steam sale fee from outcomes') : tr('Deduct sale fee')+' · '+feeLabels[market]}</label>
+        {market==='steam' ? tr('Deduct Steam sale fee from outcomes') : tr('Deduct sale fee')+' · '+feeLabels[market]}</label>}
       {!!index.excluded && (
         <div className="tu-note" role="status">
           {tr('Some collections are unavailable because their outcome data is incomplete. Only complete contracts are shown.')}
@@ -518,7 +536,7 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
                     <div key={x.name} className="tu-row">
                       <strong>{percentLabel(x.chance * 100)}</strong>
                       <span>
-                        <b>{x.name}</b>
+                        <b>{x.name}</b>{x.exit && <small>{labels[x.exit]}</small>}
                         <small>{x.float == null ? 'Vanilla' : 'Float ≈ ' + x.float.toFixed(7)}</small>
                       </span>
                       <b>

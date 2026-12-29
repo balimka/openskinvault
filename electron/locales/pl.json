@@ -910,5 +910,21 @@
   "Keeps the highest ranked contracts first. Each item is used at most once.": "Pierwszeństwo mają kontrakty z góry listy. Każdy przedmiot występuje najwyżej raz.",
   "Contracts may share items.": "Kontrakty mogą zawierać te same przedmioty.",
   "Estimated after sale fees. Withdrawal fees excluded. Losses are possible. Loading replaces your selection only.": "Szacunki po prowizji od sprzedaży, bez opłat za wypłatę. Możliwa strata. Wczytanie zmienia tylko wybór.",
-  "Avg. fee": "Śr. prowizja"
+  "Avg. fee": "Śr. prowizja",
+  "Portfolio Optimizer": "Optymalizator portfela",
+  "Finds groups of contracts with the highest combined expected profit. Each item is used once at most.": "Szuka grupy kontraktów o najwyższym łącznym oczekiwanym zysku. Każdy przedmiot można wykorzystać tylko raz.",
+  "Improvement": "Poprawa",
+  "Optimization limit reached. Showing the best group found.": "Osiągnięto limit wyszukiwania. Wyświetlamy najlepszą znalezioną grupę.",
+  "Best group among the combinations checked.": "Najlepsza grupa spośród sprawdzonych kombinacji.",
+  "Locked, equipped, customized and Souvenir items are excluded.": "Pominięto przedmioty zablokowane, wyposażone, zmodyfikowane i pamiątkowe.",
+  "Cross-Market Optimizer": "Optymalizacja między rynkami",
+  "Include Steam Wallet credit": "Uwzględnij środki w Portfelu Steam",
+  "Best net sale per outcome": "Najlepsza cena netto dla każdego wyniku",
+  "Strategy": "Strategia",
+  "Max Profit": "Maks. zysk",
+  "Max ROI": "Maks. ROI",
+  "Low Risk": "Niskie ryzyko",
+  "Difference": "Różnica",
+  "Risk": "Ryzyko",
+  "Each item is used at most once. Risk is the chance of at least one losing contract.": "Każdy przedmiot jest używany najwyżej raz. Ryzyko to prawdopodobieństwo straty na co najmniej jednym kontrakcie."
 }

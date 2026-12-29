@@ -8,6 +8,8 @@ The entries under Unreleased describe the development build. Dates refer to publ
 
 ### Added
 
+- Choose Max Profit, Max ROI or Low Risk. Cross-Market Optimizer compares net proceeds per outcome while keeping input prices on one market. Steam Wallet proceeds are optional.
+- Portfolio Optimizer compares groups of independent trade-ups with Deep Scan after sale fees, and looks for additional contracts using unused items.
 - Profit finder deducts estimated sale fees on all five markets. Select **No shared items** to see contracts with distinct inventory copies and their combined expected profit.
 - Use Deep Scan to explore additional collection and wear combinations. Filter Profit & loss by the presence of an average purchase price.
 - Search for trade-ups with positive estimated profit across Inventory and loaded storage units. Filter by location, rarity and profit probability, then load the inputs into Builder for manual review. Steam estimates in the finder deduct the output sale fee.

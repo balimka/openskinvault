@@ -398,8 +398,28 @@ app.once('browser-window-created', (_, win) => {
       }
     }
     await capture('trade-finder');
+    await click('.finder-portfolio');
+    await waitForElement('.finder-comparison');
+    await check('Best group among the combinations checked.');
+    assert(await js("document.querySelector('.finder-distinct input:disabled:checked')!==null"));
+    assert.deepEqual(await js("Array.from(document.querySelectorAll('.finder-comparison b'), b => b.textContent).slice(0,3)"), ['€27.18','€27.18','€0.00']);
+    await capture('portfolio');
+    await click('.plan-choices button:nth-child(2)');
+    await check('Max ROI');
+    await click('.plan-choices button:nth-child(3)');
+    await check('Low Risk');
+    await click('.cross-toggle');
+    await waitForElement('.plan-exits');
+    await click('.plan-options label:nth-child(2) input');
+    await waitForElement('.plan-exits');
+    await click('.plan-exits summary');
+    await capture('cross-market');
+    await click('.cross-toggle');
+    await waitForElement('.finder-load');
+    await click('.plan-choices button:first-child');
     await js("const minChance=document.querySelectorAll('.finder-tools select')[2];minChance.value='75';minChance.dispatchEvent(new Event('change',{bubbles:true}));true");
-    await waitForElement('.finder-empty');
+    await waitForElement('.finder-comparison');
+    await waitForElement('.finder-empty:not(:has(.spin))');
     await check('No positive matches found. Try other filters or another market.');
     await js("minChance.value='50';minChance.dispatchEvent(new Event('change',{bubbles:true}));true");
     await waitForElement('.finder-load');

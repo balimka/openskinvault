@@ -1,29 +1,26 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, Boxes, LoaderCircle, ScanSearch } from 'lucide-react';
-import { MarketSelect } from './Price';
+import { ArrowUpRight, Boxes, Layers, LoaderCircle, ScanSearch } from 'lucide-react';
+import { MarketSelect, useMarketNames } from './Price';
 import { tr } from './i18n';
-import { count, percentLabel, type Market, type Catalog, type State } from './model';
-import { poolNames, type Picked, type TradeIndex } from './trade';
-import { feeLabels, feeSchedule, safeInput, selectMatches, type SearchResult } from './finder';
+import { count, percentLabel, type Market } from './model';
+import { poolNames, forecast, type Picked, type TradeIndex } from './trade';
+import { feeLabels, safeInput, selectMatches, type Match } from './finder';
+import type { PortfolioResult as SearchResult, Strategy } from './optimizeTrades';
 import { useCurrency } from './useCurrency';
-import { demoQuote } from './tradeDemo';
+import { quoteSnapshot, readSheets, type Sources } from './marketSheets';
 
-type Props = {
+type Props = Sources & {
   all: Picked[];
   index: TradeIndex;
-  book: State['prices'];
-  feed?: Catalog | null;
-  market: Market;
   change: (market: Market) => void;
-  load: (ids: string[]) => void;
-  now: number;
-  demo: boolean;
+  load: (ids: string[], cross: boolean, wallet: boolean) => void;
   busy: boolean;
   unique: boolean;
   setUnique: (value: boolean) => void;
 };
 
-function snapshot({ all, index, book, feed, market, now, demo }: Props, location: string, grade: string) {
+function snapshot(props: Props, location: string, grade: string, cross: boolean, wallet: boolean) {
+  const { all, index, now } = props;
   const pools = new Map<string, Picked>();
   const rows = all.filter(
     (x) =>
@@ -36,32 +33,26 @@ function snapshot({ all, index, book, feed, market, now, demo }: Props, location
     if (x.item.marketName) names.add(x.item.marketName);
     pools.set(x.src.pool + ':' + x.trade.st, x);
   }
-  const prices: Record<string, number> = {};
   const outputs = new Set<string>();
   for (const x of pools.values())
     for (const name of poolNames(index, x)) {
       outputs.add(name);
-      names.add(name);
     }
-  for (const name of names) {
-    const value = demo ? demoQuote(name, market) : book[name]?.value;
-    if (value != null) prices[name] = value;
-  }
-  const active = !demo && feed && feed.expires > now ? feed : undefined;
-  const missing = new Set<string>();
-  if (active) for (const name of outputs) if (prices[name] == null) missing.add(name);
-  // Only restart a scan for a change that can affect its inputs or valuation.
+  const catalog = quoteSnapshot(props, [...names], [...outputs], cross, wallet);
   const key = JSON.stringify([
     index.at,
-    market,
-    active?.at,
-    active?.fetched,
-    active?.expires,
-    active?.eurPerUnit,
+    catalog.key,
     rows.map((x) => [x.item.id, x.item.marketName, x.unit, x.trade.key, x.trade.wear, x.trade.st]),
-    prices,
   ]);
-  return { key, rows, prices, missing: [...missing], active };
+  return { key, rows, catalog };
+}
+
+const strategies: Strategy[] = ['profit', 'roi', 'risk'];
+function stats(group: Match[]) {
+  const gain = group.reduce((sum, m) => sum + m.gain, 0);
+  const cost = group.reduce((sum, m) => sum + m.cost, 0);
+  const risk = 1 - group.reduce((p, m) => p * (1 - m.loss), 1);
+  return { gain, cost, roi: cost ? gain / cost : 0, risk };
 }
 
 export function TradeFinder(props: Props) {
@@ -71,24 +62,31 @@ export function TradeFinder(props: Props) {
   const [grade, setGrade] = useState('');
   const [minimum, setMinimum] = useState(0);
   const [sort, setSort] = useState('gain');
-  const [deep, setDeep] = useState(false);
+  const [mode, setMode] = useState<'quick' | 'deep' | 'portfolio'>('quick');
+  const [pageSize, setPageSize] = useState(50);
+  const portfolio = mode === 'portfolio';
+  const deep = mode !== 'quick';
   const [progress, setProgress] = useState(0);
   const [retry, setRetry] = useState(0);
   const [result, setResult] = useState<{ key: string; data?: SearchResult }>();
+  const [strategy, setStrategy] = useState<Strategy>('profit');
+  const [across, setAcross] = useState(false);
+  const [wallet, setWallet] = useState(false);
+  const cross = portfolio && across;
+  const labels = useMarketNames();
   const {
     key: snapshotKey,
     rows,
-    prices,
-    missing,
-    active,
+    catalog,
   } = useMemo(
-    () => snapshot(props, location, grade),
-    [all, index, props.book, props.feed, market, props.now, demo, location, grade]
+    () => snapshot(props, location, grade, cross, wallet),
+    [all, index, props.books, props.state, market, props.now, demo, location, grade, cross, wallet]
   );
-  const key = (deep ? 'deep:' : 'quick:') + snapshotKey;
+  const key = (portfolio ? 'portfolio:' + minimum + ':' : mode + ':') + snapshotKey;
   const current = result?.key === key ? result : undefined;
   const data = current?.data;
   useEffect(() => {
+    setPageSize(50);
     setProgress(0);
     let stopped = false;
     let worker: Worker | undefined;
@@ -97,23 +95,8 @@ export function TradeFinder(props: Props) {
       worker?.terminate();
     }
     async function run() {
-      const quotes = { ...prices };
-      const fees = feeSchedule(market, demo, active);
-      if (market !== 'steam' && market !== 'skinport' && !fees.eurPerUnit) return fail();
-      // Read only the existing local catalog. Never query Steam per combination.
-      for (let i = 0; i < missing.length; i += 2048) {
-        const batch = await window.vault!.tradePrices(market, missing.slice(i, i + 2048));
-        if (stopped) return;
-        if (
-          !batch ||
-          batch.fetched !== active?.fetched ||
-          batch.at !== active?.at ||
-          batch.expires <= Date.now()
-        )
-          throw Error('Price snapshot changed');
-        Object.assign(quotes, batch.prices);
-        if (fees.nativeCents) Object.assign(fees.nativeCents, batch.nativeCents);
-      }
+      const quoteData = await readSheets(catalog, () => stopped);
+      if (stopped) return;
       worker = new Worker(new URL('./finder.worker.ts', import.meta.url), { type: 'module' });
       worker.onerror = fail;
       worker.onmessage = (event: MessageEvent<SearchResult | { progress: number }>) => {
@@ -128,9 +111,9 @@ export function TradeFinder(props: Props) {
       worker.postMessage({
         rows,
         index: { pools: index.pools },
-        prices: quotes,
+        ...quoteData,
         deep,
-        fees,
+        portfolioMinimum: portfolio ? minimum : undefined,
       });
     }
     void run().catch(fail);
@@ -140,10 +123,15 @@ export function TradeFinder(props: Props) {
     };
   }, [key, retry]);
   const filtered = useMemo(
-    () => selectMatches(data?.matches ?? [], minimum, sort, unique),
-    [data, minimum, sort, unique]
+    () => selectMatches(data?.portfolio?.plans[strategy] ?? data?.matches ?? [], minimum, sort, unique),
+    [data, minimum, sort, unique, strategy]
   );
-  const matches = filtered.slice(0, 50);
+  const matches = filtered.slice(0, portfolio ? pageSize : 50);
+  const comparison = data?.portfolio;
+  const combined = (portfolio ? filtered : matches).reduce((s, m) => s + m.gain, 0);
+  const reference = data?.cross ? stats(data.cross.single[strategy]).gain : comparison?.baseline ?? 0;
+  const delta = combined - reference;
+  const summary = stats(filtered);
   const feeMoney = (v: number) => (v > 0 && v * rate < 0.005 ? '<' + money(0.01 / rate) : money(v));
   const byID = new Map(rows.map((x) => [x.item.id, x]));
   return (
@@ -154,7 +142,9 @@ export function TradeFinder(props: Props) {
           <div>
             <h2>{tr('Profit finder')}</h2>
             <small>
-              {market === 'steam'
+              {cross
+                ? tr('Input cost') + ' · ' + labels[market]
+                : market === 'steam'
                 ? tr('Full input cost · Steam sale fee deducted')
                 : tr('Sale fee deducted') + ' · ' + feeLabels[market]}
             </small>
@@ -170,7 +160,9 @@ export function TradeFinder(props: Props) {
         </div>
         <div>
           <small>{tr('Positive EV')}</small>
-          <strong className="tu-up">{data ? count(data.matches.length) : '—'}</strong>
+          <strong className="tu-up">
+            {data ? count(comparison?.candidates ?? data.matches.length) : '—'}
+          </strong>
         </div>
         <MarketSelect label={tr('Trade-up market')} market={market} change={change} />
       </section>
@@ -184,24 +176,62 @@ export function TradeFinder(props: Props) {
       <section className="panel finder">
         <div className="finder-mode">
           <div className="tu-views" role="group" aria-label={tr('Scan mode')}>
-            <button type="button" className="soft" aria-pressed={!deep} onClick={() => setDeep(false)}>
+            <button type="button" className="soft" aria-pressed={!deep} onClick={() => setMode('quick')}>
               {tr('Quick scan')}
             </button>
             <button
               type="button"
               className="soft finder-deep"
-              aria-pressed={deep}
-              onClick={() => setDeep(true)}
+              aria-pressed={mode === 'deep'}
+              onClick={() => setMode('deep')}
             >
               <ScanSearch size={16} /> {tr('Deep Scan')}
             </button>
+            <button
+              type="button"
+              className="soft finder-portfolio"
+              aria-pressed={portfolio}
+              onClick={() => {
+                setUnique(true);
+                setMode('portfolio');
+              }}
+            >
+              <Layers size={16} /> {tr('Portfolio Optimizer')}
+            </button>
           </div>
           <small>
-            {deep
+            {portfolio
+              ? tr('Each item is used at most once. Risk is the chance of at least one losing contract.')
+              : deep
               ? tr('Optimizes collection mixes across wear ranges. Up to 60,000 combinations.')
               : tr('Quick scan by price and float.')}
           </small>
         </div>
+        {portfolio && (
+          <div className="plan-options">
+            <label>
+              <input
+                className="cross-toggle"
+                type="checkbox"
+                checked={across}
+                onChange={(e) => setAcross(e.target.checked)}
+              />
+              {tr('Cross-Market Optimizer')}
+            </label>
+            {cross && (
+              <label>
+                <input type="checkbox" checked={wallet} onChange={(e) => setWallet(e.target.checked)} />
+                {tr('Include Steam Wallet credit')}
+              </label>
+            )}
+            {cross && (
+              <small>
+                {tr('Best net sale per outcome')} ·{' '}
+                {data?.cross?.sources.map((id) => labels[id as Market]).join(' / ') ?? '…'}
+              </small>
+            )}
+          </div>
+        )}
         <div className="finder-tools">
           <select
             aria-label={tr('Item location')}
@@ -241,7 +271,12 @@ export function TradeFinder(props: Props) {
         </div>
         <div className="finder-distinct">
           <label>
-            <input type="checkbox" checked={unique} onChange={(e) => setUnique(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={portfolio || unique}
+              disabled={portfolio}
+              onChange={(e) => setUnique(e.target.checked)}
+            />
             {tr('No shared items')}
           </label>
           {data && (
@@ -249,14 +284,90 @@ export function TradeFinder(props: Props) {
               {tr('Showing')} {count(matches.length)} / {count(filtered.length)}
             </small>
           )}
-          {unique && matches.length > 0 && (
+          {!portfolio && unique && matches.length > 0 && (
             <b>
-              {tr('Combined expected profit')} +{feeMoney(matches.reduce((s, m) => s + m.gain, 0))}
+              {tr('Combined expected profit')} +{feeMoney(combined)}
             </b>
           )}
         </div>
+        {portfolio && (
+          <div className="plan-choices" role="group" aria-label={tr('Strategy')}>
+            {strategies.map((s, i) => {
+              const plan = comparison?.plans[s];
+              const t = plan?.length ? stats(plan) : undefined;
+              return (
+                <button
+                  type="button"
+                  className="soft"
+                  key={s}
+                  aria-pressed={strategy === s}
+                  onClick={() => {
+                    setStrategy(s);
+                    setPageSize(50);
+                  }}
+                >
+                  <span>{[tr('Max Profit'), tr('Max ROI'), tr('Low Risk')][i]}</span>
+                  <b>
+                    {!t
+                      ? '—'
+                      : s === 'profit'
+                      ? feeMoney(t.gain)
+                      : percentLabel(100 * (s === 'roi' ? t.roi : t.risk), 2)}
+                  </b>
+                  <small>
+                    {plan
+                      ? count(plan.length) +
+                        ' ' +
+                        tr('Contracts') +
+                        ' · ' +
+                        tr('Expected profit') +
+                        ' ' +
+                        feeMoney(t?.gain ?? 0)
+                      : '…'}
+                  </small>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {comparison && (
+          <div className="finder-comparison">
+            <div>
+              <small>{cross ? labels[market] : tr('Deep Scan') + ' · ' + tr('No shared items')}</small>
+              <b>{feeMoney(reference)}</b>
+            </div>
+            <div>
+              <small>
+                {tr('Combined expected profit')} · {count(filtered.length)} {tr('Contracts')}
+              </small>
+              <b className="finder-up">{feeMoney(combined)}</b>
+            </div>
+            <div>
+              <small>{tr('Difference')}</small>
+              <b className={delta < 0 ? 'finder-down' : 'finder-up'}>
+                {delta < 0 ? '−' : ''}
+                {feeMoney(Math.abs(delta))}
+              </b>
+            </div>
+            <div>
+              <small>{tr('Input cost')}</small>
+              <b>{money(summary.cost)}</b>
+              {!!summary.cost && (
+                <small>
+                  ROI {percentLabel(100 * summary.roi, 2)} · {tr('Risk')}{' '}
+                  {percentLabel(100 * summary.risk, 2)}
+                </small>
+              )}
+            </div>
+          </div>
+        )}
         <p>
-          {unique
+          {portfolio
+            ? comparison &&
+              (comparison.limited
+                ? tr('Optimization limit reached. Showing the best group found.')
+                : tr('Best group among the combinations checked.'))
+            : unique
             ? tr('Keeps the highest ranked contracts first. Each item is used at most once.')
             : tr('Contracts may share items.')}{' '}
           {tr(
@@ -335,12 +446,35 @@ export function TradeFinder(props: Props) {
                 <small>{tr('Worst result')}</small>
                 <b className={m.worst < 0 ? 'finder-down' : ''}>{money(m.worst)}</b>
               </div>
-              <button className="soft finder-load" disabled={busy} onClick={() => load(m.ids)}>
+              <button className="soft finder-load" disabled={busy} onClick={() => load(m.ids, cross, wallet)}>
                 {tr('Load in builder')} <ArrowUpRight size={15} />
               </button>
+              {data?.cross && (
+                <details className="plan-exits">
+                  <summary>{tr('Best net sale per outcome')}</summary>
+                  {forecast(picks, index).map((o) => {
+                    const exit = data.cross!.exits[o.name];
+                    return (
+                      <div key={o.name}>
+                        <span>
+                          {percentLabel(100 * o.chance, 2)} · {o.name}
+                        </span>
+                        <b>
+                          {labels[exit.market]} · {money(exit.net)}
+                        </b>
+                      </div>
+                    );
+                  })}
+                </details>
+              )}
             </article>
           );
         })}
+        {portfolio && matches.length < filtered.length && (
+          <button type="button" className="soft" onClick={() => setPageSize(pageSize + 50)}>
+            {tr('Show more')}
+          </button>
+        )}
         <div className="finder-foot">
           {data && (
             <small>
@@ -350,7 +484,9 @@ export function TradeFinder(props: Props) {
           )}
           {data?.limited && <small>{tr('Limited search. Other combinations may exist.')}</small>}
           <small>
-            {tr('Up to 50 results. Locked, equipped, customized and Souvenir items are excluded.')}
+            {portfolio
+              ? tr('Locked, equipped, customized and Souvenir items are excluded.')
+              : tr('Up to 50 results. Locked, equipped, customized and Souvenir items are excluded.')}
           </small>
         </div>
       </section>

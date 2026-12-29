@@ -910,5 +910,21 @@
   "Keeps the highest ranked contracts first. Each item is used at most once.": "优先选取排名靠前的合同。每件物品最多使用一次。",
   "Contracts may share items.": "不同合同可能使用相同物品。",
   "Estimated after sale fees. Withdrawal fees excluded. Losses are possible. Loading replaces your selection only.": "估算已扣除出售手续费，不含提现费用。可能亏损。载入仅替换当前选择。",
-  "Avg. fee": "平均手续费"
+  "Avg. fee": "平均手续费",
+  "Portfolio Optimizer": "组合优化器",
+  "Finds groups of contracts with the highest combined expected profit. Each item is used once at most.": "寻找预期总利润最高的合同组合。每件物品最多使用一次。",
+  "Improvement": "利润提升",
+  "Optimization limit reached. Showing the best group found.": "已达到搜索上限。当前显示已找到的最佳组合。",
+  "Best group among the combinations checked.": "已检查的组合中的最优方案。",
+  "Locked, equipped, customized and Souvenir items are excluded.": "不包括已锁定、已装备、自定义和纪念品物品。",
+  "Cross-Market Optimizer": "跨市场优化器",
+  "Include Steam Wallet credit": "计入 Steam 钱包余额",
+  "Best net sale per outcome": "每种结果的最高净售价",
+  "Strategy": "策略",
+  "Max Profit": "最高利润",
+  "Max ROI": "最高回报率",
+  "Low Risk": "低风险",
+  "Difference": "差额",
+  "Risk": "风险",
+  "Each item is used at most once. Risk is the chance of at least one losing contract.": "每件物品最多使用一次。风险表示至少一份合同亏损的概率。"
 }

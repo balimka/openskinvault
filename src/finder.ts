@@ -71,7 +71,27 @@ export const feeLabels = {
   csmoney: '5% · ≥ $1,000: 3%',
 };
 
+export type Exit = { market: Market; gross: number; net: number };
+export type ExitBook = Record<string, Exit>;
+export type MarketSheet = { prices: Record<string, number>; fees: SaleFees };
+
+// Compare payouts per possible result, including that market's rounding and tiers.
+// Missing quotes cannot win. Only an outcome missing from every market is unpriced.
+export function bestExits(sheets: MarketSheet[]): ExitBook {
+  const exits: ExitBook = Object.create(null);
+  for (const { prices, fees } of sheets) {
+    for (const [name, gross] of Object.entries(prices)) {
+      const net = outcomePrice(gross, fees, name);
+      if (net != null && (!exits[name] || exits[name].net < net))
+        exits[name] = { market: fees.market, gross, net };
+    }
+  }
+  return exits;
+}
+
 export type SearchData = {
+  exits?: ExitBook;
+  seeds?: string[][];
   rows: Picked[];
   index: TradeIndex;
   prices: Record<string, number>;
@@ -85,6 +105,7 @@ export type Match = {
   fee: number;
   chance: number;
   worst: number;
+  loss: number;
 };
 
 // Greedy in the chosen display order. Never truncate before resolving conflicts.
@@ -287,8 +308,10 @@ function* deepSuggestions(
 }
 
 export function findTrades(
-  { rows, index, prices, fees, deep = false }: SearchData,
-  progress?: (checked: number) => void
+  { rows, index, prices, fees, deep = false, exits, seeds }: SearchData,
+  progress?: (checked: number) => void,
+  seen = new Set<string>(),
+  limit = 60000
 ) {
   const price = (x: Picked) => prices[x.item.marketName!];
   const groups = new Map<string, Picked[]>();
@@ -313,6 +336,7 @@ export function findTrades(
   const extra: Generator<Picked[]>[] = [];
   const outputs = new Map<string, number | undefined>();
   function payout(name: string) {
+    if (exits) return exits[name]?.net;
     if (!outputs.has(name)) outputs.set(name, outcomePrice(prices[name], fees, name));
     return outputs.get(name);
   }
@@ -324,7 +348,6 @@ export function findTrades(
     streams.push(suggestions(group, price));
   }
   const matches: Match[] = [];
-  const seen = new Set<string>();
   // Round-robin so that a large grade cannot crowd out every other grade.
   let attempts = 0;
   // Complete the same quick pass first. Deep Scan can only add to its results.
@@ -350,6 +373,7 @@ export function findTrades(
       let gain = 0,
         fee = 0,
         chance = 0,
+        loss = 0,
         worst = Infinity;
       for (const o of outcomes) {
         const net = payout(o.name);
@@ -361,8 +385,9 @@ export function findTrades(
         const delta = net - cost;
         worst = Math.min(worst, delta);
         gain += delta * o.chance;
-        fee += (prices[o.name] - net) * o.chance;
-        if (delta > 0) chance += o.chance;
+        fee += ((exits ? exits[o.name].gross : prices[o.name]) - net) * o.chance;
+        if (delta > 1e-10) chance += o.chance;
+        if (delta < -1e-10) loss += o.chance;
       }
       // Suppress floating point noise on break-even trades.
       if (gain > 1e-9)
@@ -372,12 +397,25 @@ export function findTrades(
           chance: Math.min(1, chance),
           cost,
           worst,
+          loss: Math.min(1, loss),
           fee,
         });
     }
   }
-  scan(streams, 12000, 30000);
-  if (deep) scan(extra, 60000, 150000);
+  // Re-evaluate the single-market selections under the new exit prices before
+  // searching. A different wear heuristic must not lose those combinations.
+  if (seeds?.length) {
+    const byId = new Map(rows.map((x) => [x.item.id, x]));
+    function* seedRows() {
+      for (const list of seeds!) {
+        const batch = list.flatMap((id) => byId.get(id) ?? []);
+        if (batch.length === list.length && batch.every((x) => valid(price(x)))) yield batch;
+      }
+    }
+    scan([seedRows()], limit, 150000);
+  }
+  scan(streams, Math.min(12000, limit), 30000);
+  if (deep) scan(extra, limit, 150000);
   matches.sort((a, b) => b.gain - a.gain || b.chance - a.chance || a.cost - b.cost);
   return { matches, checked, missing, unpriced, limited: limited || !!streams.length || !!extra.length };
 }

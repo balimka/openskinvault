@@ -910,5 +910,21 @@
   "Keeps the highest ranked contracts first. Each item is used at most once.": "Höher platzierte Verträge haben Vorrang. Jeder Gegenstand wird höchstens einmal verwendet.",
   "Contracts may share items.": "Verträge können dieselben Gegenstände enthalten.",
   "Estimated after sale fees. Withdrawal fees excluded. Losses are possible. Loading replaces your selection only.": "Schätzung nach Verkaufsgebühren, ohne Auszahlungsgebühren. Verluste sind möglich. Laden ersetzt nur die Auswahl.",
-  "Avg. fee": "Ø Gebühr"
+  "Avg. fee": "Ø Gebühr",
+  "Portfolio Optimizer": "Portfolio-Optimierer",
+  "Finds groups of contracts with the highest combined expected profit. Each item is used once at most.": "Sucht die Vertragsgruppe mit dem höchsten erwarteten Gesamtgewinn. Jeder Gegenstand wird höchstens einmal verwendet.",
+  "Improvement": "Verbesserung",
+  "Optimization limit reached. Showing the best group found.": "Suchlimit erreicht. Die beste gefundene Gruppe wird angezeigt.",
+  "Best group among the combinations checked.": "Beste Gruppe unter den geprüften Kombinationen.",
+  "Locked, equipped, customized and Souvenir items are excluded.": "Gesperrte, ausgerüstete, angepasste und Souvenir-Gegenstände sind ausgeschlossen.",
+  "Cross-Market Optimizer": "Marktübergreifende Optimierung",
+  "Include Steam Wallet credit": "Steam-Guthaben einbeziehen",
+  "Best net sale per outcome": "Bester Nettoerlös je Ergebnis",
+  "Strategy": "Strategie",
+  "Max Profit": "Max. Gewinn",
+  "Max ROI": "Max. ROI",
+  "Low Risk": "Geringes Risiko",
+  "Difference": "Differenz",
+  "Risk": "Risiko",
+  "Each item is used at most once. Risk is the chance of at least one losing contract.": "Jeder Gegenstand wird höchstens einmal verwendet. Das Risiko gibt die Wahrscheinlichkeit für mindestens einen Vertrag mit Verlust an."
 }

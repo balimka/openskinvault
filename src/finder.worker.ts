@@ -1,6 +1,15 @@
-import { findTrades, type SearchData } from './finder';
+import { findTrades, type MarketSheet, type SearchData } from './finder';
+import { scanAcross, scanPortfolio } from './optimizeTrades';
 
-self.onmessage = ({ data }: MessageEvent<SearchData>) => {
-  const result = findTrades(data, data.deep ? (progress) => self.postMessage({ progress }) : undefined);
+self.onmessage = ({
+  data,
+}: MessageEvent<SearchData & { portfolioMinimum?: number; sheets?: MarketSheet[] }>) => {
+  const update = (progress: number) => self.postMessage({ progress });
+  const result =
+    data.portfolioMinimum == null
+      ? findTrades(data, data.deep ? update : undefined)
+      : data.sheets
+      ? scanAcross(data, data.sheets, data.portfolioMinimum, update)
+      : scanPortfolio(data, data.portfolioMinimum, update);
   self.postMessage(result);
 };
