@@ -87,6 +87,22 @@ test('reject unexpected paths, packages, version, checksum, size and elevation',
   }
 });
 
+test('renamed repository keeps the legacy installer name and fixed download origin', async () => {
+  const entry = release();
+  entry.assets[1].browser_download_url = 'https://example.org/repacked.exe';
+  let request;
+  const { updates, updater } = fixture({
+    fetch: async (url) => {
+      request = url;
+      return { ok: true, json: async () => [entry] };
+    },
+  });
+  await updates.check();
+  assert.equal(request, 'https://api.github.com/repos/balimka/openskinvault/releases?per_page=100');
+  assert.equal(updater.feed.url, 'https://github.com/balimka/openskinvault/releases/download/v' + next + '/');
+  assert.equal(file.url, 'OpenVault-CS2-Setup-' + next + '-x64.exe');
+});
+
 test('manual download and explicit restart are separate, transfer blocks restart', async () => {
   let moving = true;
   const { updates, updater, events, installs } = fixture({ isMoving: () => moving });
@@ -94,7 +110,6 @@ test('manual download and explicit restart are separate, transfer blocks restart
   assert.equal(updater.autoDownload, false);
   assert.equal(updater.autoInstallOnAppQuit, false);
   assert.equal(updater.allowDowngrade, false);
-  assert.equal(updater.feed.url, 'https://github.com/balimka/openvault-cs2/releases/download/v' + next + '/');
   assert.equal(updates.read().notes, 'New features');
   await updates.install();
   await Promise.all([updates.download(), updates.download(), updates.check()]);

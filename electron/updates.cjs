@@ -4,7 +4,9 @@ const semver = require('semver');
 const { createHash } = require('node:crypto');
 const { createReadStream } = require('node:fs');
 
-const repo = 'balimka/openvault-cs2';
+// Keep the original installer names. Releases through alpha.5 select those names
+// and reach this repository through GitHub's openvault-cs2 redirect.
+const repo = 'balimka/openskinvault';
 const interval = 4 * 60 * 60 * 1000;
 function installerName(version, platform = 'win32', arch = 'x64') {
   if (platform === 'darwin' && ['arm64', 'x64'].includes(arch))

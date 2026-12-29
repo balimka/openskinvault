@@ -3,7 +3,8 @@
   <h1>OpenSkinVault CS2</h1>
   <p>Find items across your Counter-Strike 2 storage units, see what each unit is worth,<br>and track how the total changes over time.</p>
   <p>
-    <a href="https://github.com/balimka/openvault-cs2/releases"><strong>Releases</strong></a>
+    <a href="https://github.com/balimka/openskinvault/releases"><strong>Releases</strong></a>
+    &nbsp; · &nbsp; <a href="https://openskinvault.com/">Website</a>
     &nbsp; · &nbsp; <a href="#desktop-platforms">Desktop platforms</a>
     &nbsp; · &nbsp; <a href="#support-openskinvault">Support OpenSkinVault</a>
     &nbsp; · &nbsp; <a href="docs/README.bg.md">Български</a>
@@ -26,7 +27,7 @@ OpenSkinVault keeps the original OpenVault profile folder and update filenames s
 | Linux x64 · preview | `npm run pack:linux` → AppImage | Minimize to keep tracking. Closing the window exits. Tray menus depend on the desktop. |
 | macOS · Apple Silicon or Intel · preview | `npm run pack:mac` → DMG for the current architecture | Close to the menu bar, reopen from the Dock, or press **⌘Q** to exit. |
 
-Download the package for your system from [Releases](https://github.com/balimka/openvault-cs2/releases). Linux and macOS builds are experimental. On Mac, choose `arm64` for Apple Silicon or `x64` for Intel.
+Download the package for your system from [Releases](https://github.com/balimka/openskinvault/releases). Linux and macOS builds are experimental. On Mac, choose `arm64` for Apple Silicon or `x64` for Intel.
 
 On Linux, keep the AppImage in a writable folder you own, mark it executable and open it. On macOS, open the DMG and drag OpenSkinVault to Applications. Mac builds use an ad hoc signature and have no Apple notarization. Gatekeeper may block the app. You can try demo mode on any platform without a Steam login.
 
@@ -34,7 +35,7 @@ On Linux, keep the AppImage in a writable folder you own, mark it executable and
 
 Starting with v0.1.0-alpha.5 the installed program is `OpenSkinVault.exe`. The installer retains the OpenVault filename for update compatibility. After upgrading, check **Settings → Start with Windows** if you use automatic startup.
 
-1. For the [original portable ZIP](https://github.com/balimka/openvault-cs2/releases/tag/v0.1.0-alpha.1), extract the whole folder and open `OpenVault CS2.exe`. This version has no updater.
+1. For the [original portable ZIP](https://github.com/balimka/openskinvault/releases/tag/v0.1.0-alpha.1), extract the whole folder and open `OpenVault CS2.exe`. This version has no updater.
 2. For installer builds from v0.1.0-alpha.2 onward, run `OpenVault-CS2-Setup-<version>-x64.exe` once. The Windows build is unsigned. Compare the output of `Get-FileHash` for the file with the matching `SHA256SUMS.txt`.
 3. In **Storage units**, search for `Prisma` to find a case across the demo portfolio. Open a unit to see its contents, then switch between **24H**, **7D** and **30D**.
 
@@ -182,8 +183,8 @@ The app contacts Steam for sign-in, inventory and public market prices. It fetch
 Use **Node.js 24**, npm and Git on the target operating system. The desktop client uses Electron, React, TypeScript, Vite and SQLite. On Windows PowerShell, use `npm.cmd` if script execution is restricted.
 
 ```powershell
-git clone https://github.com/balimka/openvault-cs2.git
-cd openvault-cs2
+git clone https://github.com/balimka/openskinvault.git
+cd openskinvault
 npm ci
 npm test
 npm start
@@ -207,6 +208,12 @@ The installer and update metadata are in `out/`. The UI smoke test uses a tempor
 2. Tag that commit as `v<version>` and create a draft GitHub release for the tag. Mark preview versions as prereleases. The app displays the release description as plain text.
 3. Attach the matching `.exe`, `.exe.blockmap`, `latest.yml` and `SHA256SUMS.txt` from the same build. Keep their generated names. Publish once all files have uploaded. The app skips drafts, older versions and releases missing the installer or manifest. The build never publishes by itself.
 
+## Release signing
+
+See the [signing guide](docs/signing.md) for Windows Authenticode and macOS Developer ID and notarization. Signing is a separate manual build. Check the release notes for the status of each download.
+
+The repository moved to `balimka/openskinvault`. Keep the old repository name unused so older installations can still check for updates. Run `node scripts/check-update-redirects.cjs` to verify the public release paths.
+
 ## Support OpenSkinVault
 
 [Support on Ko-fi](https://ko-fi.com/balimka) · [Sponsor on GitHub](https://github.com/sponsors/balimka) · [Support on PayPal](https://www.paypal.me/balimka)
@@ -215,7 +222,7 @@ The installer and update metadata are in `out/`. The UI smoke test uses a tempor
 
 Open **Support** from the sidebar, Settings or the command menu to see how to contribute. Donations are optional and all features stay free for personal use. No paid placements are enabled by default. **Settings → Hide sponsored content** saves a local preference without requiring an account. Partners cannot affect market rankings, prices or trade-up odds. We never sell inventory data or share it with sponsors.
 
-You can help by [starring the repository](https://github.com/balimka/openvault-cs2), testing a preview on your desktop or [reporting a bug](https://github.com/balimka/openvault-cs2/issues/new). For a display issue, a screenshot in demo mode helps us reproduce it without exposing your inventory.
+You can help by [starring the repository](https://github.com/balimka/openskinvault), testing a preview on your desktop or [reporting a bug](https://github.com/balimka/openskinvault/issues/new). For a display issue, a screenshot in demo mode helps us reproduce it without exposing your inventory.
 
 [Find ways to support OpenSkinVault](https://openskinvault.com/#support). The heart in the bottom-right corner opens a small menu without leaving your current view. In **Settings → Support bubble**, choose a gentle pulse every 5, 15 (default) or 60 minutes, keep it still or hide it.
 

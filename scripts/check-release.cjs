@@ -14,7 +14,7 @@ const installer = fs.readFileSync(out + name);
 validateManifest(manifest, version, installer.length);
 assert.equal(createHash('sha512').update(installer).digest('base64'), manifest.files[0].sha512);
 const config = load(fs.readFileSync(out + 'win-unpacked/resources/app-update.yml', 'utf8'));
-assert.equal(config.owner + '/' + config.repo, 'balimka/openvault-cs2');
+assert.equal(config.owner + '/' + config.repo, 'balimka/openskinvault');
 assert(config.updaterCacheDirName);
 const sums = [name, name + '.blockmap', 'latest.yml'].map((file) => {
   const data = file === name ? installer : fs.readFileSync(out + file);

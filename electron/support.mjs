@@ -30,7 +30,7 @@ export const giving = [
   { id: 'bitcoin', label: 'Bitcoin', url: donations.bitcoin },
 ].filter(item => publicLink(item.url));
 
-const repo = 'https://github.com/balimka/openvault-cs2';
+const repo = 'https://github.com/balimka/openskinvault';
 const links = new Map([
   ['support', 'https://openskinvault.com/#support'],
   ['repo', repo],

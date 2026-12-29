@@ -17,6 +17,12 @@ bulk-*-eur-*.json*
 *.exe
 *.bin
 *.local
+*.pfx
+*.p12
+*.p8
+*.key
+*.pem
+*.keychain-db
 .vscode/
 .idea/
 Thumbs.db

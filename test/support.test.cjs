@@ -8,7 +8,7 @@ test('only verified support profiles are enabled and match the GitHub funding fi
   for (const id of ['sponsor', 'bitcoin', 'unknown', '__proto__', 'https://example.org']) {
     assert.equal(resolveLink(id), null);
   }
-  assert.equal(resolveLink('feedback'), 'https://github.com/balimka/openvault-cs2/issues');
+  assert.equal(resolveLink('feedback'), 'https://github.com/balimka/openskinvault/issues');
   assert.equal(resolveLink('support'), 'https://openskinvault.com/#support');
   const funding = require('js-yaml').load(require('node:fs').readFileSync(
     require('node:path').join(__dirname, '../.github/FUNDING.yml'), 'utf8'));

@@ -1,7 +1,7 @@
 'use strict';
 
 // Exercise the native update flow against the packaged app, without executing the installer.
-const { app, session } = require('electron');
+const { app, net, session } = require('electron');
 const { createServer } = require('node:http');
 const { once } = require('node:events');
 const assert = require('node:assert/strict');
@@ -36,6 +36,15 @@ const assets = (mac ? [name] : [name, manifest]).map((name) => ({
 const requests = [];
 const server = createServer((req, res) => {
   const route = new URL(req.url, 'http://localhost').pathname;
+  // Existing clients follow the old API route and an extra repository redirect
+  // before GitHub's normal asset redirect. Exercise both in real Electron.
+  if (route === '/legacy-api') return res.writeHead(301, { Location: '/api' }).end();
+  if (route === '/api') {
+    return res.writeHead(200, { 'Content-Type': 'application/json' })
+      .end(JSON.stringify([{ tag_name: 'v' + version, assets }]));
+  }
+  if (route.startsWith('/legacy/')) return res.writeHead(301, { Location: '/current/' + route.slice(8) }).end();
+  if (route.startsWith('/current/')) return res.writeHead(302, { Location: route.slice(8) }).end();
   const asset = assets.find((item) => route === '/' + item.name);
   if (!asset) return res.writeHead(404).end();
   requests.push(asset.name);
@@ -48,8 +57,9 @@ async function run() {
   let restart = false;
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const local = 'http://127.0.0.1:' + server.address().port + '/';
-  const base = 'https://github.com/balimka/openvault-cs2/releases/download/v' + version + '/';
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const local = origin + '/legacy/';
+  const base = 'https://github.com/balimka/openskinvault/releases/download/v' + version + '/';
   const { MacDiskImage, installAppImage } = require(path.join(root, 'electron/desktop-updates.cjs'));
   const image = path.join(temp, 'OpenVault.AppImage');
   let updater;
@@ -111,7 +121,10 @@ async function run() {
     updater,
     notify: () => {},
     isMoving: () => false,
-    fetch: async () => ({ ok: true, json: async () => [{ tag_name: 'v' + version, assets }] }),
+    fetch: (url, options) => {
+      assert.equal(url, 'https://api.github.com/repos/balimka/openskinvault/releases?per_page=100');
+      return net.fetch(origin + '/legacy-api', options);
+    },
   });
   await updates.check();
   if (updates.read().status === 'error') console.error('Requested files', requests);
