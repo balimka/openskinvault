@@ -34,6 +34,7 @@ const repo = 'https://github.com/balimka/openskinvault';
 const links = new Map([
   ['support', 'https://openskinvault.com/#support'],
   ['changelog', 'https://openskinvault.com/changelog/'],
+  ['x', 'https://x.com/OpenSkinVault'],
   ['repo', repo],
   ['feedback', repo + '/issues'],
   ['contribute', repo + '/pulls'],

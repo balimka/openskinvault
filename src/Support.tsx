@@ -151,6 +151,12 @@ export function Support({ sponsors, readTerms }: { sponsors: Sponsorship; readTe
           <h2>{tr('Keep OpenSkinVault free.')}</h2>
           <p>{tr('Give the project a star, tell us what broke or help test the next release. Every feature is free for personal use.')}</p>
           <SupportButtons visit={visit} />
+          <button className="link support-social" onClick={() => visit('x')} aria-label="X · @OpenSkinVault">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M2 2h6.4l5.1 7.3L19.8 2H22l-7.5 8.7L22.4 22H16l-5.5-7.9L3.7 22H1.5l8-9.3L2 2Zm3.1 1.6 11.7 16.8h2.5L7.6 3.6Z" fillRule="evenodd" />
+            </svg>
+            @OpenSkinVault <ArrowUpRight size={16} aria-hidden="true" />
+          </button>
         </div>
         <div className="support-art" aria-hidden="true">
           <svg viewBox="0 0 180 190">

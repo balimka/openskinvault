@@ -6,6 +6,7 @@
     <a href="https://github.com/balimka/openskinvault/releases"><strong>Releases</strong></a>
     &nbsp; · &nbsp; <a href="CHANGELOG.md">Changelog</a>
     &nbsp; · &nbsp; <a href="https://openskinvault.com/">Website</a>
+    &nbsp; · &nbsp; <a href="https://x.com/OpenSkinVault">X (@OpenSkinVault)</a>
     &nbsp; · &nbsp; <a href="#desktop-platforms">Desktop platforms</a>
     &nbsp; · &nbsp; <a href="#support-openskinvault">Support OpenSkinVault</a>
   </p>

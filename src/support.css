@@ -70,6 +70,7 @@ dialog:has(.license-reader) { width: min(790px, 94vw); max-width: 94vw; }
 .support-hero p { font-size: 16px; max-width: 520px; line-height: 1.55; margin: 15px 0 24px; }
 .support-hero strong, .support-links { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
 .support-hero strong { font-size: 14px; }
+.support-social { margin-top: 16px; min-height: 32px; }
 .support-art { position: relative; display: grid; place-items: center; }
 .support-art::before {
   content: ''; position: absolute; width: 185%; aspect-ratio: 1; z-index: -1;

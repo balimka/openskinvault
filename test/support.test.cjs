@@ -11,6 +11,7 @@ test('only verified support profiles are enabled and match the GitHub funding fi
   assert.equal(resolveLink('feedback'), 'https://github.com/balimka/openskinvault/issues');
   assert.equal(resolveLink('support'), 'https://openskinvault.com/#support');
   assert.equal(resolveLink('changelog'), 'https://openskinvault.com/changelog/');
+  assert.equal(resolveLink('x'), 'https://x.com/OpenSkinVault');
   const funding = require('js-yaml').load(require('node:fs').readFileSync(
     require('node:path').join(__dirname, '../.github/FUNDING.yml'), 'utf8'));
   assert.deepEqual(funding.custom, [resolveLink('paypal'), resolveLink('support')]);
