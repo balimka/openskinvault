@@ -7,7 +7,7 @@ const { isLanguage, translate } = require('./i18n.cjs');
 const { confirmTrade } = require('./confirm.cjs');
 const { createUpdates } = require('./updates.cjs');
 const { trackTransfer } = require('./transfer-progress.cjs');
-const { listingUrl } = require('./listings.cjs');
+const { createMarketView } = require('./market-view.cjs');
 const { comparisonMarkets } = require('./market-history.cjs');
 
 const { macStartup, linuxStartup, launchMode, backgroundFlag } = require('./desktop.cjs');
@@ -272,6 +272,10 @@ function createRuntime({
     read,
     tradeCatalog,
     personal,
+    async signInMarket(owner, target, signal) {
+      if (!closed && state.status === 'connected' && state.account?.id === owner)
+        return steam.signInMarket(owner, target, signal);
+    },
     saveCost(account, ids, micros) {
       if (moving || state.status !== 'connected') throw Error('Wait for a live inventory.');
       personal(account).change(state, ids, micros);
@@ -362,6 +366,18 @@ function createRuntime({
     },
     isMoving: () => moving,
     prioritize: (names) => history.prioritize(names),
+    async listingPrice(owner, id, code) {
+      function current() {
+        if (closed || moving || !owner || state.status !== 'connected' || state.account?.id !== owner ||
+            (state.account.walletCurrency && state.account.walletCurrency !== code)) return;
+        return state.items.find(item => item.id === id)?.marketName;
+      }
+      const name = current();
+      if (!name) return { cancelled: true };
+      const result = await history.listingPrice(owner, name, code);
+      return name === current() ? result : { cancelled: true };
+    },
+    cancelListingPrice: () => history.cancelListingPrice(),
     changeAlert(account, request) {
       if (closed || state.status !== 'connected' || state.account?.id !== account)
         throw Error('Wait for a live inventory.');
@@ -431,7 +447,7 @@ function configureProfile(app) {
   app.setPath('sessionData', profile);
 }
 
-function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu, session, shell }) {
+function run({ app, ipcMain, BrowserWindow, WebContentsView, dialog, net, safeStorage, Tray, Menu, session, shell }) {
   const smoke = !app.isPackaged && process.argv.includes('--smoke');
   const windows = process.platform === 'win32';
   const mac = process.platform === 'darwin';
@@ -442,7 +458,7 @@ function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu
     app.quit();
     return;
   }
-  let win, tray, runtime, update, updates;
+  let win, tray, runtime, update, updates, marketView;
   let language = 'en';
   const localized = key => translate(language, key);
   let quitting = false;
@@ -501,6 +517,7 @@ function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu
       update = undefined;
       if (!win || win.isDestroyed()) return;
       const snapshot = state();
+      marketView?.sync(snapshot);
       updateTray(snapshot.status);
       win.webContents.send('vault:changed', snapshot);
     }, 100);
@@ -533,6 +550,7 @@ function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu
     });
   app.on('before-quit', () => {
     quitting = true;
+    marketView?.reset();
   });
   app.on('will-quit', () => {
     clearTimeout(update);
@@ -570,6 +588,11 @@ function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu
           Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }])
         );
       const contents = win.webContents;
+      marketView = createMarketView({
+        win, WebContentsView, session, shell, state, refresh: () => runtime.refresh(false),
+        clipboard: require('electron').clipboard,
+        signIn: (owner, target, signal) => runtime.signInMarket(owner, target, signal),
+      });
       contents.setWindowOpenHandler(() => ({ action: 'deny' }));
       contents.on('will-navigate', (event) => event.preventDefault());
       contents.on('will-attach-webview', (event) => event.preventDefault());
@@ -686,13 +709,17 @@ function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu
       const readRates = createRateSource((url, options) => net.fetch(url, options));
       api('exchangeRates', () => smoke ? undefined : readRates());
       api('login', (remember) => runtime.login(remember));
-      api('logout', () => runtime.logout());
+      api('logout', () => {
+        marketView.reset();
+        return runtime.logout();
+      });
       const ensureVisible = () => {
         if (smoke || quitting || win.isDestroyed() || !win.isVisible() || updates.read().status === 'installing')
           throw Error('Open the app before continuing.');
       };
       api('switchProfile', (owner, id) => {
         ensureVisible();
+        marketView.reset();
         return runtime.switchProfile(owner, id);
       });
       api('forgetProfile', id => {
@@ -720,13 +747,22 @@ function run({ app, ipcMain, BrowserWindow, dialog, net, safeStorage, Tray, Menu
       });
       api('refresh', () => runtime.refresh());
       api('prioritize', (names) => runtime.prioritize(names));
+      api('listingPrice', (owner, id, code) => {
+        ensureVisible();
+        return runtime.listingPrice(owner, id, code);
+      });
+      api('cancelListingPrice', () => runtime.cancelListingPrice());
+      win.on('hide', () => runtime?.cancelListingPrice());
+      contents.on('render-process-gone', () => runtime?.cancelListingPrice());
       api('steamSource', (source) => runtime.setSteamSource(source));
       api('priceAlert', (account, request) => runtime.changeAlert(account, request));
-      api('reviewListings', (owner, selection) => {
-        if (smoke || quitting || !win.isVisible() || updates.read().status === 'installing')
-          throw Error('Inventory unavailable.');
-        return shell.openExternal(listingUrl(state(), owner, selection));
+      api('reviewListings', (owner, selection, target) => {
+        ensureVisible();
+        return marketView.review(owner, selection, target);
       });
+      api('closeMarket', () => marketView.close());
+      api('fitMarket', sidebar => marketView.fit(sidebar));
+      api('copyMarketPrice', (value, currency) => marketView.copyPrice(value, currency));
       api('saveCsv', async (content) => {
         if (
           typeof content !== 'string' ||

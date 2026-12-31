@@ -43,7 +43,17 @@ contextBridge.exposeInMainWorld('vault', {
   changeAlert: (account, request) => ipcRenderer.invoke('vault:priceAlert', account, request),
   manage: (account, action) => ipcRenderer.invoke('vault:manage', account, action),
   stopBatch: () => ipcRenderer.invoke('vault:stopBatch'),
-  reviewListings: (owner, rows) => ipcRenderer.invoke('vault:reviewListings', owner, rows),
+  reviewListings: (owner, rows, target) => ipcRenderer.invoke('vault:reviewListings', owner, rows, target),
+  listingPrice: (owner, id, code) => ipcRenderer.invoke('vault:listingPrice', owner, id, code),
+  cancelListingPrice: () => ipcRenderer.invoke('vault:cancelListingPrice'),
+  closeMarket: () => ipcRenderer.invoke('vault:closeMarket'),
+  fitMarket: sidebar => ipcRenderer.invoke('vault:fitMarket', sidebar),
+  copyMarketPrice: (value, currency) => ipcRenderer.invoke('vault:copyMarketPrice', value, currency),
+  onMarketStatus(callback) {
+    const handler = (_event, host, loading) => callback(host, loading);
+    ipcRenderer.on('vault:marketStatus', handler);
+    return () => ipcRenderer.off('vault:marketStatus', handler);
+  },
   onBatch(callback) {
     const handler = (_event, done, total) => callback(done, total);
     ipcRenderer.on('vault:batch', handler);

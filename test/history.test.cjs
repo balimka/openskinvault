@@ -62,6 +62,80 @@ function setup(t, respond) {
 const hour = day / 24;
 const salesFeed = prices => ({ prices, at: start, expires: start + day });
 
+test('manual draft checks fetch fresh prices in wallet currency without changing background prices', async t => {
+  const { h, calls, tick } = setup(t, n => price(n === 1 ? '4,50€' : '$7.32'));
+  h.update(snapshot);
+  await tick(0);
+  const pending = h.listingPrice('A', crate.marketName, 'USD');
+  await tick(7999);
+  assert.equal(calls.length, 1);
+  await tick(1);
+  assert.deepEqual(await pending, { cents: 732 });
+  assert.equal(calls[1].url.searchParams.get('currency'), '1');
+  assert.equal(calls[1].options.credentials, 'omit');
+  assert.equal(calls[1].options.cache, 'no-store');
+  assert.equal(h.get('A').prices[crate.marketName].value, 4.5);
+  assert.deepEqual(await h.listingPrice('B', crate.marketName, 'USD'), { cancelled: true });
+  assert.deepEqual(await h.listingPrice('A', 'unknown', 'EUR'), { cancelled: true });
+  assert.deepEqual(await h.listingPrice('A', crate.marketName, 'BAD'), { cancelled: true });
+});
+
+test('on-demand quotes work in sales mode, never substitute median, and respect a shared 429 pause', async t => {
+  const { h, calls, tick } = setup(t, n => n === 1
+    ? { ok: true, json: async () => ({ success: true, median_price: '9,99€' }) }
+    : { ok: false, status: 429, headers: { get: () => '7200' } });
+  h.setSteamSource('sales');
+  h.update(snapshot);
+  const ask = () => h.listingPrice('A', crate.marketName, 'EUR');
+  const one = ask();
+  await tick(0);
+  assert.equal((await one).cents, undefined);
+  const two = ask();
+  await tick(8000);
+  const blocked = await two;
+  assert.equal(blocked.retryAt, start + 8000 + 2 * hour);
+  assert.deepEqual(await ask(), blocked);
+  h.setSteamSource('listings');
+  await tick(1000);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(await ask(), blocked);
+});
+
+test('manual checks serialize with in-flight background calls and are cancellable before and after sending', async t => {
+  let release;
+  const { h, calls, tick } = setup(t, () => new Promise(resolve => { release = resolve; }));
+  h.update(snapshot);
+  await tick(0);
+  const ask = () => h.listingPrice('A', crate.marketName, 'EUR');
+  const pending = ask();
+  await tick(500);
+  assert.equal(calls.length, 1);
+  h.cancelListingPrice();
+  assert.deepEqual(await pending, { cancelled: true });
+  assert(!calls[0].options.signal.aborted);
+  release(price('3,50€'));
+  await tick(0);
+  const second = ask();
+  await tick(7500);
+  assert.equal(calls.length, 2);
+  h.pause();
+  assert.deepEqual(await second, { cancelled: true });
+  assert(calls[1].options.signal.aborted);
+  release(price('1,50€'));
+  await tick(1);
+  assert.equal(h.get('A').prices[crate.marketName].value, 3.5);
+});
+
+test('draft quote validation rejects wrong and ambiguous currency markers', () => {
+  const { listingCents } = require('../electron/listing-price.cjs');
+  for (const [code, raw] of [['EUR','1,25 €'], ['USD','$1.25'], ['GBP','£1.25'], ['CAD','CDN$ 1.25'],
+    ['PLN','1,25 zł'], ['RUB','1,25 руб.'], ['RUB','1,25 pуб.'], ['CNY','¥ 1.25'], ['BRL','R$ 1,25'], ['TRY', '1,25 TL']])
+    assert.equal(listingCents(raw,code), 125);
+  for (const [code, raw] of [['EUR','$1.25'], ['CAD','$1.25'], ['TRY','$1.25'], ['USD','R$ 1.25'],
+    ['EUR','1234'], ['EUR','1.234€'], ['EUR','0,00 €'], ['EUR', null]])
+    assert.equal(listingCents(raw,code), undefined);
+});
+
 test('Smart Hybrid waits for estimates and targets 80% by holding across locations, preserving separate history', async t => {
   const { h, calls, tick } = setup(t, () => price('2,50€'));
   h.setSteamSource('hybrid');

@@ -10,7 +10,7 @@
     &nbsp; · &nbsp; <a href="#desktop-platforms">Desktop platforms</a>
     &nbsp; · &nbsp; <a href="#support-openskinvault">Support OpenSkinVault</a>
   </p>
-  <p><strong>v0.1.2</strong> &nbsp; · &nbsp; Windows · Linux · macOS</p>
+  <p><strong>v0.1.3</strong> &nbsp; · &nbsp; Windows · Linux · macOS</p>
   <p>Free for personal use · <a href="LICENSE">Source available</a> · <a href="COMMERCIAL-LICENSE.txt">Commercial license</a></p>
 </div>
 
@@ -113,9 +113,13 @@ reduced motion preference.
 - Expand a row in **Inventory** or a storage unit to see each asset ID, float, pattern seed and stickers when known. Search by sticker, item name or ID, or filter by collection and rarity.
 - Select individual copies, a group or all matching items across pages. Choose **Move in** from Inventory or **Move to…** inside a storage unit. Review the asset IDs and destination before confirming.
 - **Between storage units** choose a second fully loaded unit with room for the entire selection. Keep one free Inventory slot. Each item passes through Inventory, one at a time. OpenSkinVault waits for CS2 to confirm the same asset ID at each step. **Stop after this item** finishes the current pair of moves. If the ID changes or confirmation fails, the batch stops without retrying. Check Inventory and both units before continuing. Completed moves stay in place.
-- **Inventory → Sell on Steam** prepares selected items for the [Steam Community Market](https://steamcommunity.com/market/). Set quantities for cases, capsules, stickers and other interchangeable items. **Open Steam MultiSell** opens the current batch in your default browser. Steam chooses copies by market name. Check quantities, eligibility, prices and proceeds in Steam before confirming. If a batch fails, open one group at a time with the arrow.
+- **Inventory → Sell on Steam** prepares selected items for the [Steam Community Market](https://steamcommunity.com/market/). **Open Steam MultiSell** opens the current batch inside OpenSkinVault by default. Choose **Settings → Open Steam Market in → External browser** to use your browser instead. Steam chooses copies by market name. Check quantities, eligibility, prices and proceeds in Steam before confirming. If a batch fails, open one group at a time with the arrow.
 - **Buyer pays** starts at the Steam quote in your display currency. Edit it to estimate proceeds per copy, per group and across all batches and individual items. The calculator holds the rate fixed while the preview is open. It converts custom prices to euro cents, estimates [Steam and CS2 fees](https://help.steampowered.com/en/faqs/view/61F0-72B7-9A18-C70B) per copy at 5% and 10% with a minimum of one euro cent each, then converts the net back before summing. The subtotal excludes unpriced items. Wallet-specific minimums, rounding and Steam's own exchange rates can differ. Enter and verify prices in Steam before confirming.
-- **View in Steam** opens an individual skin or other unique item by asset ID. Verify its float and stickers. The browser may use a different Steam account. OpenSkinVault never submits or confirms listings and cannot track their completion.
+- When you first open the built-in Market, OpenSkinVault asks Steam to sign in with your connected account. The Market session stays in memory and is cleared on disconnect, account change or exit. Steam may still require sign-in or Steam Guard. An external browser uses its own account. Always check the account shown on Steam.
+- Edit the unit price in **Prices** or use **−0.01** and **+0.01**. Estimated fees and proceeds update immediately. **−0.01 This batch** lowers each eligible unit price in the panel. **−0.01 All selected** in the review also covers other batches and individual items. Both skip zero quantities, invalid prices and prices at the minimum.
+- **Steam lowest −0.01** checks the current lowest Steam asking price for each distinct market name and sets the draft one cent below it. This can raise or lower your draft. The review covers all selected items, while the side panel covers the open batch. Checks run one at a time and respect Steam cooldowns. Missing prices, amounts below the minimum and rows edited during a check stay unchanged. Cancelling keeps completed changes. Nothing is submitted to Steam.
+- Your edits stay in the review until you close it. **Copy price** copies the current unit price without the currency symbol. Paste it into **Buyer pays** in Steam and check the amount before confirming. If the wallet and display currencies differ, switch the display currency in Settings first. For unsupported wallet currencies, enter prices directly in Steam.
+- **View in Steam** opens an individual skin or other unique item by asset ID. Verify its float and stickers. **Back to review** returns to your estimates and requests an inventory refresh. OpenSkinVault never submits or confirms listings and cannot track their completion.
 - **Export CSV** saves one row per item for the current selection or filter. **Storage units → Export all CSV** includes all fully loaded units. Files include location, item details, market, quote in the displayed currency and timestamp. Import asset IDs as text and trim leading tabs for exact matching.
 - Expand an eligible skin in **Inventory** and choose **Equip**, team and loadout slot. The previous item in that slot will be replaced.
 - Expand a supported container in **Inventory** and select **Open**. Pick a matching owned key if required. Check the IDs in the [separate confirmation window](docs/confirm-container.png). **Opening is irreversible.** OpenSkinVault does not purchase keys or request rentals. Terminals, special packages without a verified mapping and unknown containers are excluded.
@@ -125,6 +129,8 @@ These actions are experimental. Tests simulate the CS2 coordinator. If an operat
 Collection and container mappings use public [ByMykel/CSGO-API](https://github.com/ByMykel/CSGO-API) metadata. Run `node scripts/item-index.cjs` to refresh them before building. Inventory actions follow the [CS2 message IDs](https://github.com/SteamDatabase/Protobufs/blob/master/csgo/econ_gcmessages.proto) and [protobuf fields](https://github.com/SteamDatabase/Protobufs/blob/master/csgo/base_gcmessages.proto).
 
 ## Screenshots
+
+[![Steam Market review with unit prices, fees and estimated Steam Wallet proceeds for a sample inventory](docs/steam-listings.png)](docs/steam-listings.png)
 
 | [Storage units](docs/storage.png) | [Inside a unit](docs/unit.png) |
 | --- | --- |
@@ -262,7 +268,7 @@ The installer and update metadata are in `out/`. The UI smoke test uses a tempor
 
 ### Preparing release notes for all platforms
 
-Public releases use the `v0.1.x` series, with `v0.1.2` following `v0.1.0`. Use the plain version (`0.1.0`) in package metadata and update manifests. Reserve the `v` prefix for Git tags and display. For local tests before a release, append `-preview.N` to the upcoming version so the updater can still offer the public build.
+Public releases use the `v0.1.x` series, with `v0.1.3` following `v0.1.2`. Use the plain version (`0.1.0`) in package metadata and update manifests. Reserve the `v` prefix for Git tags and display. For local tests before a release, append `-preview.N` to the upcoming version so the updater can still offer the public build.
 
 Keep changes in [Unreleased](CHANGELOG.md#unreleased). When cutting a release, leave that heading empty and move its entries under `## [version] - YYYY-MM-DD` using the package version and UTC publication date. Run `node scripts/release-notes.cjs` after the version bump. Use its output as the GitHub release description. The app reads that description. The website imports the same headings and bullets on the next release snapshot refresh and manual deployment.
 

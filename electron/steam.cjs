@@ -154,7 +154,43 @@ function createSteam({ emit, load, save, fetch, dir, trace = createMoveLog(dir),
     let unresolved = false,
       confirming = false,
       deferredScan = false;
-    active = { user, stop, refresh, move, craft, manage };
+    active = { user, stop, refresh, move, craft, manage, signInMarket };
+    // Request a Steam Community session from this connected client only when
+    // the user opens Market. No credentials enter the renderer or app state.
+    async function signInMarket(owner, target, signal) {
+      const current = () => live() && online && !blocked && !signal.aborted &&
+        user.steamID?.getSteamID64() === owner;
+      if (!current() || target.isPersistent()) return;
+      const login = await new Promise(resolve => {
+        function finish(value) {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', cancel);
+          user.off('disconnected', cancel);
+          user.off('webSession', receive);
+          resolve(value);
+        }
+        function cancel() { finish(); }
+        function receive(id, cookies) {
+          if (!current() || !id || !Array.isArray(cookies)) return cancel();
+          const pair = cookies.find(c => typeof c === 'string' && c.startsWith('steamLoginSecure='));
+          const value = pair?.slice('steamLoginSecure='.length);
+          if (!value?.startsWith(encodeURIComponent(owner + '||')) || !cookies.includes('sessionid=' + id))
+            return cancel();
+          finish({ id, value });
+        }
+        const timer = setTimeout(cancel, 8000);
+        user.once('webSession', receive);
+        user.once('disconnected', cancel);
+        signal.addEventListener('abort', cancel, { once: true });
+        try { user.webLogOn(); } catch { cancel(); }
+      });
+      if (!login || !current()) return;
+      const scope = { url: 'https://steamcommunity.com/', path: '/', secure: true, sameSite: 'lax' };
+      await target.cookies.set({ ...scope, name: 'sessionid', value: login.id });
+      if (!current()) return;
+      await target.cookies.set({ ...scope, name: 'steamLoginSecure', value: login.value, httpOnly: true });
+      return current();
+    }
     let initialScan = true;
     function preparing(read, total) {
       if (initialScan && live() && online && !blocked)
@@ -268,10 +304,12 @@ function createSteam({ emit, load, save, fetch, dir, trace = createMoveLog(dir),
       const data = await catalog();
       if (!isCurrent()) return;
       const id = user.steamID.getSteamID64();
+      const currency = user.wallet?.hasWallet && SteamUser.ECurrencyCode[user.wallet.currency];
       const account = {
         id,
         name: user.accountInfo?.name || 'Steam user',
         avatar: user.users?.[id]?.avatar_url_medium,
+        ...(typeof currency === 'string' && /^[A-Z]{3}$/.test(currency) ? { walletCurrency: currency } : {}),
       };
       const loose = gc.inventory.filter(looseAsset);
       const excluded = initialScan ? gc.inventory.filter(x => x.casket_id == null).length - loose.length : 0;
@@ -640,6 +678,9 @@ function createSteam({ emit, load, save, fetch, dir, trace = createMoveLog(dir),
     },
     async refresh() {
       await active?.refresh();
+    },
+    async signInMarket(owner, target, signal) {
+      return active?.signInMarket(owner, target, signal);
     },
     async manage(...args) {
       if (!active) throw Error('Sign in before managing items.');

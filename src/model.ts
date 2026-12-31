@@ -82,7 +82,7 @@ export type State = {
   status: 'offline' | 'connecting' | 'paused' | 'connected' | 'error';
   message?: string;
   qr?: string;
-  account?: { id: string; name: string; avatar?: string };
+  account?: { id: string; name: string; avatar?: string; walletCurrency?: string };
   profiles?: { id: string; name: string }[];
   selectedProfile?: string | null;
   preparing?: { name?: string; read?: number; total?: number };
@@ -132,7 +132,14 @@ export type InventoryAction =
 export interface Vault {
   setLanguage(language: import('./localization').Language): Promise<void>;
   exchangeRates(): Promise<import('./currency').ExchangeRates | undefined>;
-  reviewListings(owner: string, rows: { id: string; name: string }[]): Promise<void>;
+  listingPrice(owner: string, id: string, code: string): Promise<{ cents?: number; retryAt?: number; cancelled?: boolean }>;
+  cancelListingPrice(): Promise<void>;
+  reviewListings(owner: string, rows: { id: string; name: string }[], target: 'embedded' | 'external'):
+    Promise<'external' | 'closed' | 'cancelled' | 'failed'>;
+  closeMarket(): Promise<void>;
+  fitMarket(sidebar: boolean): Promise<void>;
+  copyMarketPrice(value: string, currency: string): Promise<boolean>;
+  onMarketStatus(callback: (host: string, loading: boolean) => void): () => void;
   manage(account: string, action: InventoryAction): Promise<{ message: string; done?: number }>;
   onBatch(callback: (done: number, total: number) => void): () => void;
   stopBatch(): Promise<void>;

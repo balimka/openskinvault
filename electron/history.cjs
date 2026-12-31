@@ -2,6 +2,7 @@
 
 const { mkdirSync } = require('node:fs');
 const { join } = require('node:path');
+const { priceUrl, listingCents } = require('./listing-price.cjs');
 const TTL = 15 * 60_000;
 const REQUEST_GAP = 8000;
 const FAST_GAP = 6000;
@@ -34,23 +35,6 @@ function hybridTargets(counts, feed) {
     if (covered * 5 >= total * 4) break;
   }
   return targets;
-}
-
-// Steam returns localized strings. Reject ambiguous amounts and foreign currency.
-function euroCents(raw) {
-  if (typeof raw !== 'string') return null;
-  const compact = raw.replace(/\s/g, '');
-  const numeric = compact.replace(/^(€|EUR)|(€|EUR)$/g, '');
-  if (numeric === compact) return null;
-  // Steam's German format can use two dashes for zero cents, e.g. 4,--€.
-  const amount = numeric.replace(/,--$/, ',00');
-  if (
-    !/^(?:\d+|\d{1,3}(?:\.\d{3})+),\d{2}$/.test(amount) &&
-    !/^(?:\d+|\d{1,3}(?:,\d{3})+)\.\d{2}$/.test(amount)
-  )
-    return null;
-  const cents = Number(amount.replace(/[,.]/g, ''));
-  return Number.isSafeInteger(cents) && cents > 0 ? cents : null;
 }
 
 function prepareInventory(snapshot) {
@@ -187,6 +171,7 @@ function createHistory({
   let visibleStreak = 0;
   let batchUntil = 0;
   let current;
+  let listing;
   let storageRequests = 0;
   const saved = db.prepare('SELECT * FROM steam_pacing WHERE id=1').get();
   let gap = saved?.gap ?? (limits.errors ? 2 * REQUEST_GAP : REQUEST_GAP);
@@ -417,38 +402,66 @@ function createHistory({
     };
   }
 
-  async function request(name) {
-    const url = new URL('https://steamcommunity.com/market/priceoverview/');
-    url.search = new URLSearchParams({ appid: '730', currency: '3', country: 'DE', market_hash_name: name });
+  // A user-requested listing uses the next paced slot, even in sales-only mode.
+  // It never reads estimates or changes the EUR history / background queue.
+  function listingPrice(account, name, code) {
+    if (listing || closed || !active || active.account !== account || !active.names.has(name) ||
+        !priceUrl(name, code)) return Promise.resolve({ cancelled: true });
+    return new Promise(resolve => {
+      listing = { name, code, resolve };
+      schedule();
+    });
+  }
+
+  function cancelListingPrice() {
+    if (!listing) return;
+    const job = listing;
+    listing = undefined;
+    if (job.ctrl && pending === job.ctrl) {
+      pending = null;
+      job.ctrl.abort();
+    }
+    job.resolve({ cancelled: true });
+    schedule();
+  }
+
+  async function request(name, job) {
+    const code = job?.code ?? 'EUR';
+    const url = priceUrl(name, code);
     const ctrl = new AbortController();
     const timeout = setTimeout(() => ctrl.abort(), 12_000);
     const started = Date.now();
     pending = ctrl;
-    current = name;
-    visibleStreak = visible.has(name) ? (visibleStreak + 1) % 4 : 0;
-    if (!batchUntil) beginBatch(Date.now());
-    checked.delete(name);
-    // Rotate even when a request fails so one bad response cannot hold up the queue.
-    queue.delete(name);
-    queue.add(name);
-    storageRequests = active.storageNames.has(name)
-      ? Math.min(STORAGE_REQUESTS_PER_LOOSE_REQUEST, storageRequests + 1)
-      : 0;
+    let result;
+    if (job) job.ctrl = ctrl;
+    else {
+      current = name;
+      visibleStreak = visible.has(name) ? (visibleStreak + 1) % 4 : 0;
+      if (!batchUntil) beginBatch(Date.now());
+      checked.delete(name);
+      // Rotate even when a request fails so one bad response cannot hold up the queue.
+      queue.delete(name);
+      queue.add(name);
+      storageRequests = active.storageNames.has(name)
+        ? Math.min(STORAGE_REQUESTS_PER_LOOSE_REQUEST, storageRequests + 1)
+        : 0;
+    }
     try {
       setLimits(started + gap, limits.blocked, limits.errors);
       onProgress();
-      const response = await fetch(url.href, { signal: ctrl.signal, credentials: 'omit', cache: 'no-store' });
+      const response = await fetch(url, { signal: ctrl.signal, credentials: 'omit', cache: 'no-store' });
       if (pending !== ctrl) return;
       if (!response.ok && response.status !== 400 && response.status !== 404) {
-        failed.add(name);
+        if (!job) failed.add(name);
         cooldown(response.status, response.headers?.get('Retry-After'));
         return;
       }
       const data = response.ok ? await response.json() : null;
       if (pending !== ctrl) return;
-      const cents = data?.success && euroCents(data.lowest_price);
+      const cents = data?.success ? listingCents(data.lowest_price, code) : undefined;
       const at = Date.now();
-      if (cents) {
+      if (job) result = { cents };
+      else if (cents) {
         queries.quote.run(name, at, cents);
         quotes.set(name, { at, cents });
         if (defer.delete(name)) queries.listed.run(name);
@@ -458,7 +471,7 @@ function createHistory({
         defer.set(name, at + retry);
         queries.miss.run(name, at + retry);
       }
-      failed.delete(name);
+      if (!job) failed.delete(name);
       if (at - started > gap / 2) {
         setPace(gap + 2000);
         successes = 0;
@@ -467,10 +480,10 @@ function createHistory({
         setPace(gap - Math.max(500, gap * 0.1));
       } else if (reason) setPace(gap);
       setLimits(started + gap, 0, 0);
-      if (queue.has(name)) checked.add(name);
+      if (!job && queue.has(name)) checked.add(name);
     } catch {
       if (pending === ctrl) {
-        failed.add(name);
+        if (!job) failed.add(name);
         cooldown(ctrl.signal.aborted ? 'Timeout' : undefined);
       }
     } finally {
@@ -478,7 +491,12 @@ function createHistory({
       if (pending === ctrl) {
         pending = null;
         current = undefined;
-        publish(Date.now(), name);
+        if (job) {
+          listing = undefined;
+          job.resolve(result ?? { retryAt: limits.blocked });
+          schedule();
+          onProgress();
+        } else publish(Date.now(), name);
       }
     }
   }
@@ -515,6 +533,23 @@ function createHistory({
 
   function schedule() {
     clearTimeout(timer);
+    if (listing && active) {
+      if (pending) return;
+      const now = Date.now();
+      if (limits.blocked > now || !active.names.has(listing.name)) {
+        listing.resolve(limits.blocked > now ? { retryAt: limits.blocked } : { cancelled: true });
+        listing = undefined;
+      } else {
+        const job = listing;
+        timer = setTimeout(() => {
+          if (listing !== job || !active || pending) return;
+          if (Date.now() < Math.max(limits.next, limits.blocked)) return schedule();
+          void request(job.name, job);
+        }, Math.max(0, limits.next - now));
+        timer.unref?.();
+        return;
+      }
+    }
     if (source === 'sales' || !active) return;
     const now = Date.now();
     // Close a batch when every outstanding name has been checked once.
@@ -609,6 +644,8 @@ function createHistory({
 
   function stopChecks() {
     clearTimeout(timer);
+    listing?.resolve({ cancelled: true });
+    listing = undefined;
     const stop = pending;
     pending = null;
     current = undefined;
@@ -706,6 +743,8 @@ function createHistory({
     pause,
     get,
     progress,
+    listingPrice,
+    cancelListingPrice,
     prioritize,
     refresh,
     close,

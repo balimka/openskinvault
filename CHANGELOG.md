@@ -6,6 +6,21 @@ The entries under Unreleased describe the development build. Dates refer to publ
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-31
+
+### Added
+
+- Open Steam Market inside OpenSkinVault or choose an external browser in Settings. The built-in view asks Steam to sign in with the connected account and keeps the Market session in memory. Steam Guard may still be required.
+- Edit buyer prices beside Steam MultiSell. See estimated fees and proceeds per item and for the batch, then use Copy price to paste each amount into Steam.
+- Adjust a unit price by 0.01 or lower the current batch or all selected prices by 0.01 at once.
+- Use Steam lowest −0.01 to check current listings and set draft prices one minor currency unit below the lowest offer. This can raise or lower a draft. Checks show progress, respect Steam cooldowns and can be cancelled.
+- Find @OpenSkinVault on X in Support.
+
+### Fixed
+
+- When inventory refreshes, remove unavailable copies from the review without replacing them. Keep edited prices for the remaining copies.
+- Keep manual edits during a price check, even when background quotes change. Unsupported wallet currencies now show a manual entry prompt.
+
 ## [0.1.2] - 2026-12-29
 
 ### Added

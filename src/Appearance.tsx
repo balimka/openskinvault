@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Languages, Palette } from 'lucide-react';
 import { languages, loadLanguage, readLanguage, readTheme, resolvedTheme } from './localization';
 import { tr } from './i18n';
+import { MarketSetting } from './MarketSetting';
 
 function read(key: string) {
   try {
@@ -102,6 +103,7 @@ export function AppearanceSettings({ theme, language, temporary, failedLanguage,
           )}
         </select>
       </div>
+      <MarketSetting />
     </>
   );
 }

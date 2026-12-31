@@ -42,6 +42,64 @@ function setup(t) {
   return { user, gc, qr, app, calls, events };
 }
 
+test('Market sign-in is on demand and restricted to the active profile and in-memory Community view', async t => {
+  const { user, app, events } = setup(t);
+  app.resume();
+  const writes = [];
+  const target = { isPersistent: () => false, cookies: { set: async c => writes.push(c) } };
+  const { signal } = new AbortController();
+  let requests = 0;
+  user.webLogOn = () => { requests++; };
+  user.emit('loggedOn');
+  await app.signInMarket('456', target, signal);
+  await app.signInMarket('123', { isPersistent: () => true }, signal);
+  assert.equal(requests, 0);
+  const pending = app.signInMarket('123', target, signal);
+  assert.equal(requests, 1);
+  user.emit('webSession', 'test', ['sessionid=test', 'steamLoginSecure=123%7C%7Cfixture', 'other=ignore']);
+  await pending;
+  assert.deepEqual(writes.map(c => c.name), ['sessionid','steamLoginSecure']);
+  assert(writes.every(c => c.url === 'https://steamcommunity.com/' && c.secure && !c.domain && !c.expirationDate));
+  assert.equal(writes[1].httpOnly, true);
+  assert(!JSON.stringify(events).includes('fixture'));
+  assert.equal(user.listenerCount('webSession'), 0);
+});
+
+test('Market ignores mismatched, expired and cancelled login attempts', async t => {
+  const { user, app } = setup(t);
+  app.resume();
+  user.emit('loggedOn');
+  user.webLogOn = () => {};
+  const target = { isPersistent: () => false, cookies: { set: async () => assert.fail('unexpected write') } };
+  const controller = new AbortController();
+  const start = () => app.signInMarket('123', target, controller.signal);
+  const wrong = start();
+  user.emit('webSession', 'test', ['sessionid=test', 'steamLoginSecure=456%7C%7Cfixture']);
+  await wrong;
+  const timed = start();
+  t.mock.timers.tick(8100);
+  await timed;
+  assert.equal(user.listenerCount('webSession'), 0);
+  const cancelled = start();
+  controller.abort();
+  await cancelled;
+  assert.equal(user.listenerCount('webSession'), 0);
+  user.emit('webSession', 'test', ['sessionid=test', 'steamLoginSecure=123%7C%7Cfixture']);
+});
+
+test('inventory includes only the wallet currency code for listing checks', async t => {
+  const { app, user, gc, events } = setup(t);
+  user.wallet = { hasWallet: true, currency: 3, balance: 9876.54 };
+  app.resume();
+  user.emit('loggedOn');
+  t.mock.timers.tick(5000);
+  gc.emit('connectedToGC');
+  await app.refresh();
+  const account = events.filter(e => e.type === 'inventory').at(-1).account;
+  assert.equal(account.walletCurrency, 'EUR');
+  assert(!JSON.stringify(account).includes('9876.54'));
+});
+
 test('resolves wear, stickers and cases without assigning prices to unknown items', () => {
   const shape = {
     id: '100000000000000001',

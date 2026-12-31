@@ -1,7 +1,35 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { steamPayout, payoutTotals } = require('../src/steamFees.ts');
+const { steamPayout, payoutTotals, stepPrice, discountPrices } = require('../src/steamFees.ts');
+
+test('one-cent controls preserve the decimal separator, limits and displayed currency', () => {
+  assert.equal(stepPrice('2,99', 1), '3,00');
+  assert.equal(stepPrice(' 3 ', -1), '2.99');
+  assert.equal(stepPrice('0.04', -1), '0.03');
+  assert.equal(stepPrice('0.03', -1), undefined);
+  assert.equal(stepPrice('9999999.99', 1), undefined);
+  assert.equal(stepPrice('0.12', -1, 4), undefined);
+  assert.equal(stepPrice('0.13', -1, 4), '0.12');
+  assert.equal(stepPrice('2.01', 1, 4), '2.02');
+  for (const price of ['', '0.001', '0.02', 'abc', '1e2', '1,', '-0.50']) {
+    assert.equal(stepPrice(price, 1), undefined);
+    assert.equal(stepPrice(price, -1), undefined);
+  }
+  let value = '3.02';
+  for (let i = 0; i < 299; i++) value = stepPrice(value, -1);
+  assert.equal(value, '0.03');
+});
+
+test('a bulk discount changes unit prices once and excludes invalid, minimum and skipped rows', () => {
+  const lines = [['2,99', 3], ['1.00', 0], ['0.03', 6], ['', 8], ['0.04', 2]].map(([price, quantity], i) =>
+    ({ item: { id: String(i) }, price, quantity, payout: steamPayout(price) }));
+  const changes = discountPrices(lines);
+  assert.deepEqual(changes, { '0': '2,98', '4': '0.03' });
+  const next = lines.map(line => ({ ...line, payout: steamPayout(changes[line.item.id] ?? line.price) }));
+  assert.equal(payoutTotals(lines).gross - payoutTotals(next).gross, 5);
+  assert.equal(payoutTotals(next).missing, 8);
+});
 
 test('Steam EUR fee estimates use cents, minimum fees and platform rounding steps', () => {
   for (const [price, gross, net] of [

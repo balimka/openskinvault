@@ -25,6 +25,28 @@ export function steamPayout(price: string, rate = 1, sourceEUR?: number) {
 }
 
 type Line = { payout: ReturnType<typeof steamPayout>; quantity: number };
+
+// Step the unit price in the displayed currency, not the EUR estimate or the row total.
+export function stepPrice(price: string, delta: -1 | 1, rate = 1) {
+  const current = steamPayout(price, rate);
+  if (!current) return;
+  const cents = current.gross + delta;
+  if (cents <= 0) return;
+  const decimal = price.includes(',') ? ',' : '.';
+  const next = Math.floor(cents / 100) + decimal + String(cents % 100).padStart(2, '0');
+  return steamPayout(next, rate) ? next : undefined;
+}
+
+export function discountPrices(lines: (Line & { item: { id: string }; price: string })[], rate = 1) {
+  const changes: Record<string, string> = {};
+  for (const { item, quantity, price, payout } of lines) {
+    if (!payout || quantity <= 0) continue;
+    const next = stepPrice(price, -1, rate);
+    if (next !== undefined) changes[item.id] = next;
+  }
+  return changes;
+}
+
 export function payoutTotals(lines: Line[]) {
   let gross = 0,
     net = 0,

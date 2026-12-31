@@ -508,7 +508,7 @@ app.once('browser-window-created', (_, win) => {
     assert.equal(info.status, 'disabled');
     await check('v' + info.version);
     const release = {
-      ...info, status: 'available', next: '0.1.2',
+      ...info, status: 'available', next: '0.1.4',
       notes: 'Example release · Faster price history and improved storage search.',
     };
     await check('Official changelog');
@@ -520,7 +520,7 @@ app.once('browser-window-created', (_, win) => {
     web.send('vault:updates', release);
     await sleep(180);
     assert.equal(await js("!!document.querySelector('.update-notice')"), false);
-    release.next = '0.1.3';
+    release.next = '0.1.5';
     web.send('vault:updates', release);
     await sleep(180);
     await check('OpenSkinVault v' + release.next + ' is available.');
@@ -868,25 +868,85 @@ app.once('browser-window-created', (_, win) => {
     await check('Trade locked · 1');
     for (let i = 0; i < 35 && await js("!!document.querySelector('.inv-lock')"); i++) await sleep(100);
     assert(await js("!document.querySelector('.inv-lock-filter, .inv-lock') && !!document.querySelector('.item-row')"));
-    // Intercept the handoff so no browser or real market session is opened.
-    const links = [];
-    ipcMain.removeHandler('vault:reviewListings');
-    ipcMain.handle('vault:reviewListings', (_, owner, rows) => links.push({owner, rows}));
+    // Exercise the native view, but serve only offline HTML and never launch a browser.
+    const links = [], externalUrls = [];
     const forSale = [
       ...copies.map(x => ({ ...x, multiSell: true })),
       {id:'198', name:'AK-47 | Redline (Field-Tested)', marketName:'AK-47 | Redline (Field-Tested)', float:0.1834},
     ];
-    web.send('vault:changed', {...live, items:forSale, prices});
+    const { createMarketView } = require(path.join(root, 'electron/market-view.cjs'));
+    let refreshes = 0, signIns = 0;
+    const { EventEmitter: MarketEmitter } = require('node:events');
+    const testClient = Object.assign(new MarketEmitter(), {
+      steamID: { getSteamID64: () => account.id },
+      logOn() { this.emit('loggedOn'); }, logOff() {}, gamesPlayed() {},
+      webLogOn() {
+        signIns++;
+        this.emit('webSession', 'example', ['sessionid=example', 'steamLoginSecure=fixture%7C%7Cexample']);
+      },
+    });
+    const offlineMarket = createSteam({
+      dir: temp, emit() {}, load: () => 'example', save() {},
+      makeClient: () => ({ user: testClient, gc: new MarketEmitter() }),
+    });
+    offlineMarket.resume();
+    const installed = [], copiedPrices = [], lowestChecks = [];
+    let replyLowest = () => ({});
+    const marketFixture = createMarketView({
+      clipboard: { writeText: value => copiedPrices.push(value) },
+      win, WebContentsView: require('electron').WebContentsView,
+      session: { fromPartition(...args) {
+        const partition = require('electron').session.fromPartition(...args);
+        assert(!partition.isPersistent());
+        assert.notEqual(partition, web.session);
+        partition.cookies.on('changed', (_event, cookie, _reason, removed) => {
+          if (!removed && cookie.secure && cookie.hostOnly && cookie.session && cookie.domain === 'steamcommunity.com')
+            installed.push([cookie.name, cookie.httpOnly]);
+        });
+        partition.protocol.handle('https', () => new Response('<title>Offline review</title>', {
+          headers: { 'content-type': 'text/html' },
+        }));
+        return partition;
+      } },
+      state: () => ({ ...live, items: forSale }),
+      signIn: offlineMarket.signInMarket,
+      refresh: async () => { refreshes++; },
+      shell: { openExternal: async url => { externalUrls.push(url); } },
+    });
+    for (const id of ['reviewListings','closeMarket','fitMarket','copyMarketPrice','listingPrice','cancelListingPrice'])
+      ipcMain.removeHandler('vault:' + id);
+    ipcMain.handle('vault:listingPrice', (_, owner, id, code) => {
+      lowestChecks.push([owner, id, code]);
+      return replyLowest(id);
+    });
+    ipcMain.handle('vault:cancelListingPrice', () => {});
+    ipcMain.handle('vault:reviewListings', (_, owner, rows, target) => {
+      links.push({owner, rows, target});
+      return marketFixture.review(owner, rows, target);
+    });
+    ipcMain.handle('vault:closeMarket', () => marketFixture.close());
+    ipcMain.handle('vault:fitMarket', (_, sidebar) => marketFixture.fit(sidebar));
+    ipcMain.handle('vault:copyMarketPrice', (_, value, code) => marketFixture.copyPrice(value, code));
+    web.send('vault:changed', {...live, account: {...account, walletCurrency: 'EUR'}, items:forSale, prices});
     await sleep(220);
     await click('nav.lower button');
     await chooseCurrency('PLN');
+    assert.equal(await js(`document.querySelector('select[aria-label="Open Steam Market in"]').value`), 'embedded');
+    await choose('Open Steam Market in','external');
+    assert.equal(await js("localStorage.getItem('openvault.marketWindow')"), 'external');
     await click('nav button:nth-child(3)');
     await click('.item-grid.columns input');
     await click('.inv-selection .soft:last-child');
     await check('1 EUR = 4.0000 PLN');
+    assert(await js("document.querySelector('.listing-dialog .steam-lowest-button').disabled"));
     assert.deepEqual(await js("Array.from(document.querySelectorAll('.listing-totals strong'), el => el.textContent.replace(/\\s/g,''))"),
       ['zł24.24', '−zł3.00', 'zł21.24']);
     await capture('currency-listings');
+    await click('.listing-single button.soft');
+    assert.equal(links[0].target, 'external');
+    assert.equal(signIns, 0);
+    assert.deepEqual(externalUrls, ['https://steamcommunity.com/my/inventory/#730_2_198']);
+    links.length = 0;
     await js(`(() => {
       const el = document.querySelector('.listing-single input');
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '4,60');
@@ -895,9 +955,10 @@ app.once('browser-window-created', (_, win) => {
     await sleep(150);
     assert.deepEqual(await js("Array.from(document.querySelectorAll('.listing-totals strong'), el => el.textContent.replace(/\\s/g,''))"),
       ['zł28.84', '−zł3.60', 'zł25.24']);
-    await click('.listing-dialog .section-title button');
+    await click('.listing-dialog .section-title .icon-btn');
     await click('nav.lower button');
     await chooseCurrency('EUR');
+    await choose('Open Steam Market in','embedded');
     await click('nav button:nth-child(3)');
     await click('.item-grid.columns input');
     await click('.inv-selection .soft:last-child');
@@ -935,9 +996,125 @@ app.once('browser-window-created', (_, win) => {
     await click('.listing-summary button');
     assert.equal(links[0].owner, account.id);
     assert.deepEqual(links[0].rows.map(x => x.id), ['1','12','2','3']);
+    assert.equal(links[0].target, 'embedded');
+    const guest = () => win.contentView.children.find(v => v.webContents && v.webContents !== web);
+    for (let i = 0; i < 40 && guest()?.webContents.getTitle() !== 'Offline review'; i++) await sleep(100);
+    assert.equal(guest()?.webContents.getTitle(), 'Offline review');
+    assert.deepEqual(installed, [['sessionid', false], ['steamLoginSecure', true]]);
+    assert.equal(guest().getBounds().y, Math.ceil(await js("document.querySelector('.market-bar').getBoundingClientRect().bottom") * web.getZoomFactor()));
+    assert.equal(await guest().webContents.executeJavaScript('!!(window.vault || window.require)'), false);
+    assert.equal(new URL(guest().webContents.getURL()).pathname, '/market/multisell');
+    assert.equal(guest().getBounds().width, Math.floor(await js("document.querySelector('.market-prices').getBoundingClientRect().left") * web.getZoomFactor()));
+    assert.equal(await js("document.querySelectorAll('.market-price-row').length"), 3);
+    assert.equal(await js("document.querySelector('.market-item span').textContent"), '×2');
+    assert.equal(await js("document.querySelector('.market-price-footer strong').textContent"), '≈ €4.15');
+    await click('.market-price-result button');
+    assert.deepEqual(copiedPrices, ['1.32']);
+    await check('Copied');
+    const editMarket = value => setListingInput('.market-price-field input', value);
+    const marketAmounts = () => js("Array.from(document.querySelectorAll('.market-price-footer > div'), row => row.lastElementChild.textContent)");
+    await editMarket('0.001');
+    assert(await js("document.querySelector('.market-price-result button').disabled"));
+    assert(await js("!document.querySelector('.market-price-result .copied')"));
+    assert(await js("Array.from(document.querySelectorAll('.market-price-row:first-child .market-step')).every(b => b.disabled)"));
+    assert.deepEqual(await marketAmounts(), ['€2.10', '−€0.27', '≈ €1.83']);
+    await check('You receive · subtotal');
+    await editMarket('2,99');
+    assert.deepEqual(await marketAmounts(), ['€8.08', '−€1.05', '≈ €7.03']);
+    assert.deepEqual(await js("Array.from(document.querySelector('.market-line-totals').children, row => row.lastElementChild.textContent)"),
+      ['−€0.78', '≈ €5.20']);
+    const sidePrices = () => js("Array.from(document.querySelectorAll('.market-price-field input'), el => el.value)");
+    await click('.market-step:last-child');
+    assert.deepEqual(await sidePrices(), ['3,00', '0.45', '1.65']);
+    assert.deepEqual(await marketAmounts(), ['€8.10', '−€1.05', '≈ €7.05']);
+    await click('.market-step:first-child');
+    assert.deepEqual(await sidePrices(), ['2,99', '0.45', '1.65']);
+    await click('.market-prices .market-discount');
+    assert.deepEqual(await sidePrices(), ['2,98', '0.44', '1.64']);
+    await click('.market-price-result button');
+    assert.deepEqual(copiedPrices, ['1.32', '2,98']);
+    replyLowest = id => id === '1' ? { cents: 300 } : id === '2' ? { cents: 3 } : {};
+    await click('.market-prices .steam-lowest-button');
+    await waitForElement('.steam-lowest-status details');
+    assert.deepEqual(lowestChecks, ['1','2','3'].map(id => [account.id, id, 'EUR']));
+    assert.deepEqual(await sidePrices(), ['2,99', '0.44', '1.64']);
+    await check('Updated 1 / 3');
+    assert(!await js("document.querySelector('.market-price-result .copied')"));
+    await capture('market-prices');
+    replyLowest = () => ({ retryAt: Date.now() + 3600000 });
+    await click('.market-prices .steam-lowest-button');
+    await check('Steam paused');
+    assert.equal(lowestChecks.length, 4);
+    let releaseLowest;
+    replyLowest = () => new Promise(resolve => { releaseLowest = resolve; });
+    await click('.market-prices .steam-lowest-button');
+    await check('Checking Steam');
+    await click('.market-toggle');
+    await click('.market-toggle');
+    await check('Checking Steam');
+    await click('.market-prices .steam-lowest-button');
+    releaseLowest({ cents: 400 });
+    await sleep(100);
+    assert.deepEqual(await sidePrices(), ['2,99', '0.44', '1.64']);
+    await click('.market-step:first-child');
+    await click('.market-toggle');
+    assert.equal(guest().getBounds().width, win.getContentSize()[0]);
+    await click('.market-toggle');
+    assert(guest().getBounds().width < win.getContentSize()[0]);
+    assert.equal(await js("document.querySelector('.market-price-field input').value"), '2,98');
+    assert.deepEqual(await marketAmounts(), ['€8.04', '−€1.04', '≈ €7.00']);
+    await click('.market-bar .soft');
+    assert.equal(refreshes, 1);
+    assert.equal(await js("document.querySelector('.listing-grid .listing-price input').value"), '2,98');
+    assert.deepEqual(await wallet(), ['€8.04','−€1.04','€7.00']);
+    await setListingInput('.listing-single input', '57,50');
     await click('.listing-single button.soft');
     assert.equal(links[1].rows[0].id, '198');
-    await click('.listing-dialog .section-title button');
+    assert.equal(await js("document.querySelectorAll('.market-price-row').length"), 1);
+    await click('.market-price-result button');
+    assert.deepEqual(copiedPrices, ['1.32', '2,98', '57,50']);
+    await editMarket('0.03');
+    assert(await js("document.querySelector('.market-step:first-child').disabled"));
+    assert(!await js("document.querySelector('.market-step:last-child').disabled"));
+    await editMarket('');
+    assert.deepEqual(await marketAmounts(), ['—', '—', '—']);
+    await editMarket('1.15');
+    assert.deepEqual(await marketAmounts(), ['€1.15', '−€0.15', '≈ €1.00']);
+    web.send('vault:changed', {...live, account: {...account, walletCurrency: 'USD'}, items:forSale, prices});
+    await waitForElement('.market-currency-warning');
+    assert(await js("document.querySelector('.market-price-result button').disabled"));
+    web.send('vault:changed', {...live, account: {...account, walletCurrency: 'JPY'}, items:forSale, prices});
+    await sleep(180);
+    await check('This wallet currency is not supported.');
+    assert(await js("document.querySelector('.market-prices .steam-lowest-button').disabled"));
+    await click('.market-bar .soft');
+    assert.equal(refreshes, 2);
+    assert.deepEqual(await wallet(), ['€9.19','−€1.19','€8.00']);
+    await click('.listing-dialog .market-discount');
+    assert.equal(await js("document.querySelector('.listing-single input').value"), '1.14');
+    assert.equal(await js("document.querySelector('.listing-grid .listing-price input').value"), '2,97');
+    assert.equal(externalUrls.length, 1);
+    assert.equal(signIns, 1);
+    // A refresh after returning from Steam removed a single and one of the two requested copies.
+    const unsold = forSale.filter(x => x.id !== '1' && x.id !== '198');
+    web.send('vault:changed', {...live, account: {...account, walletCurrency: 'EUR'}, items: unsold, prices});
+    await waitForElement('.listing-dialog .listing-warning[role=alert]');
+    assert(!await js("document.querySelector('.listing-single input')"));
+    assert.equal(await js("document.querySelector('.listing-grid input[type=number]').value"), '1');
+    assert.equal(await js("document.querySelector('.listing-grid .listing-price input').value"), '2,97');
+    assert.equal((await wallet())[0], '€5.03');
+    lowestChecks.length = 0;
+    replyLowest = () => ({ cents: 110 });
+    await click('.listing-dialog .steam-lowest-button');
+    await waitForElement('.listing-dialog .steam-lowest-status:not(:has(.steam-lowest-current))');
+    await check('Updated 3 / 3');
+    assert.deepEqual(lowestChecks.map(row => row[1]), ['12', '2', '3']);
+    await click('.listing-summary button');
+    assert.deepEqual(links.at(-1).rows.map(x => x.id), ['12', '2', '3']);
+    await click('.market-bar .soft');
+    marketFixture.reset();
+    offlineMarket.close();
+    await click('.listing-dialog .section-title .icon-btn');
     await click('.inv-selection .link');
     const many = Array.from({length: 9}, (_, i) => ({
       id: String(800 + i), name: 'Group ' + i, marketName: 'Group ' + i, multiSell: true,
@@ -952,7 +1129,41 @@ app.once('browser-window-created', (_, win) => {
     await setQty(0);
     await click('button[aria-label="Previous batch"]');
     assert.deepEqual(await wallet(), ['€9.20','−€1.20','€8.00']);
-    await click('.listing-dialog .section-title button');
+    await click('.listing-dialog .market-discount');
+    assert.deepEqual(await wallet(), ['€9.12','−€1.20','€7.92']);
+    await click('button[aria-label="Next batch"]');
+    assert.equal(await js("document.querySelector('.listing-grid .listing-price input').value"), '1.15');
+    await setQty(1);
+    await click('.listing-dialog .market-discount');
+    assert.equal(await js("document.querySelector('.listing-grid .listing-price input').value"), '1.14');
+    await click('button[aria-label="Previous batch"]');
+    assert.equal(await js("document.querySelector('.listing-grid .listing-price input').value"), '1.13');
+    lowestChecks.length = 0;
+    replyLowest = () => ({ cents: 110 });
+    await click('.listing-dialog .steam-lowest-button');
+    for (let i=0; i<30 && lowestChecks.length<9; i++) await sleep(100);
+    assert.equal(lowestChecks.length, 9);
+    await check('Updated 9 / 9');
+    assert.equal(await js("document.querySelector('.listing-grid .listing-price input').value"), '1.09');
+    // Live quote changes do not count as edits. Preserve a manual price and let a
+    // quantity field briefly go blank while the first check is pending.
+    await click('.listing-grid .listing-price button');
+    replyLowest = () => new Promise(resolve => { releaseLowest = resolve; });
+    await click('.listing-dialog .steam-lowest-button');
+    await check('Checking Steam');
+    await setQty('');
+    await setQty(1);
+    await setListingInput('.listing-grid:nth-child(2) .listing-price input', '1.71');
+    web.send('vault:changed', {...live, items:many, prices:{...marketPrices, 'Group 0': {value: 1.22, at: Date.now()}}});
+    await sleep(160);
+    assert.equal(await js("document.querySelector('.listing-grid .listing-price input').value"), '1.22');
+    replyLowest = () => ({ cents: 122 });
+    releaseLowest({ cents: 131 });
+    await waitForElement('.listing-dialog .steam-lowest-status details');
+    await check('Updated 8 / 9');
+    assert.equal(await js("document.querySelector('.listing-grid .listing-price input').value"), '1.30');
+    assert.equal(await js("document.querySelector('.listing-grid:nth-child(2) .listing-price input').value"), '1.71');
+    await click('.listing-dialog .section-title .icon-btn');
     await click('.inv-selection .link');
     web.send('vault:changed', {
       ...live,
