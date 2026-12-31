@@ -164,6 +164,24 @@ test('Smart Hybrid waits for estimates and targets 80% by holding across locatio
   assert.equal(h.get('A').history.total.at(-1).value, 5);
 });
 
+test('Smart Hybrid samples late Steam confirmations once per checkpoint without another request', async t => {
+  const { h, calls, tick } = setup(t, () => price('2,50€'));
+  h.setSteamSource('hybrid');
+  h.update(snapshot);
+  await tick(5000);
+  h.setEstimates(salesFeed({ [crate.marketName]: 2 }));
+  await tick(1);
+  await tick(quarter - 5001);
+  assert.equal(h.sample(), true);
+  assert.equal(h.sample(), false);
+  const history = h.get('A').history;
+  for (const scope of [unit.id, 'total']) {
+    assert.equal(history[scope].at(-1).at, start + quarter);
+    assert.equal(history[scope].at(-1).value, 5);
+  }
+  assert.equal(calls.length, 1);
+});
+
 test('Smart Hybrid backs off globally, honors longer Retry-After, retains estimates and resumes', async t => {
   const { h, calls, tick } = setup(t, n => n <= 5
     ? { ok: false, status: 429, headers: { get: () => n === 5 ? '23400' : null } }

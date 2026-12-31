@@ -40,10 +40,10 @@ export function PriceAlerts({ state, demo }: { state: State; demo: boolean }) {
   function quote(name: string, id: PriceAlert['source']) {
     if (id === 'sales' || id === 'listings' || id === 'hybrid') {
       if (id !== steam) return;
-      const price = prices?.books.steam[name];
+      const price = prices?.rawBooks.steam[name];
       return id === 'listings' && price?.estimated ? undefined : price?.value;
     }
-    return prices?.books[id][name]?.value;
+    return prices?.rawBooks[id][name]?.value;
   }
   async function change(request: AlertRequest) {
     if (disabled) return;

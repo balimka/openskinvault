@@ -17,6 +17,8 @@ const page = path.join(__dirname, '../dist/index.html');
 const pageURL = pathToFileURL(page).href;
 const icon = path.join(__dirname, '../dist', process.platform === 'win32' ? 'vault.ico' : 'vault.png');
 const interval = 15 * 60 * 1000;
+const idleDelay = 2 * 60 * 1000;
+const { inventoryCache } = require('./inventory-cache.cjs');
 
 function localSession(dir, safeStorage, platform = process.platform) {
   const file = path.join(dir, 'steam-login.bin');
@@ -76,6 +78,7 @@ function createRuntime({
   createSteam,
   createHistory,
   createBulkPrices,
+  readSales,
 }) {
   const state = {
     status: 'offline',
@@ -91,8 +94,100 @@ function createRuntime({
     batch;
   let media = {};
   let dirty = true;
-  let refreshTimer;
+  let refreshTimer, idleTimer, wake;
+  const cache = inventoryCache(dir);
+  function idle() {
+    clearTimeout(idleTimer);
+    idleTimer = undefined;
+    steam.suspend();
+    state.inventoryMode = 'cached';
+    notify();
+  }
+  function armIdle() {
+    clearTimeout(idleTimer);
+    idleTimer = undefined;
+    if (closed || checking || moving || !state.account || state.inventoryMode !== 'live') return;
+    idleTimer = setTimeout(idle, idleDelay);
+    idleTimer.unref?.();
+  }
+  function cancelWake() {
+    wake?.reject(Error(batch?.signal.aborted ? 'Stopped.' : 'Could not sync with CS2. Check Steam and try again.'));
+    wake = undefined;
+  }
+  async function ensureInventory() {
+    if (state.inventoryMode !== 'cached') return;
+    const owner = state.account.id;
+    state.inventoryMode = 'syncing';
+    notify();
+    const pending = wake = Promise.withResolvers();
+    const timer = setTimeout(cancelWake, 90_000);
+    try {
+      if (!steam.wake(owner)) cancelWake();
+      await pending.promise;
+      if (closed || state.account?.id !== owner || state.inventoryMode !== 'live')
+        throw Error('Inventory changed. Refresh and review your selection.');
+    } catch (error) {
+      if (!closed && state.account?.id === owner) idle();
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      if (wake === pending) wake = undefined;
+    }
+  }
+  function beforeMutation() {
+    // Don't resurrect a pre-transfer snapshot after a crash or a lost acknowledgement.
+    cache.remove(state.account.id);
+    state.needsSync = true;
+    history.pause();
+  }
   const alerts = require('./price-alerts.cjs').createNotificationQueue(notifyAlert, getLanguage);
+  let salesSnapshot, salesTimer, initialTimer, generation = 0;
+  function projectSales() {
+    if (!salesSnapshot) { state.skinportSales = null; return; }
+    const sales = Object.create(null);
+    const add = item => {
+      const name = item.marketName;
+      if (name && Object.hasOwn(salesSnapshot.sales, name)) sales[name] = salesSnapshot.sales[name];
+    };
+    state.items.forEach(add);
+    for (const unit of state.units) unit.items.forEach(add);
+    state.skinportSales = { at: salesSnapshot.at, sales };
+  }
+  function capture(at) {
+    if (closed || !state.account || state.status !== 'connected' || state.needsSync) return false;
+    return history.recordValuations?.(at, { ...state.markets, steam: state.estimates }, salesSnapshot);
+  }
+  function scheduleValuation() {
+    if (!createBulkPrices || closed || !state.account) return;
+    clearTimeout(initialTimer);
+    initialTimer = setTimeout(() => {
+      try {
+        if (capture(Date.now())) { dirty = true; notify(); }
+      } catch {
+        console.warn('Could not save paired valuations. The next interval will retry.');
+      }
+    }, 1500);
+    initialTimer.unref?.();
+  }
+  async function loadSales(epoch) {
+    if (!readSales) return;
+    const updated = await readSales().catch(() => undefined);
+    if (epoch !== generation || closed || !state.account) return;
+    salesSnapshot = updated;
+    projectSales();
+    scheduleValuation();
+    notify();
+    salesTimer = setTimeout(() => void loadSales(epoch),
+      updated ? Math.max(1000, updated.at + 3600000 - Date.now()) : interval);
+    salesTimer.unref?.();
+  }
+  function stopValuations() {
+    generation++;
+    clearTimeout(initialTimer);
+    clearTimeout(salesTimer);
+    salesSnapshot = undefined;
+    delete state.skinportSales;
+  }
   const bulk = createBulkPrices?.({
     dir,
     fetch,
@@ -101,6 +196,7 @@ function createRuntime({
       state.estimates = estimates ?? null;
       history.setEstimates?.(estimates);
       if (history.recordMarket?.('sales', estimates)) dirty = true;
+      scheduleValuation();
       notify();
     },
   });
@@ -117,6 +213,7 @@ function createRuntime({
           if (closed || !state.account || state.status !== 'connected') return;
           state.markets = { ...state.markets, [market]: snapshot ?? null };
           if (history.recordMarket?.(market, snapshot)) dirty = true;
+          scheduleValuation();
           notify();
         },
       });
@@ -166,27 +263,56 @@ function createRuntime({
     if (state.status !== 'connected') {
       alerts.clear();
       pauseFeeds();
+      stopValuations();
       history.pause();
       return;
     }
-    if (!state.account) void bulk?.preload?.();
+    if (!state.account) {
+      void bulk?.preload?.();
+      return;
+    }
     refreshTimer = setInterval(() => {
-      refresh(false).catch(() => {
-        if (!closed && state.status === 'connected') {
-          state.message = 'Inventory refresh failed. Retrying automatically.';
+      // Record the last confirmed holdings without waking CS2 or resetting price queues.
+      if (closed || !state.account || state.needsSync) return;
+      try {
+        // One clock for every unit and market, independent of when each feed arrived.
+        const at = Date.now();
+        let changed = history.sample?.(at);
+        for (const [market, feed] of Object.entries({ ...state.markets, sales: state.estimates })) {
+          if (feed && history.recordMarket?.(market, feed, at)) changed = true;
+        }
+        if (capture(at)) changed = true;
+        if (changed) {
+          dirty = true;
           notify();
         }
-      });
+      } catch {
+        console.warn('Price history sample failed. The next interval will retry.');
+      }
     }, interval);
   }
   function event(message) {
     if (closed) return;
     if (message.type === 'status') {
+      if (state.account && state.inventoryMode && message.status !== 'offline') {
+        // Steam and the CS2 coordinator are optional while valuing a known portfolio.
+        if (message.status === 'connected' || (wake && message.status === 'connecting')) return;
+        cancelWake();
+        idle();
+        return;
+      }
       state.status = message.status;
       state.message = message.message;
       if (state.status !== 'connected') delete state.preparing;
       if (state.status !== 'connecting') delete state.qr;
       if (state.status === 'offline' || state.status === 'error') {
+        clearTimeout(idleTimer);
+        idleTimer = undefined;
+        cancelWake();
+        delete state.inventoryMode;
+        delete state.inventoryAt;
+        delete state.needsSync;
+        delete state.cacheError;
         delete state.account;
         delete state.estimates;
         delete state.markets;
@@ -202,7 +328,9 @@ function createRuntime({
       state.qr = message.url;
     } else if (message.type === 'inventory' && state.status === 'connected') {
       const { account, items, units } = message;
+      if (state.inventoryMode === 'cached') return;
       try {
+        if (state.account && state.account.id !== account.id) throw Error('Wrong Steam account.');
         session.identify?.(account);
       } catch {
         steam.close();
@@ -215,13 +343,45 @@ function createRuntime({
         delete state.estimates;
         delete state.markets;
       }
-      Object.assign(state, { account, items, units });
-      dirty = true;
-      history.update({ account, items, units }, !!bulk);
-      void bulk?.update({ items, units });
-      loadMarkets();
-      for (const service of comparisons) void service.update({ items, units });
+      state.inventoryMode = 'live';
+      state.inventoryAt = Date.now();
+      delete state.needsSync;
+      delete state.cacheError;
+      if (session.selected?.() === account.id && session.exists()) {
+        try {
+          if (!cache.write(message, state.inventoryAt)) state.cacheError = true;
+        } catch { state.cacheError = true; }
+      }
+      useInventory(account, items, units);
+      // The coordinator clears its scan lock after dispatching this event.
+      const pending = wake;
+      if (pending) setImmediate(() => { if (wake === pending) pending.resolve(); });
+      if (!idleTimer) armIdle();
     }
+    notify();
+  }
+  function useInventory(account, items, units) {
+    const first = !state.account;
+    Object.assign(state, { account, items, units });
+    if (first) {
+      updateTimer();
+      void loadSales(++generation);
+    } else if (salesSnapshot) projectSales();
+    scheduleValuation();
+    dirty = true;
+    history.update({ account, items, units }, !!bulk);
+    void bulk?.update({ items, units });
+    loadMarkets();
+    for (const service of comparisons) void service.update({ items, units });
+  }
+  async function resumeProfile() {
+    if (!state.remembered || closed) return;
+    const saved = cache.read(session.selected?.());
+    if (!saved) return steam.resume();
+    state.status = 'connected';
+    state.inventoryMode = 'cached';
+    state.inventoryAt = saved.at;
+    useInventory(saved.account, saved.items, saved.units);
     notify();
   }
   function save(token) {
@@ -239,33 +399,46 @@ function createRuntime({
   }
   async function refresh(manual = true) {
     if (closed || checking || moving || state.status !== 'connected') return;
+    if (!manual && state.inventoryMode === 'cached') return;
     checking = true;
+    clearTimeout(idleTimer);
     try {
-      await steam.refresh();
-      if (manual && !closed && state.status === 'connected') history.refresh();
+      if (state.inventoryMode === 'cached') await ensureInventory();
+      else await steam.refresh();
+      if (manual && (closed || state.inventoryMode !== 'live' || state.needsSync))
+        throw Error('Could not sync with CS2. Check Steam and try again.');
+      if (manual) history.refresh();
     } finally {
       checking = false;
+      armIdle();
     }
   }
   async function move(unitId, itemId, direction) {
     if (closed || moving || checking || state.status !== 'connected')
       throw Error('Wait for a live inventory.');
-    const unit = state.units.find((entry) => entry.id === unitId);
-    if (!unit || !unit.loaded || !['in', 'out'].includes(direction))
-      throw Error('Select a loaded storage unit.');
-    const source = direction === 'in' ? state.items : unit.items;
-    if (!source.some((item) => item.id === itemId)) throw Error('Item is no longer available.');
-    if (direction === 'in' && unit.count >= 1000) throw Error('Storage unit is full.');
+    function checkSelection() {
+      const unit = state.units.find((entry) => entry.id === unitId);
+      if (!unit || !unit.loaded || !['in', 'out'].includes(direction))
+        throw Error('Select a loaded storage unit.');
+      const source = direction === 'in' ? state.items : unit.items;
+      if (!source.some((item) => item.id === itemId)) throw Error('Item is no longer available.');
+      if (direction === 'in' && unit.count >= 1000) throw Error('Storage unit is full.');
+    }
+    checkSelection();
     // History resumes only with the inventory sent after Steam reconciles a move.
-    history.pause();
     moving = true;
+    clearTimeout(idleTimer);
     try {
+      await ensureInventory();
+      checkSelection();
+      beforeMutation();
       await steam.move(unitId, itemId, direction);
     } catch (error) {
-      if (!closed && state.status === 'connected') await steam.refresh().catch(() => {});
+      if (!closed && state.needsSync && state.inventoryMode === 'live') await steam.refresh().catch(() => {});
       throw error;
     } finally {
       moving = false;
+      armIdle();
     }
   }
   return {
@@ -289,12 +462,13 @@ function createRuntime({
       event({ type: 'status', status: 'offline' });
       session.select(id);
       state.remembered = session.exists();
-      if (id) await steam.resume();
+      if (id) await resumeProfile();
       notify();
     },
     forgetProfile(id) {
       if (closed || moving || !session.forget || id === state.account?.id || id === session.selected())
         throw Error('Sign out before forgetting this Steam account.');
+      cache.remove(id);
       session.forget(id);
       notify();
     },
@@ -303,7 +477,7 @@ function createRuntime({
         throw Error('Connect the account to view its trade-ups.');
       return tradeLog.page(account, before);
     },
-    tradePrices(market, names) {
+    tradePrices(market, names, realistic = false) {
       if (
         !Array.isArray(names) ||
         names.length > 2048 ||
@@ -311,14 +485,29 @@ function createRuntime({
       )
         throw Error('Invalid trade-up price request.');
       const catalog = market === 'steam' ? bulk : comparisons[comparisonMarkets.indexOf(market)];
-      return catalog?.quotes(names);
+      const data = catalog?.quotes(names);
+      if (!data || realistic !== true) return data;
+      const { highQuotes, adjustment } = require('./valuation.mjs');
+      const now = Date.now();
+      const feeds = [['steam', bulk], ...comparisonMarkets.map((id, i) => [id, comparisons[i]])]
+        .map(([id, service]) => [id, id === market ? data : service?.quotes(names)]);
+      for (const name of names) {
+        const flag = highQuotes(Object.fromEntries(feeds.map(([id, feed]) => [id, feed?.prices[name]])))
+          .find(q => q.market === market);
+        if (!flag) continue;
+        data.prices[name] = adjustment(flag, name, salesSnapshot, now).value;
+        if (data.nativeCents) delete data.nativeCents[name];
+      }
+      return data;
     },
     async craft(account, ids, catalogAt, confirm) {
       if (closed || moving || checking || state.status !== 'connected' || state.account?.id !== account)
         throw Error('Wait for a live inventory.');
       moving = true;
       let submitted = false;
+      clearTimeout(idleTimer);
       try {
+        await ensureInventory();
         const index = await tradeCatalog();
         function checkCatalog() {
           if (
@@ -332,7 +521,7 @@ function createRuntime({
         checkCatalog();
         return await steam.craft(account, ids, index, confirm, () => {
           checkCatalog();
-          history.pause();
+          beforeMutation();
           submitted = true;
         }, (inputs, output) => tradeLog.append(account, inputs, output));
       } catch (error) {
@@ -340,6 +529,7 @@ function createRuntime({
         throw error;
       } finally {
         moving = false;
+        armIdle();
       }
     },
     async manage(account, request, confirm, progress) {
@@ -348,9 +538,12 @@ function createRuntime({
       moving = true;
       let started = false;
       batch = new AbortController();
+      clearTimeout(idleTimer);
       try {
+        await ensureInventory();
+        if (batch.signal.aborted) throw Error('Stopped.');
         return await steam.manage(account, request, confirm, batch.signal, progress, () => {
-          history.pause();
+          beforeMutation();
           started = true;
         });
       } catch (error) {
@@ -359,10 +552,12 @@ function createRuntime({
       } finally {
         batch = undefined;
         moving = false;
+        armIdle();
       }
     },
     stopBatch() {
       batch?.abort();
+      if (batch && wake) cancelWake();
     },
     isMoving: () => moving,
     prioritize: (names) => history.prioritize(names),
@@ -390,6 +585,7 @@ function createRuntime({
     setSteamSource(value) {
       if (closed || !bulk) throw Error('Market data unavailable.');
       history.setSteamSource(value);
+      scheduleValuation();
       dirty = true;
       notify();
     },
@@ -404,11 +600,12 @@ function createRuntime({
       await steam.login(remember);
     },
     async resume() {
-      if (state.remembered) await steam.resume();
+      await resumeProfile();
     },
     async logout() {
       if (moving) throw Error('Wait for the move to finish.');
       const signedOut = state.account?.id;
+      if (signedOut) cache.remove(signedOut);
       await steam.logout();
       // A one-off QR sign-in may have an older saved profile for the same account.
       if (signedOut && session.list?.().some(p => p.id === signedOut)) {
@@ -424,8 +621,11 @@ function createRuntime({
     },
     close() {
       closed = true;
+      cancelWake();
+      clearTimeout(idleTimer);
       alerts.clear();
       clearInterval(refreshTimer);
+      stopValuations();
       pauseFeeds();
       try {
         steam.close();
@@ -495,9 +695,12 @@ function run({ app, ipcMain, BrowserWindow, WebContentsView, dialog, net, safeSt
       { label: localized('Quit'), click: () => app.quit() },
     ]));
   }
-  function updateTray(status) {
+  function updateTray(snapshot) {
     if (!tray || tray.isDestroyed()) return;
+    const status = ['cached', 'syncing'].includes(snapshot.inventoryMode) ? snapshot.inventoryMode : snapshot.status;
     const labels = {
+      cached: localized('Cached inventory'),
+      syncing: localized('Syncing with CS2…'),
       paused: localized('History paused while playing'),
       offline: localized('Sign in to Steam'),
       connecting: localized('Connecting'),
@@ -518,7 +721,7 @@ function run({ app, ipcMain, BrowserWindow, WebContentsView, dialog, net, safeSt
       if (!win || win.isDestroyed()) return;
       const snapshot = state();
       marketView?.sync(snapshot);
-      updateTray(snapshot.status);
+      updateTray(snapshot);
       win.webContents.send('vault:changed', snapshot);
     }, 100);
   }
@@ -681,7 +884,7 @@ function run({ app, ipcMain, BrowserWindow, WebContentsView, dialog, net, safeSt
         isMoving: () => !!runtime?.isMoving(),
         notify: (info) => {
           if (quitting || win.isDestroyed()) return;
-          if (info.status !== 'downloading' || info.percent === 0) updateTray(state().status);
+          if (info.status !== 'downloading' || info.percent === 0) updateTray(state());
           contents.send('vault:updates', info);
           announceUpdate(info);
         },
@@ -696,7 +899,7 @@ function run({ app, ipcMain, BrowserWindow, WebContentsView, dialog, net, safeSt
         if (!isLanguage(next) || next === language) return;
         language = next;
         setTrayMenu();
-        updateTray(state().status);
+        updateTray(state());
       });
       api('support', async (id) => {
         const { resolveLink } = await import('./support.mjs');
@@ -708,6 +911,8 @@ function run({ app, ipcMain, BrowserWindow, WebContentsView, dialog, net, safeSt
       const { createRateSource, createBulkPrices } = require('./bulk-prices.cjs');
       const readRates = createRateSource((url, options) => net.fetch(url, options));
       api('exchangeRates', () => smoke ? undefined : readRates());
+      const skinportSales = require('./skinport-sales.cjs').createSkinportSales(app.getPath('userData'));
+      // Sales are projected onto the selected profile by the background runtime.
       api('login', (remember) => runtime.login(remember));
       api('logout', () => {
         marketView.reset();
@@ -824,7 +1029,7 @@ function run({ app, ipcMain, BrowserWindow, WebContentsView, dialog, net, safeSt
       });
       api('tradeCatalog', () => runtime.tradeCatalog());
       api('tradeHistory', (account, before) => runtime.tradeHistory(account, before));
-      api('tradePrices', (market, names) => runtime.tradePrices(market, names));
+      api('tradePrices', (market, names, realistic) => runtime.tradePrices(market, names, realistic));
       api('craft', (account, ids, catalogAt) => {
         if (smoke || quitting || updates.read().status === 'installing')
           throw Error('Trade-ups unavailable.');
@@ -875,6 +1080,7 @@ function run({ app, ipcMain, BrowserWindow, WebContentsView, dialog, net, safeSt
             createSteam: require('./steam.cjs').createSteam,
             createHistory: require('./history.cjs').createHistory,
             createBulkPrices: (options) => createBulkPrices({ ...options, readRates }),
+            readSales: skinportSales,
           });
         } catch {
           fallback = { ...fallback, status: 'error', message: 'Could not open local desktop services.' };

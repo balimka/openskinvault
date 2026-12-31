@@ -7,12 +7,13 @@ export type Sources = {
   state: State;
   market: Market;
   demo: boolean;
+  realistic: boolean;
   now: number;
 };
 
 type Sheet = MarketSheet & { missing: string[]; active?: Catalog };
 export function quoteSnapshot(
-  { books, state, market, demo, now }: Sources,
+  { books, state, market, demo, now, realistic }: Sources,
   input: string[],
   outputs: string[],
   cross: boolean,
@@ -29,12 +30,17 @@ export function quoteSnapshot(
       if (value != null) prices[name] = value;
     }
     const missing = active ? outputs.filter((name) => prices[name] == null) : [];
-    sheets.push({ prices, fees: feeSchedule(id, demo, active), missing, active });
+    const fees = feeSchedule(id, demo, active);
+    if (fees.nativeCents && realistic) {
+      for (const name in prices) if (books[id][name]?.original !== undefined) delete fees.nativeCents[name];
+    }
+    sheets.push({ prices, fees, missing, active });
   }
   const key = JSON.stringify([
     market,
     cross,
     wallet,
+    realistic, realistic && [state.skinportSales?.at, state.estimates?.fetched, ...Object.values(state.markets ?? {}).map(m => m?.fetched)],
     sheets.map((s) => [
       s.fees.market,
       s.active?.at,
@@ -45,7 +51,7 @@ export function quoteSnapshot(
       s.missing,
     ]),
   ]);
-  return { key, sheets, market, cross, wallet };
+  return { key, sheets, market, cross, wallet, realistic };
 }
 
 export async function readSheets(snapshot: ReturnType<typeof quoteSnapshot>, stopped: () => boolean) {
@@ -60,7 +66,7 @@ export async function readSheets(snapshot: ReturnType<typeof quoteSnapshot>, sto
       // Only the local price catalog is queried, with one consistent revision per market.
       for (let i = 0; i < missing.length; i += 2048) {
         if (stopped()) return;
-        const batch = await window.vault!.tradePrices(id, missing.slice(i, i + 2048));
+        const batch = await window.vault!.tradePrices(id, missing.slice(i, i + 2048), snapshot.realistic);
         if (
           !batch ||
           batch.fetched !== active?.fetched ||

@@ -370,7 +370,7 @@ export function findTrades(
       if (!outcomes.length) continue;
       checked++;
       if (checked % 2000 === 0) progress?.(checked);
-      const cost = batch.reduce((sum, x) => sum + Math.round(price(x) * 100), 0) / 100;
+      const cost = batch.reduce((sum, x) => sum + Math.round(price(x) * 1000), 0) / 1000;
       let gain = 0,
         fee = 0,
         chance = 0,

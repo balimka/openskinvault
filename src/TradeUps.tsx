@@ -16,6 +16,7 @@ import './trade.css';
 type Props = {
   state: State;
   primary: Market;
+  realistic: boolean;
   books: Record<Market, State['prices']>;
   now: number;
   demo: boolean;
@@ -90,7 +91,7 @@ function TradeResult({ receipt, item, dismiss }: { receipt: Receipt; item?: Item
     </section>
   );
 }
-export function TradeUps({ state, primary, books, now, demo, busy, act }: Props) {
+export function TradeUps({ state, primary, books, now, demo, busy, act, realistic }: Props) {
   const { money } = useCurrency();
   const [index, setIndex] = useState<TradeIndex | undefined>(demo ? example : undefined);
   const [attempt, setAttempt] = useState(0);
@@ -149,12 +150,13 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
   const outcomes = index && !changed ? forecast(picks, index) : [];
   const names = JSON.stringify(outcomes.map((x) => x.name));
   const feed = market === 'steam' ? state.estimates : state.markets?.[market];
-  const quoteKey = market + ':' + feed?.at + ':' + feed?.fetched + ':' + names;
+  const quoteKey = JSON.stringify([market, realistic, feed?.at, feed?.fetched, names,
+    realistic && [state.skinportSales?.at, state.estimates?.fetched, ...Object.values(state.markets ?? {}).map(m => m?.fetched)]]);
   useEffect(() => {
     if (demo || names === '[]') return;
     let active = true;
     window
-      .vault!.tradePrices(market, JSON.parse(names))
+      .vault!.tradePrices(market, JSON.parse(names), realistic)
       .then((data) => {
         if (active) setQuotes(data && data.fetched === feed?.fetched ? { data, key: quoteKey } : undefined);
       })
@@ -175,7 +177,7 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
   const inputPrice = (x: Picked) => (x.item.marketName ? price(x.item.marketName) : undefined);
   const net = deductFees;
   const cross = net && routeMode!=='off';
-  const snapshot = cross && outcomes.length ? quoteSnapshot({books,state,market,demo,now},[],outcomes.map(o=>o.name),true,routeMode==='wallet') : undefined;
+  const snapshot = cross && outcomes.length ? quoteSnapshot({books,state,market,demo,now,realistic},[],outcomes.map(o=>o.name),true,routeMode==='wallet') : undefined;
   useEffect(()=>{
     if(!snapshot)return;
     let stopped=false;
@@ -188,6 +190,9 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
   const basis = cross ? tr('Best net sale per outcome')+' · '+tr('Input cost')+' '+labels[market] : !net ? tr('before fees') : market === 'steam' ? tr('Full input cost · Steam sale fee deducted')
     : tr('Sale fee deducted') + ' · ' + feeLabels[market];
   const fees = net ? feeSchedule(market, demo, feed, quotes?.key===quoteKey && quotes.data.expires>now ? quotes.data : undefined) : null;
+  if (fees?.nativeCents && realistic) {
+    for (const { name } of outcomes) if (books[market][name]?.original !== undefined) delete fees.nativeCents[name];
+  }
   const priced = outcomes.map((x) => ({ ...x, exit:exits?.[x.name]?.market, price: cross ? exits?.[x.name]?.net : outcomePrice(price(x.name), fees, x.name) }));
   const { cost, expected, gain } = valueContract(picks.map(inputPrice), priced);
   const ready = !!outcomes.length;
@@ -275,7 +280,7 @@ export function TradeUps({ state, primary, books, now, demo, busy, act }: Props)
     );
   if (view === 'finder') return <div className="tu">
     {tabs}
-    <TradeFinder unique={unique} setUnique={setUnique} all={all} index={index} books={books} state={state} now={now}
+    <TradeFinder realistic={realistic} unique={unique} setUnique={setUnique} all={all} index={index} books={books} state={state} now={now}
       busy={busy} demo={demo} market={market} change={setMarket}
       load={(selection,across,wallet) => {
         setRouteMode(across?(wallet?'wallet':'cash'):'off');

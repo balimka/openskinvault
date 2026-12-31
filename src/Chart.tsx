@@ -79,6 +79,7 @@ export function Change({ change, large = false }: { change: ReturnType<typeof de
 }
 export function Trend({
   points,
+  compare,
   days,
   select,
   value,
@@ -90,6 +91,7 @@ export function Trend({
   now,
 }: {
   points: Quote[];
+  compare?: boolean;
   days: number;
   select: (d: number) => void;
   value?: number;
@@ -109,7 +111,8 @@ export function Trend({
     points.filter((p) => p.at >= from && p.at <= now),
     225
   );
-  const vals = filtered.map((p) => p.value);
+  const originals = compare ? filtered.flatMap(p => p.original === undefined ? [] : [{ ...p, value: p.original }]) : [];
+  const vals = [...filtered, ...originals].map((p) => p.value);
   const min = Math.min(...vals),
     max = Math.max(...vals);
   const gap = max - min || Math.max(1, min * 0.03);
@@ -119,6 +122,7 @@ export function Trend({
   const span = (high - low) * rate;
   const decimals = span < 0.3 ? 2 : span < 3 ? 1 : 0;
   const coords = coordinates(filtered, 700, 160, from, now, low, high);
+  const rawCoords = coordinates(originals, 700, 160, from, now, low, high);
   const focus =
     cursor !== undefined && coords.length > 0
       ? coords.reduce((best, c) => (Math.abs(c.x - cursor) < Math.abs(best.x - cursor) ? c : best))
@@ -179,6 +183,14 @@ export function Trend({
           ))}
         </div>
       </div>
+      {compare && point && point.p.original !== undefined && (
+        <div className="paired-values">
+          <span>{timestamp(point.p.at)}</span>
+          <span className="paired-adjusted">{tr('Realistic valuation')} <b>{mask ? '•••' : money(point.p.value)}</b></span>
+          <span className="paired-original">{tr('Original price')} <b>{mask ? '•••' : money(point.p.original)}</b></span>
+          <span>{tr('Difference')} <b>{mask ? '•••' : money(point.p.value - point.p.original)}</b></span>
+        </div>
+      )}
       {point && coords.length > 1 ? (
         <div className="graph">
           <div
@@ -218,6 +230,9 @@ export function Trend({
                 strokeLinejoin="round"
                 strokeLinecap="round"
               />
+              {rawCoords.length > 1 && <path className="original-series" d={path(rawCoords)}
+                vectorEffect="non-scaling-stroke" stroke="#ffbf62" strokeWidth="2"
+                strokeDasharray="6 5" fill="none" />}
             </svg>
             <div className="plot-dot" style={{ left: point.x / 7 + '%', top: point.y / 1.6 + '%' }} />
             {focus && (
@@ -235,6 +250,8 @@ export function Trend({
                   </div>
                 )}
                 <strong>{mask ? '••••' : money(focus.p.value)}</strong>
+                {compare && !mask && focus.p.original !== undefined &&
+                  <div>{tr('Original price')} · {money(focus.p.original)}</div>}
               </div>
             )}
             <div className="ticks">

@@ -352,6 +352,17 @@ h2 small {
   gap: 20px;
   flex-shrink: 0;
 }
+.last.sync-times {
+  display: grid;
+  gap: 3px;
+  max-width: 240px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.sync-times strong {
+  color: var(--ink, inherit);
+  font-weight: 670;
+}
 .demo,
 .last {
   color: #496174;

@@ -1,4 +1,5 @@
 import type { TradeIndex, TradeItem } from './trade';
+import { highPrices, realisticPrices, type SalesSnapshot } from './priceOutliers.ts';
 export type Item = {
   id: string;
   name: string;
@@ -42,6 +43,8 @@ export const marketIds = Object.keys(marketNames) as Market[];
 export const comparisonMarkets = marketIds.filter((id): id is ComparisonMarket => id !== 'steam');
 export type Coverage = { priced: number; quantity: number };
 export type Quote = {
+  original?: number;
+  adjusted?: number;
   priced?: number;
   quantity?: number;
   sourceAt?: number;
@@ -81,6 +84,10 @@ export type PricePatch = {
 export type State = {
   status: 'offline' | 'connecting' | 'paused' | 'connected' | 'error';
   message?: string;
+  inventoryMode?: 'live' | 'cached' | 'syncing';
+  inventoryAt?: number;
+  needsSync?: boolean;
+  cacheError?: boolean;
   qr?: string;
   account?: { id: string; name: string; avatar?: string; walletCurrency?: string };
   profiles?: { id: string; name: string }[];
@@ -94,6 +101,8 @@ export type State = {
   priceAlerts?: PriceAlert[];
   markets?: Partial<Record<ComparisonMarket, Catalog | null>>;
   marketHistory?: Partial<Record<ComparisonMarket, Record<string, Quote[]>>>;
+  realisticHistory?: Partial<Record<Market, Record<string, Quote[]>>>;
+  skinportSales?: SalesSnapshot | null;
   priceSync?: PriceSync;
   history: Record<string, Quote[]>;
   retryAt?: number;
@@ -132,6 +141,7 @@ export type InventoryAction =
 export interface Vault {
   setLanguage(language: import('./localization').Language): Promise<void>;
   exchangeRates(): Promise<import('./currency').ExchangeRates | undefined>;
+
   listingPrice(owner: string, id: string, code: string): Promise<{ cents?: number; retryAt?: number; cancelled?: boolean }>;
   cancelListingPrice(): Promise<void>;
   reviewListings(owner: string, rows: { id: string; name: string }[], target: 'embedded' | 'external'):
@@ -165,7 +175,7 @@ export interface Vault {
   prioritize(names: string[]): Promise<void>;
   tradeCatalog(): Promise<TradeIndex>;
   tradeHistory(account: string, before?: number): Promise<{ entries: TradeEntry[]; more: boolean }>;
-  tradePrices(market: Market, names: string[]): Promise<Catalog | undefined>;
+  tradePrices(market: Market, names: string[], realistic?: boolean): Promise<Catalog | undefined>;
   craft(
     account: string,
     ids: string[],
@@ -225,18 +235,18 @@ export const timestamp = (v: number) =>
   new Date(v).toLocaleString(locale('en-GB'), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 export const key = (i: Item) => i.marketName || i.name;
 export function priceSum(items: Item[], prices: State['prices'], quantity = items.length) {
-  let cents = 0,
+  let mills = 0,
     priced = 0,
     estimated = false;
   for (const item of items) {
     const q = item.marketName && prices[item.marketName];
     if (!q || !Number.isFinite(q.value)) continue;
     priced++;
-    cents += Math.round(q.value * 100);
+    mills += Math.round(q.value * 1000);
     if (q.estimated) estimated = true;
   }
   return {
-    value: priced || !quantity ? cents / 100 : undefined,
+    value: priced || !quantity ? mills / 1000 : undefined,
     priced,
     quantity,
     estimated,
@@ -264,7 +274,7 @@ export function delta(
   const diff = current - base.value;
   return { diff, percent: base.value ? (diff * 100) / base.value : undefined };
 }
-export function summarize(s: State, now: number, market: Market = 'steam') {
+export function summarize(s: State, now: number, market: Market = 'steam', realistic = true) {
   const sales = s.steamSource === 'sales';
   const hybrid = s.steamSource === 'hybrid';
   const catalogHistory = sales || hybrid;
@@ -303,13 +313,27 @@ export function summarize(s: State, now: number, market: Market = 'steam') {
         .map(([n, value]) => [n, { value, at: feed.at }])
     );
   }
-  const books = Object.fromEntries(
+  const rawBooks = Object.fromEntries(
     marketIds.map(id => [id, id === 'steam' ? prices : catalogPrices(id)])
   ) as Record<Market, State['prices']>;
+  const stored = s.units.flatMap((u) => u.items);
+  const warnings = highPrices(rawBooks, [...s.items, ...stored]);
+  const adjustments = realistic ? realisticPrices(warnings, s.skinportSales ?? undefined, now) : undefined;
+  const books = { ...rawBooks };
+  if (adjustments?.size) {
+    for (const [name, overrides] of adjustments) {
+      for (const [id, override] of overrides) {
+        if (books[id] === rawBooks[id]) books[id] = { ...rawBooks[id] };
+        const quote = rawBooks[id][name];
+        books[id][name] = { ...quote, original: quote.value, value: override.value, estimated: true };
+      }
+    }
+  }
   const isSteam = market === 'steam';
   const displayPrices =
-    isSteam && !catalogHistory ? (estimateCount ? { ...s.prices, ...prices } : s.prices) : books[market];
-  const history = isSteam ? s.history : s.marketHistory?.[market] ?? {};
+    isSteam && !catalogHistory ? { ...s.prices, ...books.steam } : books[market];
+  const rawHistory = isSteam ? s.history : s.marketHistory?.[market] ?? {};
+  const history = realistic && s.realisticHistory ? s.realisticHistory[market] ?? {} : rawHistory;
   const waiting = new Set(isSteam ? s.priceSync?.waiting : []);
   const sum = (items: Item[], quantity = items.length, loaded = true) => {
     const result = priceSum(items, books[market], quantity);
@@ -318,13 +342,12 @@ export function summarize(s: State, now: number, market: Market = 'steam') {
   };
   const rows = s.units.map((unit) => ({
     ...unit,
-    sales: catalogHistory,
+    sales: catalogHistory || realistic,
     ...sum(unit.items, unit.count, unit.loaded && unit.count === unit.items.length),
     pricing: waiting.size > 0 && unit.items.some((i) => i.marketName && waiting.has(i.marketName)),
     pricingPaused: !!s.priceSync?.retryAt,
     series: history[unit.id] || [],
   }));
-  const stored = s.units.flatMap((u) => u.items);
   const overall = sum(
     stored,
     rows.reduce((n, u) => n + u.count, 0),
@@ -352,6 +375,9 @@ export function summarize(s: State, now: number, market: Market = 'steam') {
     history,
     books,
     displayPrices,
+    rawBooks,
+    warnings,
+    adjustments,
     usablePrices: prices,
     total: overall.value,
     quantity: overall.quantity,

@@ -53,6 +53,10 @@
   display: block;
   margin-top: 2px;
 }
+.market-tip .tip-outlier {
+  color: #ffcd73;
+  font-weight: 650;
+}
 .market-tip .tip-heading {
   font-size: 12px;
   padding: 4px 0 8px;
@@ -124,6 +128,29 @@
   gap: 2px;
   justify-items: start;
 }
+.realistic-toggle {
+  width: 17px;
+  height: 17px;
+  accent-color: #168778;
+  cursor: pointer;
+}
+.valuation-toggle, .paired-values {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.paired-values {
+  font-size: 13px;
+  gap: 8px 20px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+  color: #c1d5e4;
+  font-variant-numeric: tabular-nums;
+}
+.paired-values span { white-space: nowrap; }
+.paired-values b { margin-inline-start: 4px; }
+.paired-adjusted { color: var(--lime); }
+.paired-original { color: #ffbf62; }
 .filterline {
   flex-wrap: wrap;
 }

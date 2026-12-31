@@ -86,16 +86,16 @@
   & :is(.unit-row:hover, .market-list tbody tr:hover, .tu-row:hover:not(:disabled)) { background: var(--hover); }
   & :is(.tu-note, .inv-report, .listing-dialog [role='status']) { background: #193e55; }
   & :is(.inv-list .item-row:has(.inv-lock), .inv-asset:has(.inv-lock)) { background: #312e2b; }
-  & :is(.banner, .listing-dialog .listing-warning, .inv-lock-filter, .inv-list .inv-lock) {
+  & :is(.banner, .listing-dialog .listing-warning, :is(.inv-lock-filter, .inv-high-filter), .inv-list :is(.inv-lock, .inv-high)) {
     color: #ffd894;
     background: #493316;
     border-color: #946c36;
   }
-  & .inv-lock-filter:is(:hover, [aria-pressed='true']) {
+  & :is(.inv-lock-filter, .inv-high-filter):is(:hover, [aria-pressed='true']) {
     background: #ffd894;
     color: #462808;
   }
-  & .inv-lock-filter[aria-pressed='true'] svg { color: currentColor; }
+  & :is(.inv-lock-filter, .inv-high-filter)[aria-pressed='true'] svg { color: currentColor; }
   & .inv-expand:not(:hover, [aria-expanded='true']) { background: var(--hover); }
   & .inv-asset { border-color: var(--rule); }
   & .meter i { background: #40c9b0; }

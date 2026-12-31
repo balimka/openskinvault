@@ -31,7 +31,7 @@ export function displayMoney(preference: Currency, rates?: ExchangeRates, now = 
   const cross = valid ? target / eur : 0;
   const code = preference !== 'EUR' && cross >= 0.1 && cross <= 10000 ? preference : 'EUR';
   const rate = code === 'EUR' ? 1 : cross;
-  const formatters = [0, 1, 2].map(
+  const formatters = [0, 1, 2, 3].map(
     (digits) =>
       new Intl.NumberFormat(locale, {
         style: 'currency',

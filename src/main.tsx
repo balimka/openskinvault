@@ -66,6 +66,7 @@ import {
 } from './model';
 import { Trend } from './Chart';
 import { EstimateHelp, Price, PriceContext, MarketSelect, marketDisplayNames, saveMarket, savedMarket } from './Price';
+
 import { TradeUps } from './TradeUps';
 import { Markets } from './Markets';
 import { Breakdown, InventoryList, UnitTable, type Transfer, Art } from './Portfolio';
@@ -269,6 +270,20 @@ function App() {
   const isDemo = entry === 'demo';
   const preview = useMemo(() => isDemo ? sample(demoAt) : null, [isDemo, demoAt]);
   const s = preview ?? live;
+  const [realistic, saveRealistic] = useState(() => {
+    try { return localStorage.getItem('openskinvault.realisticValuation') !== 'false'; } catch { return true; }
+  });
+  const setRealistic = (next: boolean) => {
+    saveRealistic(next);
+    try { localStorage.setItem('openskinvault.realisticValuation', String(next)); } catch { /* Session only. */ }
+  };
+  const valuationToggle = (
+    <label className="valuation-toggle">
+      <input className="realistic-toggle" type="checkbox" checked={realistic}
+        onChange={event => setRealistic(event.target.checked)} />
+      {tr('Realistic valuation')}
+    </label>
+  );
   const now = isDemo ? demoAt : time;
   const {
     rows,
@@ -276,6 +291,9 @@ function App() {
     quantity,
     displayPrices,
     usablePrices,
+    warnings,
+    adjustments,
+    rawBooks,
     history,
     books,
     overall,
@@ -286,7 +304,7 @@ function App() {
     totalEstimated,
     inventoryValue,
     inventoryEstimated,
-  } = useMemo(() => summarize(s, now, market), [s, now, market]);
+  } = useMemo(() => summarize(s, now, market, realistic), [s, now, market, realistic]);
   const steamView = market === 'steam' || page === 'Markets';
   const sales = s.steamSource === 'sales';
   const hybrid = s.steamSource === 'hybrid';
@@ -460,6 +478,10 @@ function App() {
     ? 'Connecting…'
     : isDemo
     ? 'Demo mode'
+    : live.inventoryMode === 'syncing'
+    ? 'Syncing with CS2…'
+    : live.inventoryMode === 'cached'
+    ? 'Cached inventory'
     : 'Connected';
   const chart = (r?: Row) => (
     <Trend
@@ -469,7 +491,8 @@ function App() {
       title={r ? r.name + tr(' value') : tr('Total storage value')}
       value={r ? r.value : total}
       estimated={r ? r.estimated : totalEstimated}
-      sales={sales || hybrid}
+      sales={sales || hybrid || (realistic && !!s.realisticHistory)}
+      compare={page === 'Price history' && realistic && !!s.realisticHistory}
       now={now}
       days={days}
       select={setDays}
@@ -642,6 +665,8 @@ function App() {
                   {code !== 'EUR' && ' · ' + code}
                 </span>
               )}
+              {realistic && adjustments?.size && !['Support', 'Settings', 'Markets', 'Price history'].includes(page)
+                ? <span className="market-badge">{tr('Realistic valuation')}</span> : null}
             </div>
           </div>
           {page !== 'Support' && <div className="actions">
@@ -654,7 +679,13 @@ function App() {
               </>
             ) : (
               <>
-                <span className="last">{latest ? tr('Updated ') + timestamp(latest) : tr(status)}</span>
+                <span className="last sync-times" role="status"
+                  title={tr('CS2 disconnects after 2 minutes of inactivity. Prices keep updating. Refresh to see changes made elsewhere.')}>
+                  {live.inventoryAt && <strong>{live.inventoryMode === 'syncing'
+                    ? tr('Syncing with CS2…')
+                    : (live.inventoryMode === 'cached' ? tr('Cached inventory') : tr('Inventory')) + ' · ' + timestamp(live.inventoryAt)}</strong>}
+                  {latest ? tr('Prices') + ' · ' + timestamp(latest) : !live.inventoryAt && tr(status)}
+                </span>
                 <button
                   className="primary"
                   disabled={busy || !connected}
@@ -667,6 +698,12 @@ function App() {
             )}
           </div>}
         </header>
+        {!isDemo && live.needsSync && !busy && <div className="banner" role="alert">
+          {tr('Refresh your inventory to resume price history.')}
+        </div>}
+        {!isDemo && live.cacheError && <div className="banner" role="alert">
+          {tr('Could not save the inventory cache.')}
+        </div>}
         {page !== 'Settings' && (
           <UpdateNotice info={update} review={() => go('Settings')} disabled={busy} />
         )}
@@ -889,6 +926,7 @@ function App() {
             key={s.account?.id || 'demo'}
             state={s}
             primary={primary}
+            realistic={realistic}
             books={books}
             now={now}
             demo={isDemo}
@@ -897,7 +935,7 @@ function App() {
           />
         )}
         {page === 'Markets' && (
-          <Markets key={s.account?.id || 'demo'} state={s} prices={usablePrices} now={now} demo={isDemo} />
+          <Markets key={s.account?.id || 'demo'} state={s} now={now} demo={isDemo} />
         )}
         {page === 'Price history' && (
           <>
@@ -920,6 +958,7 @@ function App() {
               <label>
                 {tr('Market')} <MarketSelect label={tr('History market')} market={market} change={setHistoryMarket} />
               </label>
+              {valuationToggle}
               <span>{tr('Includes quantity changes')}</span>
             </div>
             {chart(selected)}
@@ -1009,6 +1048,14 @@ function App() {
               </select>
             </Setting>
             <Setting
+              icon={<ChartNoAxesCombined />}
+              name={tr('Realistic valuation')}
+              description={tr('Use adjusted values throughout the app. Listings and alerts use original prices. Both histories are saved.')}
+            >
+              <input type="checkbox" className="realistic-toggle" aria-label={tr('Realistic valuation')}
+                checked={realistic} onChange={event => setRealistic(event.target.checked)} />
+            </Setting>
+            <Setting
               icon={<Store />}
               name={tr('Primary market')}
               description={tr('Use this market for item prices, totals and charts. Hover over a price to compare all markets.')}
@@ -1053,7 +1100,8 @@ function App() {
               description={
                 isDemo
                   ? tr('Connect to load your own inventory and start local history.')
-                  : live.account!.name + ' · ' + (live.remembered ? tr('Remembered on this PC') : tr('Session only'))
+                  : live.account!.name + ' · ' + (live.remembered ? tr('Remembered on this PC') : tr('Session only')) +
+                    '. ' + tr('CS2 disconnects after 2 minutes of inactivity. Prices keep updating. Refresh to see changes made elsewhere.')
               }
             >
               {isDemo ? (
@@ -1213,7 +1261,7 @@ function App() {
     </div>
   );
   return (
-    <PriceContext.Provider value={{ market, books, demo: isDemo }}>
+    <PriceContext.Provider value={{ market, books, rawBooks, warnings, adjustments, demo: isDemo, realistic, setRealistic }}>
       {welcome && (
         <Welcome cinematic={welcome === 'cinematic'} live={live} received={receivedState} finish={setWelcome} />
       )}

@@ -71,7 +71,7 @@ const snapshot = { type: 'inventory', account: { id: 'demo' }, units: [unit], it
 const minute = 60000;
 
 function setup(t, createBulkPrices) {
-  t.mock.timers.enable({ apis: ['setInterval'] });
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
   const calls = [];
   let emit,
     saved = false;
@@ -90,6 +90,7 @@ function setup(t, createBulkPrices) {
       update: (value) => calls.push(value.account.id),
       get: () => ({ prices: { Crate: { value: 5 } }, history: {} }),
       refresh: () => calls.push('quote'),
+      sample: () => { calls.push('sample'); return false; },
       close: () => calls.push('history closed'),
     }),
     createSteam: (options) => {
@@ -105,6 +106,8 @@ function setup(t, createBulkPrices) {
           emit({ type: 'status', status: 'offline' });
         },
         resume: () => calls.push('resume'),
+        suspend: () => calls.push('suspend'),
+        wake: () => { calls.push('wake'); return false; },
         move: (...args) => calls.push(args),
         refresh: () => calls.push('refresh'),
         close: () => calls.push('steam closed'),
@@ -170,10 +173,10 @@ test('bulk estimates stay separate from confirmed Steam quotes and stop with the
   push(estimates);
   assert.equal(runtime.read().estimates, undefined);
   runtime.close();
-  assert.deepEqual(events, ['update', 'pause', 'update', 'pause', 'pause']);
+  assert.deepEqual(events, ['update', 'pause', 'pause']);
 });
 
-test('suspends scans and ignores late snapshots, then accepts fresh inventory', async (t) => {
+test('idle disconnect keeps price sampling active without background inventory reads', async (t) => {
   const { runtime, emit, status, calls } = setup(t);
   await runtime.login(true);
   assert.equal(runtime.read().qr, 'fixture');
@@ -188,12 +191,12 @@ test('suspends scans and ignores late snapshots, then accepts fresh inventory', 
   status('paused');
   emit(snapshot);
   t.mock.timers.tick(45 * minute);
-  await runtime.refresh();
-  assert.deepEqual(calls, ['pause', 'demo', 'refresh', 'pause']);
-  status('connected');
-  emit(snapshot);
-  await runtime.refresh();
-  assert.deepEqual(calls.slice(-3), ['demo', 'refresh', 'quote']);
+  assert.equal(runtime.read().inventoryMode, 'cached');
+  assert.equal(calls.filter(x => x === 'sample').length, 4);
+  assert.equal(calls.filter(x => x === 'demo').length, 1);
+  assert.ok(!calls.includes('refresh') && !calls.includes('wake'));
+  await assert.rejects(runtime.refresh(), /sync with CS2/);
+  assert.equal(runtime.read().inventoryMode, 'cached');
   await runtime.logout();
   assert.equal(runtime.read().remembered, false);
   assert.equal(runtime.read().account, undefined);
@@ -215,7 +218,7 @@ test('accepts moves only with valid membership and an active connection', async 
   await runtime.move('90', '1', 'out');
   assert.deepEqual(calls.slice(-4), ['pause', ['90', '2', 'in'], 'pause', ['90', '1', 'out']]);
   status('paused');
-  await assert.rejects(runtime.move('90', '1', 'out'));
+  await assert.rejects(runtime.move('90', '1', 'out'), /sync with CS2/);
 });
 
 test('login item is opt-in and follows Windows startup approvals', () => {
@@ -311,7 +314,7 @@ test('desktop defaults to Smart Hybrid, with separate sales and listing modes', 
     startup: { enabled: () => false },
     createSteam: ({ emit }) => {
       send = emit;
-      return { close() {} };
+      return { close() {}, suspend() {} };
     },
     createHistory: require('../electron/history.cjs').createHistory,
     createBulkPrices: ({ market, emit }) => ({

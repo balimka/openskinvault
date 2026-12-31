@@ -107,7 +107,7 @@ export function forecast(items: Picked[], index: TradeIndex): Outcome[] {
 export function valueContract(costs: (number | undefined)[], outcomes: (Outcome & { price?: number })[]) {
   const cost =
     costs.length && costs.every((x) => x != null)
-      ? costs.reduce<number>((s, x) => s + Math.round(x! * 100), 0) / 100
+      ? costs.reduce<number>((s, x) => s + Math.round(x! * 1000), 0) / 1000
       : undefined;
   const expected =
     outcomes.length && outcomes.every((x) => x.price != null)

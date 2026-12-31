@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld('vault', {
   historyFile: (owner, restore) => ipcRenderer.invoke('vault:historyFile', owner, restore),
   refresh: () => ipcRenderer.invoke('vault:refresh'),
   exchangeRates: () => ipcRenderer.invoke('vault:exchangeRates'),
+
   prioritize: (names) => ipcRenderer.invoke('vault:prioritize', names),
   setSteamSource: (source) => ipcRenderer.invoke('vault:steamSource', source),
   changeAlert: (account, request) => ipcRenderer.invoke('vault:priceAlert', account, request),
@@ -62,7 +63,7 @@ contextBridge.exposeInMainWorld('vault', {
   saveCsv: (content) => ipcRenderer.invoke('vault:saveCsv', content),
   tradeCatalog: () => ipcRenderer.invoke('vault:tradeCatalog'),
   tradeHistory: (account, before) => ipcRenderer.invoke('vault:tradeHistory', account, before),
-  tradePrices: (market, names) => ipcRenderer.invoke('vault:tradePrices', market, names),
+  tradePrices: (market, names, realistic) => ipcRenderer.invoke('vault:tradePrices', market, names, realistic),
   craft: (account, ids, catalogAt) => ipcRenderer.invoke('vault:craft', account, ids, catalogAt),
   move: (unit, item, direction) => ipcRenderer.invoke('vault:move', unit, item, direction),
   setStartup: (enabled) => ipcRenderer.invoke('vault:startup', enabled),

@@ -1,6 +1,7 @@
 import { desktopMessage, tr } from './i18n';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeftRight, ChevronDown, Download, LockKeyhole, Pencil, Store, X } from 'lucide-react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeftRight, ChevronDown, Download, LockKeyhole, Pencil, Store, TriangleAlert, X } from 'lucide-react';
+import { PriceContext, useMarketNames } from './Price';
 import { ListingDialog } from './ListingDialog';
 import type { StartMove } from './MoveProgress';
 import { inventoryCsv } from './csv';
@@ -69,6 +70,10 @@ export function useInventoryTools(
   const [rarity, setRarity] = useState('');
   const [lockedOnly, setLockedOnly] = useState(false);
   const locks = useTradeLocks(items);
+  const [highOnly, setHighOnly] = useState(false);
+  const warnings = useContext(PriceContext)?.warnings;
+  const markets = useMarketNames();
+  const highCount = useMemo(() => items.filter(x => x.marketName && warnings?.has(x.marketName)).length, [items, warnings]);
   const [selected, select] = useState<string[]>([]);
   const [expanded, expand] = useState('');
   const [limit, setLimit] = useState(25);
@@ -102,6 +107,7 @@ export function useInventoryTools(
     return items.filter(
       (x) =>
         (!lockedOnly || locks.has(x.id)) &&
+        (!highOnly || (x.marketName && warnings?.has(x.marketName))) &&
         (!collection || x.collection === collection) &&
         (!rarity || x.rarity === rarity) &&
         (!term ||
@@ -110,7 +116,7 @@ export function useInventoryTools(
             .toLowerCase()
             .includes(term))
     );
-  }, [items, collection, rarity, query, lockedOnly, locks]);
+  }, [items, collection, rarity, query, lockedOnly, locks, highOnly, warnings]);
   const chosen = new Set(selected);
   const picked = items.filter((x) => chosen.has(x.id));
   const exact = items.find((x) => x.id === target);
@@ -234,6 +240,12 @@ export function useInventoryTools(
             }}
           >
             <LockKeyhole size={14} /> {tr('Trade locked ·')} {count(locks.size)}
+          </button>
+        )}
+        {(highCount > 0 || highOnly) && (
+          <button className="inv-high-filter" aria-pressed={highOnly}
+            onClick={() => { setHighOnly(!highOnly); reset(); }}>
+            <TriangleAlert size={14} /> {tr('High prices')} · {count(highCount)}
           </button>
         )}
         <span>{count(filtered.length)} {tr('matching')}</span>
@@ -494,6 +506,17 @@ export function useInventoryTools(
       </button>
     );
   }
+  function priceWarning(item: Item) {
+    if (!item.marketName) return null;
+    return warnings?.get(item.marketName)?.map(flag => {
+      const label = markets[flag.market] + ' · ' + flag.ratio.toFixed(1) + '×';
+      const detail = tr('High prices') + ' · ' + label + ' · ' + currency.money(flag.price) +
+        ' · ' + tr('Peer median') + ' ' + currency.money(flag.median, 3);
+      return <span key={flag.market} className="inv-high" title={detail} aria-label={detail}>
+        <TriangleAlert size={13} /> {label}
+      </span>;
+    });
+  }
   function tradeLock(group: Item[]) {
     const dates = group.flatMap((x) => locks.get(x.id) ?? []);
     if (!dates.length) return null;
@@ -567,5 +590,5 @@ export function useInventoryTools(
       </div>
     );
   }
-  return { filtered, toolbar, checkbox, rowToggle, details, tradeLock };
+  return { filtered, toolbar, checkbox, rowToggle, details, tradeLock, priceWarning };
 }

@@ -20,6 +20,7 @@ function createPersonal(db, transaction, onRestore) {
     listings: ['balances', 'unit,at,cents'],
     markets: ['market_balances', 'market,unit,at,source_at,cents,priced,quantity'],
     purchases: ['purchase_costs', 'asset,micros'],
+    valuations: ['valuations', 'source,market,unit,at,original,realistic,priced,quantity,adjusted'],
   };
   const queries = Object.entries(tables).map(([field, [table, columns]]) => {
     const read = db.prepare('SELECT ' + columns + ' FROM ' + table + ' WHERE account=?');
@@ -67,7 +68,12 @@ function createPersonal(db, transaction, onRestore) {
       markets: r => r.length === 7 && markets.includes(r[0]) && unit(r[1]) && time(r[2]) && time(r[3])
         && amount(r[4]) && amount(r[5]) && amount(r[6]) && r[5] <= r[6],
       purchases: r => r.length === 2 && asset(r[0]) && validCost(r[1]),
+      valuations: r => r.length === 9 && ['sales','hybrid','listings'].includes(r[0])
+        && ['steam','csfloat','buff163','skinport','csmoney'].includes(r[1]) && unit(r[2]) && time(r[3])
+        && r.slice(4).every(amount) && r[5] <= r[4] * 10 && r[8] <= r[6] && r[6] <= r[7],
     };
+    // Older v1 files only contain the original market observations.
+    if (!Object.hasOwn(data, 'valuations')) data.valuations = [];
     let count = 0;
     for (const { field } of queries) {
       const rows = data[field];

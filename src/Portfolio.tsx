@@ -403,6 +403,7 @@ export function InventoryList({
                   <span>
                     {key(item)}
                     {inv.tradeLock(g)}
+                    {inv.priceWarning(item)}
                     {item.float != null && (
                       <em className="inv-float">
                         {g.length === 1
@@ -413,7 +414,9 @@ export function InventoryList({
                       </em>
                     )}
                     <em>
-                      {market !== 'steam'
+                      {q?.original !== undefined
+                        ? tr('Realistic valuation') + ' · ' + tr('Original price') + ' ' + valuation(q.original)
+                        : market !== 'steam'
                         ? (q ? tr('Catalog') : tr('No price available'))
                         : q?.estimated
                         ? tr((q.salesPeriod ?? '24h') + ' sales')

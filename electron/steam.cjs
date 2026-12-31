@@ -131,7 +131,7 @@ function createSteam({ emit, load, save, fetch, dir, trace = createMoveLog(dir),
     status('error', message);
   }
 
-  function connect(token, remember) {
+  function connect(token, remember, sleeping = false) {
     const { user, gc } = makeClient();
     const live = () => active?.user === user;
     let timer, scanTimer, scan, controller, snapshot, itemData;
@@ -154,7 +154,21 @@ function createSteam({ emit, load, save, fetch, dir, trace = createMoveLog(dir),
     let unresolved = false,
       confirming = false,
       deferredScan = false;
-    active = { user, stop, refresh, move, craft, manage, signInMarket };
+    const ready = Promise.withResolvers();
+    function suspend() {
+      sleeping = true;
+      const release = requested && online;
+      stop();
+      if (release) user.gamesPlayed([]);
+    }
+    function wake(owner) {
+      if (blocked || !live() || (online && user.steamID?.getSteamID64() !== owner)) return false;
+      sleeping = false;
+      if (online) scheduleJoin(0);
+      return true;
+    }
+    active = { user, stop() { ready.resolve(false); stop(); }, refresh, move, craft, manage, signInMarket,
+      suspend, wake, ready: ready.promise };
     // Request a Steam Community session from this connected client only when
     // the user opens Market. No credentials enter the renderer or app state.
     async function signInMarket(owner, target, signal) {
@@ -202,9 +216,9 @@ function createSteam({ emit, load, save, fetch, dir, trace = createMoveLog(dir),
 
     function scheduleJoin(delay) {
       clearTimeout(timer);
-      if (!online || blocked || !live()) return;
+      if (sleeping || !online || blocked || !live()) return;
       timer = setTimeout(() => {
-        if (!live() || !online || blocked) return;
+        if (sleeping || !live() || !online || blocked) return;
         requested = false;
         user.gamesPlayed([]);
         scheduleJoin(Math.min(180000, 45000 * 2 ** attempt++));
@@ -229,12 +243,15 @@ function createSteam({ emit, load, save, fetch, dir, trace = createMoveLog(dir),
       if (!live()) return;
       online = true;
       store(token);
+      ready.resolve(true);
+      if (sleeping) return;
       preparing();
       scheduleJoin(3000);
     });
     user.on('playingState', (busy) => {
       if (!live() || !!busy === blocked) return;
       blocked = !!busy;
+      if (sleeping) return;
       if (blocked) {
         stop();
         status('paused', 'A game is running. History will resume automatically.');
@@ -248,7 +265,7 @@ function createSteam({ emit, load, save, fetch, dir, trace = createMoveLog(dir),
       if (!live()) return;
       online = blocked = false;
       stop();
-      status('connecting', 'Waiting for Steam…');
+      if (!sleeping) status('connecting', 'Waiting for Steam…');
     });
     user.on('error', () => {
       if (live()) fail('Steam sign-in failed. Check your connection and sign in again.');
@@ -261,7 +278,7 @@ function createSteam({ emit, load, save, fetch, dir, trace = createMoveLog(dir),
     });
     gc.on('error', () => {
       // Fatal logon errors stop the library's hello loop until a new client is created.
-      if (live()) fail('CS2 could not connect. Please sign in again.');
+      if (live() && !sleeping) fail('CS2 could not connect. Please sign in again.');
     });
     gc.on('connectedToGC', () => {
       if (!live() || !online || !requested || blocked) return;
@@ -653,7 +670,7 @@ function createSteam({ emit, load, save, fetch, dir, trace = createMoveLog(dir),
       issue();
     }
   }
-  function resume() {
+  function resume(sleeping = false) {
     if (active || challenge) return false;
     let token;
     try {
@@ -663,14 +680,16 @@ function createSteam({ emit, load, save, fetch, dir, trace = createMoveLog(dir),
       return false;
     }
     if (!token) return false;
-    status('connecting', 'Connecting to Steam…');
-    connect(token, true);
-    return true;
+    if (!sleeping) status('connecting', 'Connecting to Steam…');
+    connect(token, true, sleeping);
+    return !!active;
   }
   return {
     login,
     resume,
     close,
+    suspend() { active?.suspend(); },
+    wake(owner) { return active ? active.wake(owner) : resume(); },
     logout() {
       close();
       save(null);
@@ -680,7 +699,19 @@ function createSteam({ emit, load, save, fetch, dir, trace = createMoveLog(dir),
       await active?.refresh();
     },
     async signInMarket(owner, target, signal) {
-      return active?.signInMarket(owner, target, signal);
+      // A cold start from disk needs Steam Community, not a CS2 session.
+      if (signal.aborted) return;
+      if (active) return active.signInMarket(owner, target, signal);
+      if (!resume(true)) return;
+      const client = active;
+      let timeout;
+      try {
+        const ready = await Promise.race([client.ready, new Promise(resolve => {
+          timeout = setTimeout(() => resolve(false), 12000);
+        })]);
+        if (ready && active === client && !signal.aborted)
+          return await client.signInMarket(owner, target, signal);
+      } finally { clearTimeout(timeout); }
     },
     async manage(...args) {
       if (!active) throw Error('Sign in before managing items.');

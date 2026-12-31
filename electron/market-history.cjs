@@ -23,8 +23,8 @@ function createMarketHistory(db, transaction) {
   const write = db.prepare('INSERT OR REPLACE INTO market_balances VALUES(?,?,?,?,?,?,?,?)');
   const read = db.prepare('SELECT * FROM market_balances WHERE account=? AND at>=? ORDER BY at');
 
-  function record(active, market, feed) {
-    const now = Date.now();
+  function record(active, market, feed, checkpoint) {
+    const now = checkpoint ?? Date.now();
     if (
       !active ||
       !markets.includes(market) ||
@@ -46,7 +46,7 @@ function createMarketHistory(db, transaction) {
         prev.priced === priced &&
         prev.quantity === quantity &&
         prev.source_at === feed.at &&
-        now - prev.at < sampleInterval
+        (checkpoint === undefined ? now - prev.at < sampleInterval : now <= prev.at)
       )
         return;
       changes.push([account, market, id, now, feed.at, cents, priced, quantity]);

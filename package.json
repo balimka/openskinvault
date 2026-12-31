@@ -1,7 +1,7 @@
 {
   "name": "openvault-cs2",
   "productName": "OpenSkinVault CS2",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "A local CS2 inventory and storage portfolio",
   "homepage": "https://openskinvault.com",
   "license": "SEE LICENSE IN LICENSE",

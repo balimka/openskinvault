@@ -20,7 +20,7 @@ export function profit(items: Item[], costs: Costs, prices: State['prices']) {
     if (!quote || quote.unavailable || !Number.isFinite(quote.value) || quote.value < 0) continue;
     matched++;
     paid += costs[item.id];
-    value += Math.round(quote.value * 100) * (SCALE / 100);
+    value += Math.round(quote.value * SCALE);
     estimated ||= !!quote.estimated;
   }
   return {

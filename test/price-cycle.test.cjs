@@ -12,6 +12,7 @@ test('a large scan uses one history read and one compact patch per distinct pric
   t.mock.method(sqlite, 'DatabaseSync', function () {
     return db;
   });
+  let suspensions = 0, checkpoints = 0;
   let steam,
     notifications = 0,
     readCount = 0,
@@ -28,13 +29,18 @@ test('a large scan uses one history read and one compact patch per distinct pric
     },
     notifyPrices: (sync, patch) => {
       if (patch) {
-        num++;
+        if (patch.name) num++;
+        else {
+          assert.ok(patch.balances.length);
+          assert.equal((patch.at - now) % 900000, 0);
+          checkpoints++;
+        }
         sizes.push(serialize([sync, patch]).length);
       }
     },
     createSteam: ({ emit }) => {
       steam = emit;
-      return { refresh: async () => {}, close() {} };
+      return { refresh: async () => {}, suspend() { suspensions++; }, close() {} };
     },
     createHistory: (opts) => {
       const h = createHistory(opts);
@@ -81,8 +87,10 @@ test('a large scan uses one history read and one compact patch per distinct pric
   assert.ok(calls.at(-1).at < 700 * 6300);
   assert.ok(Math.max(...sizes) < full / 100);
   assert.equal(num, 700);
+  assert.ok(checkpoints > 0);
   assert.equal(seen.size, 700);
   assert.equal(readCount, 1);
-  assert.equal(notifications, n);
+  assert.equal(suspensions, 1);
+  assert.equal(notifications, n + 1); // Only the transition to cached inventory.
   assert.equal(calls.slice(0, 550).filter((v) => parseInt(v.name.split(' ').at(-1)) < 150).length, 0);
 });

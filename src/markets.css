@@ -118,6 +118,12 @@
 .market-tools select {
   min-width: 175px;
 }
+.realistic-help {
+  border-inline-start: 3px solid #23aa93;
+  padding-inline-start: 12px;
+}
+.market-adjustment { font-variant-numeric: tabular-nums; }
+.market-adjustment s { opacity: .8; }
 .market-totals {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(158px, 100%), 1fr));
@@ -157,6 +163,41 @@
   color: #496175;
   line-height: 1.55;
   margin: 16px 3px;
+}
+.market-outliers {
+  margin-bottom: 16px;
+  padding: 0 18px;
+}
+.market-outliers summary {
+  cursor: pointer;
+  padding: 15px 0;
+  font-size: 15px;
+  font-weight: 720;
+}
+.market-outliers summary::marker { color: #da901f; }
+.market-outliers .market-help { margin-top: 0; }
+.market-outliers .market-table { max-height: 360px; }
+.market-outliers table {
+  width: 100%;
+  border-spacing: 0;
+  font-size: 13px;
+}
+.market-outliers :is(th, td) {
+  padding: 12px 8px;
+  text-align: right;
+  border-top: 1px solid var(--rule);
+  white-space: nowrap;
+}
+.market-outliers th:first-child {
+  text-align: left;
+  min-width: 190px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.market-outliers thead th {
+  position: sticky;
+  top: 0;
+  background: var(--paper);
 }
 .market-table {
   overflow-x: auto;

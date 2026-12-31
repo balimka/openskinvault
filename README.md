@@ -10,7 +10,7 @@
     &nbsp; · &nbsp; <a href="#desktop-platforms">Desktop platforms</a>
     &nbsp; · &nbsp; <a href="#support-openskinvault">Support OpenSkinVault</a>
   </p>
-  <p><strong>v0.1.3</strong> &nbsp; · &nbsp; Windows · Linux · macOS</p>
+  <p><strong>v0.1.4</strong> &nbsp; · &nbsp; Windows · Linux · macOS</p>
   <p>Free for personal use · <a href="LICENSE">Source available</a> · <a href="COMMERCIAL-LICENSE.txt">Commercial license</a></p>
 </div>
 
@@ -20,7 +20,7 @@
 
 ## First launch
 
-Choose **Get started** for a three-step walkthrough, or choose **Skip** to go straight to the home screen. Choose **Sign in with Steam** for your own inventory or **Explore demo** for sample items and prices. **Exit demo** returns home. Replay the walkthrough from home or Settings. Remembered profiles reconnect automatically.
+Choose **Get started** for a three-step walkthrough, or choose **Skip** to go straight to the home screen. Choose **Sign in with Steam** for your own inventory or **Explore demo** for sample items and prices. **Exit demo** returns home. Replay the walkthrough from home or Settings. Remembered profiles open the last complete inventory snapshot when available.
 
 ## Desktop platforms
 
@@ -70,14 +70,16 @@ Closing or quitting the app never installs an update automatically. Checksums re
 
 Close CS2 and quit any other inventory managers, including those in the system tray. Select **Sign in with Steam → Get Steam QR code** on the home screen, or **Connect Steam** inside the demo, then scan it with Steam Mobile. Approve only the sign-in you just requested. OpenSkinVault never asks you to type a Steam password.
 
-Choose **Remember me on this PC** before requesting a code if you want to reconnect on launch. Linux requires a secure keyring to remember sign-in. If unavailable, leave this option off. **Settings → Start with Windows** or **Start at login** enables background startup in a packaged build. Both options are off by default. On Linux, re-enable startup after moving or renaming the AppImage.
+Choose **Remember me on this PC** before requesting a code to keep a local inventory snapshot and reuse the login. Linux requires a secure keyring to remember sign-in. If unavailable, leave this option off. **Settings → Start with Windows** or **Start at login** enables background startup in a packaged build. Both options are off by default. On Linux, re-enable startup after moving or renaming the AppImage.
 
 | What you want to do | Where to go |
 | --- | --- |
 | Find space for a new collection | **Storage units** shows occupied slots, free space and the value of each unit. |
 | Find a specific item | Search across storage units by item name. Inside a unit, filter by name or asset ID. |
 | Move one item | Choose **Move in** from **Inventory** or **Move out** from a unit. Check the asset ID and destination before confirming. |
-| Compare performance | In **Price history**, select one storage unit or all units, then hover over the chart for exact times and values. |
+| Compare performance | In **Price history**, select one storage unit or all units, then hover over the chart for exact times and values. Available valuations are sampled together every 15 minutes, even if a quote recently changed. |
+| Review high prices | **Inventory** and individual storage units flag a quote at least 3× the median of two or more other markets and at least €0.10 above it. Use **High prices** to filter. **Markets → High prices** ranks the impact across copies. Asking prices can exceed recent sales. Original quotes remain available when you turn Realistic valuation off. |
+| Estimate market value | **Realistic valuation** is on by default. Switch it in Settings, Markets or Price history. The same choice applies to the overview, inventory, storage units, profit and loss, CSV exports and trade-up estimates. For flagged Skinport prices we use the lower 30-day sales median when at least three items sold. Otherwise, and on other markets, we use the median of the other available quotes. Values are estimates before fees. The switch is remembered locally. Listing drafts and price alerts use the original quotes. |
 
 Use **Run in background** to keep browsing during a transfer. Progress stays visible across pages. When the window is in the background, the app requests a desktop notification on completion, cancellation or interruption.
 
@@ -91,7 +93,7 @@ In **Settings → Theme**, choose Light, Dark or System to follow your device. *
 
 A single backup can contain up to 1,000,000 records and 100 MiB. The app declines larger exports without replacing an existing backup.
 
-- **Settings → Steam profiles** lets you add another account and switch between remembered profiles. Only the active account refreshes. Sign out removes its saved login. Forget removes another saved login. Both keep local history. Profile names and IDs are stored locally in `steam-accounts.json`. Each remembered login uses OS-backed storage under `profiles/<Steam ID>/`.
+- **Settings → Steam profiles** lets you add another account and switch between remembered profiles. Prices update for the selected account. Sign out or Forget removes the corresponding login and inventory snapshot. Both keep local price history. Profile names and IDs are stored locally in `steam-accounts.json`. Each remembered login uses OS-backed storage under `profiles/<Steam ID>/`.
 - **Settings → Back up and restore** exports the current account's storage value history across markets, combined totals and purchase costs as a private, unencrypted `.osv` file. Restore checks the account and asks before adding missing records. Existing entries win. The archive excludes login details, the shared quote cache, alert rules and Trade Up history.
 - **Profit & loss** compares the price you enter per copy with the selected market before fees. Choose one asset, missing costs or an entire row. The app stores costs in euros at the exchange rate used when entering them. Totals include loaded items with both a cost and a quote. Filter by **With avg. paid** or **Without avg. paid**. A row has an average when at least one copy has a recorded cost, including zero. Totals follow the visible groups. Purchases are not imported from Steam.
 
@@ -115,11 +117,11 @@ reduced motion preference.
 - **Between storage units** choose a second fully loaded unit with room for the entire selection. Keep one free Inventory slot. Each item passes through Inventory, one at a time. OpenSkinVault waits for CS2 to confirm the same asset ID at each step. **Stop after this item** finishes the current pair of moves. If the ID changes or confirmation fails, the batch stops without retrying. Check Inventory and both units before continuing. Completed moves stay in place.
 - **Inventory → Sell on Steam** prepares selected items for the [Steam Community Market](https://steamcommunity.com/market/). **Open Steam MultiSell** opens the current batch inside OpenSkinVault by default. Choose **Settings → Open Steam Market in → External browser** to use your browser instead. Steam chooses copies by market name. Check quantities, eligibility, prices and proceeds in Steam before confirming. If a batch fails, open one group at a time with the arrow.
 - **Buyer pays** starts at the Steam quote in your display currency. Edit it to estimate proceeds per copy, per group and across all batches and individual items. The calculator holds the rate fixed while the preview is open. It converts custom prices to euro cents, estimates [Steam and CS2 fees](https://help.steampowered.com/en/faqs/view/61F0-72B7-9A18-C70B) per copy at 5% and 10% with a minimum of one euro cent each, then converts the net back before summing. The subtotal excludes unpriced items. Wallet-specific minimums, rounding and Steam's own exchange rates can differ. Enter and verify prices in Steam before confirming.
-- When you first open the built-in Market, OpenSkinVault asks Steam to sign in with your connected account. The Market session stays in memory and is cleared on disconnect, account change or exit. Steam may still require sign-in or Steam Guard. An external browser uses its own account. Always check the account shown on Steam.
+- When you first open the built-in Market, OpenSkinVault asks Steam to sign in with your connected account. The Market session stays in memory and is cleared on sign-out, account change or exit. Steam may still require sign-in or Steam Guard. An external browser uses its own account. Always check the account shown on Steam.
 - Edit the unit price in **Prices** or use **−0.01** and **+0.01**. Estimated fees and proceeds update immediately. **−0.01 This batch** lowers each eligible unit price in the panel. **−0.01 All selected** in the review also covers other batches and individual items. Both skip zero quantities, invalid prices and prices at the minimum.
 - **Steam lowest −0.01** checks the current lowest Steam asking price for each distinct market name and sets the draft one cent below it. This can raise or lower your draft. The review covers all selected items, while the side panel covers the open batch. Checks run one at a time and respect Steam cooldowns. Missing prices, amounts below the minimum and rows edited during a check stay unchanged. Cancelling keeps completed changes. Nothing is submitted to Steam.
 - Your edits stay in the review until you close it. **Copy price** copies the current unit price without the currency symbol. Paste it into **Buyer pays** in Steam and check the amount before confirming. If the wallet and display currencies differ, switch the display currency in Settings first. For unsupported wallet currencies, enter prices directly in Steam.
-- **View in Steam** opens an individual skin or other unique item by asset ID. Verify its float and stickers. **Back to review** returns to your estimates and requests an inventory refresh. OpenSkinVault never submits or confirms listings and cannot track their completion.
+- **View in Steam** opens an individual skin or other unique item by asset ID. Verify its float and stickers. **Back to review** returns to your estimates and refreshes inventory if CS2 is still connected. OpenSkinVault never submits or confirms listings and cannot track their completion.
 - **Export CSV** saves one row per item for the current selection or filter. **Storage units → Export all CSV** includes all fully loaded units. Files include location, item details, market, quote in the displayed currency and timestamp. Import asset IDs as text and trim leading tabs for exact matching.
 - Expand an eligible skin in **Inventory** and choose **Equip**, team and loadout slot. The previous item in that slot will be replaced.
 - Expand a supported container in **Inventory** and select **Open**. Pick a matching owned key if required. Check the IDs in the [separate confirmation window](docs/confirm-container.png). **Opening is irreversible.** OpenSkinVault does not purchase keys or request rentals. Terminals, special packages without a verified mapping and unknown containers are excluded.
@@ -195,20 +197,20 @@ The optimizer splits independent groups and uses branch and bound. If it hits th
 Quotes and price histories stay in EUR. OpenSkinVault applies one rate to every point on a chart so the percentage change reflects the portfolio, excluding currency fluctuations. This preference leaves the Steam Wallet currency unchanged. [Steam uses USD in Türkiye](https://help.steampowered.com/en/faqs/view/2720-4EC7-B95A-1D2A).
 
 - **Settings → Primary market** sets the default for item prices, storage totals and charts on this device. Hover over or focus a price to compare offers. The values are before fees and may differ from cash proceeds.
-- **Price history → Market** switches the chart independently of the default. Each account, market and storage unit has a separate time series. Each market also has its own total across all units. Tracking runs in the background while connected. A new series starts with local observations, with no backfilled prices.
+- **Price history → Market** switches the chart independently of the default. Each account, market and storage unit has a separate time series. Each market also has its own total across all units. Background valuations use the last synced holdings. A new series starts with local observations, with no backfilled prices.
 - **Storage value** includes the contents of storage units. The **Inventory** view lists loose items separately.
 - **Settings → Steam price source → Smart Hybrid** is the default unless you previously saved another mode. It starts with sales estimates, groups matching names across loose items and storage units and ranks them by catalog price times quantity. It checks the largest holdings until the selected names cover at least 80% of the catalog value. The confirmation percentage uses the current priced portfolio value, including cached Steam listings less than 24 hours old. This share can differ from the 80% selection target. Each mode keeps a separate history.
 - **Bulk sales (fast)** loads a public [CSGO Trader catalog](https://prices.csgotrader.app/latest/steam.json) during the initial inventory scan and matches all items locally. It uses 24-hour sales first, then 7, 30 or 90 days if needed. Item rows show the period. **≈** marks sale-based estimates. This mode sends no individual Steam price requests.
 - **Lowest listings** checks the lowest Steam Community Market offer for every market name in EUR before fees. Direct quotes replace estimates item by item. The confirmed listing history remains available in this mode.
 - **A dash** means the app lacks enough data. A missing quote or an incomplete unit can prevent a total from being recorded. Empty units can have a real zero value.
 - **Markets** lets you compare Steam, CSFloat, BUFF163, Skinport and CS.MONEY for all storage units, one unit or loose items. OpenSkinVault reads public catalogs via CSGO Trader. Market names identify data sources. Paid placements are separate and disabled by default. No market sign-in or API key is needed. The data is matched locally and converted from USD to EUR. Coverage varies, so use **Only items priced on all markets** for comparable totals. Alternative listings never enter Steam history.
-- **Markets → Price alerts** lets you add, pause or delete up to 100 rules per account. Pick an owned item, market, direction and target. Targets are converted to EUR cents at creation. New quotes trigger a desktop notification when the price crosses the threshold, at most once per hour per rule. The first quote sets a baseline. Steam alerts follow the mode chosen when adding the rule. Smart Hybrid alerts can use both estimates and confirmed listings. Monitoring runs while connected, including in the tray. Check OS notification settings if alerts are muted.
+- **Markets → Price alerts** lets you add, pause or delete up to 100 rules per account. Pick an owned item, market, direction and target. Targets are converted to EUR cents at creation. New quotes trigger a desktop notification when the price crosses the threshold, at most once per hour per rule. The first quote sets a baseline. Steam alerts follow the mode chosen when adding the rule. Smart Hybrid alerts can use both estimates and confirmed listings. Monitoring runs with a loaded inventory, including in the tray. Check OS notification settings if alerts are muted.
 - **Changes** include both price movements and changes in item quantities. An asterisk (*) marks a partial catalog total. The app records the number of items priced with each observation. It skips comparisons between partial valuations with different coverage counts. A 7-day comparison needs a recorded value from about a week ago.
 
 <details>
 <summary>Refresh intervals and Steam rate limits</summary>
 
-OpenSkinVault checks the public [sales catalog](https://prices.csgotrader.app/latest/steam.json) and [exchange rates](https://prices.csgotrader.app/latest/exchange_rates.json) once an hour while connected. Smart Hybrid shows the catalog modification time and download time separately. If either file is more than 36 hours old, estimates expire. **Smart Hybrid** and **Lowest listings** share the following limits.
+OpenSkinVault checks the public [sales catalog](https://prices.csgotrader.app/latest/steam.json) and [exchange rates](https://prices.csgotrader.app/latest/exchange_rates.json) once an hour while a portfolio is loaded. Smart Hybrid shows the catalog modification time and download time separately. If either file is more than 36 hours old, estimates expire. **Smart Hybrid** and **Lowest listings** share the following limits.
 
 Steam checks start eight seconds apart. After 20 quick, valid responses the interval can gradually fall to six seconds. Slow responses and failures increase it. HTTP 429 or 403 doubles the current interval up to two minutes and pauses the queue. Repeated HTTP 429 responses pause direct checks for 1, 2, 4 and then 6 hours. OpenSkinVault respects longer Retry-After headers and saves the interval and cooldown across restarts. Catalog updates continue during a pause. These are local settings. Valve may still limit requests.
 
@@ -230,7 +232,11 @@ Steam listing history accepts confirmed prices less than 24 hours old. OpenSkinV
 
 On Windows, closing the window with **X** keeps OpenSkinVault running in the tray. Click the tray icon to restore the window or right-click and choose **Quit** to stop tracking.
 
-When Steam reports a game running on the same account, OpenSkinVault releases its CS2 connection and pauses tracking. It attempts to reconnect five seconds after Steam clears the session. A session that has expired or a fatal coordinator error may require a new sign-in.
+After the first sync, OpenSkinVault releases its CS2 Game Coordinator connection after two minutes without an inventory action. An active transfer or confirmation keeps the connection open. The Steam login can stay active for Market access. Browsing, price checks, alerts and history use the last synced holdings, even while playing. Changes made in the game or on Steam appear after the next inventory sync.
+
+**Cached inventory** shows when the holdings were last read, separately from price timestamps. Choose **Refresh** to sync now. Moves and other inventory operations reconnect and check the current items before proceeding. If the game is busy or a sync fails, try again after checking Steam. The app does not queue the operation for later.
+
+Remembered profiles store the latest complete inventory and storage contents locally as `profiles/<Steam ID>/inventory-v1.json`. With a valid snapshot the app can start tracking prices without signing in to Steam or starting CS2. A session-only inventory stays in memory.
 
 The SQLite database stores quotes and account-specific value history. Optional remembered sign-in uses Electron's `safeStorage`. **Settings → Sign out** clears the remembered login and keeps your history.
 
@@ -241,6 +247,16 @@ The SQLite database stores quotes and account-specific value history. Optional r
 | macOS | `~/Library/Application Support/OpenVault CS2` |
 
 The app contacts Steam for sign-in, inventory and public market prices. It fetches item metadata from [ByMykel/CSGO-API](https://github.com/ByMykel/CSGO-API) and artwork from Steam's content servers. It downloads the same public files from CSGO Trader for everyone. Matching happens locally without sending your Steam account or inventory to CSGO Trader. No OpenSkinVault cloud account is required.
+
+While tracking an inventory, the background service also fetches the [public Skinport sales catalog](https://docs.skinport.com/sales/history) in EUR. This request contains no item names or account identifiers. The app caches the sales medians and volumes locally for one hour and falls back to peer medians if sales data is unavailable.
+
+### Comparing valuations
+
+[![Original and adjusted storage values over 30 days using a sample inventory](docs/paired-history.png)](docs/paired-history.png)
+
+For every loaded storage unit and the combined portfolio, the app saves matching original and realistic amounts with the same timestamp and coverage. Recording runs in the background at initial load, on catalog updates and every 15 minutes while tracking is active, even in original mode. These samples are separate for each profile, market and selected Steam source. They are included in backups. Older backups still import their original data.
+
+In **Price history**, enable **Realistic valuation** to see green adjusted and dashed amber original lines. Hover over the chart to see both totals and the difference for that instant. Two samples are needed to draw the lines. Disable the option to see the full original history, including records from before paired recording started. No estimates are reconstructed for earlier periods.
 
 ## Build from source
 
@@ -268,7 +284,7 @@ The installer and update metadata are in `out/`. The UI smoke test uses a tempor
 
 ### Preparing release notes for all platforms
 
-Public releases use the `v0.1.x` series, with `v0.1.3` following `v0.1.2`. Use the plain version (`0.1.0`) in package metadata and update manifests. Reserve the `v` prefix for Git tags and display. For local tests before a release, append `-preview.N` to the upcoming version so the updater can still offer the public build.
+Public releases use the `v0.1.x` series, with `v0.1.4` following `v0.1.3`. Use the plain version (`0.1.0`) in package metadata and update manifests. Reserve the `v` prefix for Git tags and display. For local tests before a release, append `-preview.N` to the upcoming version so the updater can still offer the public build.
 
 Keep changes in [Unreleased](CHANGELOG.md#unreleased). When cutting a release, leave that heading empty and move its entries under `## [version] - YYYY-MM-DD` using the package version and UTC publication date. Run `node scripts/release-notes.cjs` after the version bump. Use its output as the GitHub release description. The app reads that description. The website imports the same headings and bullets on the next release snapshot refresh and manual deployment.
 

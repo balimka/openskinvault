@@ -124,7 +124,7 @@ export function ListingDialog({ items: original, state, close }: Props) {
   const currency = useRef(useCurrency()).current;
   const { code, symbol, format, rate, decimal } = currency;
   const money = (cents: number) => format(cents / 100);
-  const quotes = useContext(PriceContext)?.books.steam ?? {};
+  const quotes = useContext(PriceContext)?.rawBooks.steam ?? {};
   const [draft, setDraft] = useState<ListingDraft>({ items: original, quantities: {}, prices: {} });
   const current = useMemo(() => reconcileListings(draft, state.items), [draft, state.items]);
   // Persist removals before presenting another review, even if an asset returns later.

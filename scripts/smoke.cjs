@@ -508,7 +508,7 @@ app.once('browser-window-created', (_, win) => {
     assert.equal(info.status, 'disabled');
     await check('v' + info.version);
     const release = {
-      ...info, status: 'available', next: '0.1.4',
+      ...info, status: 'available', next: '0.1.5',
       notes: 'Example release · Faster price history and improved storage search.',
     };
     await check('Official changelog');
@@ -520,7 +520,7 @@ app.once('browser-window-created', (_, win) => {
     web.send('vault:updates', release);
     await sleep(180);
     assert.equal(await js("!!document.querySelector('.update-notice')"), false);
-    release.next = '0.1.5';
+    release.next = '0.1.6';
     web.send('vault:updates', release);
     await sleep(180);
     await check('OpenSkinVault v' + release.next + ' is available.');
@@ -604,6 +604,19 @@ app.once('browser-window-created', (_, win) => {
     web.send('vault:changed', live);
     await waitForOverview();
     await check('New unit');
+    const cached = { ...live, inventoryAt: Date.now() - 3 * 60000, inventoryMode: 'cached',
+      prices: { Case: { value: 1.23, at: Date.now() } } };
+    web.send('vault:changed', cached);
+    await sleep(220);
+    await check('Cached inventory');
+    assert(await js("document.querySelector('.sync-times strong').innerText.includes('Cached inventory')"));
+    assert(await js("!document.querySelector('header .actions button').disabled"));
+    await capture('cached-inventory');
+    web.send('vault:changed', { ...cached, inventoryMode: 'syncing' });
+    await sleep(220);
+    await check('Syncing with CS2…');
+    web.send('vault:changed', live);
+    await sleep(180);
     await click('nav.lower button');
     await click('.settings-tour');
     await check('Inventory & prices');
@@ -691,6 +704,29 @@ app.once('browser-window-created', (_, win) => {
     };
     const series = value => [2,1].map(n=>({at:Date.now()-n*3600000,value:value+n/100,priced:2,quantity:2}));
     const marketHistory={csfloat:{total:series(2.06),'100':series(2.06)},buff163:{}};
+    const highMarket = { ...mixed, markets: { ...markets,
+      skinport: { ...markets.skinport, prices: { [names[4]]: 18.5 } },
+    }, marketHistory, skinportSales: null, realisticHistory: { skinport: {
+      // Synthetic month of quotes with a late spike, so the two series are distinguishable.
+      total: [1.32, 1.53, 1.38, 1.42, 1.63, 1.72, 1.68, 1.81, 1.69, 1.88,
+        1.90, 2.15, 2.30, 2.42, 2.18, 2.65, 2.52, 2.64, 2.45, 2.30,
+        2.34, 2.22, 2.19, 2.02, 1.92, 1.88, 1.95, 1.86, 1.84, 1.83].map((value, i) => {
+        const original = [7.6, 8.2, 8.1, 11.5, 10.1, 12.6, 14.5, 13.8, 15.9, 18.5][i - 20] ?? value;
+        return { at: Date.now() - (29 - i) * 86400000 - 60000, value, original, priced: 1,
+          quantity: 2, adjusted: original > value ? 1 : 0 };
+      }),
+    } } };
+    web.send('vault:changed', highMarket);
+    await sleep(220);
+    await click('.inv-high-filter');
+    assert.equal(await js("document.querySelectorAll('.item-row').length"), 1);
+    assert(await js("document.querySelector('.inv-high').innerText.includes('Skinport')"));
+    await js("document.querySelector('.item-row .price-cell .price-target').dispatchEvent(new MouseEvent('mouseover',{bubbles:true}))");
+    await sleep(120);
+    await check('Original price');
+    await capture('high-prices');
+    await js("document.querySelector('.item-row .price-cell .price-target').dispatchEvent(new MouseEvent('mouseout',{bubbles:true}))");
+    await click('.inv-high-filter');
     web.send('vault:changed', { ...mixed, markets, marketHistory });
     await sleep(220);
     const choose = async (label,id) => {
@@ -714,7 +750,16 @@ app.once('browser-window-created', (_, win) => {
     await js("document.querySelector('.item-row .price-cell .price-target').dispatchEvent(new MouseEvent('mouseout',{bubbles:true}))");
     await click('nav button:nth-child(4)');
     assert.equal(await hero(),'€2.06');
+    // A legacy backup has no adjusted samples. Only original mode can draw its line.
+    assert.equal(await js("document.querySelectorAll('svg[aria-label=\"Portfolio value over time\"]').length"),0);
+    await click('.filterline .realistic-toggle');
     assert.equal(await js("document.querySelectorAll('svg[aria-label=\"Portfolio value over time\"]').length"),1);
+    await click('.filterline .realistic-toggle');
+    const pairedSeries = series(2.06).map(row => ({...row, original: row.value, adjusted: 0}));
+    web.send('vault:changed', { ...mixed, markets, marketHistory,
+      realisticHistory: {csfloat:{total:pairedSeries, '100':pairedSeries}} });
+    await sleep(220);
+    assert(await js("!!document.querySelector('.original-series')"));
     await choose('History market','buff163');
     await check('1 / 2 priced');
     assert((await hero()).includes('€1.74'));
@@ -730,6 +775,34 @@ app.once('browser-window-created', (_, win) => {
     assert.deepEqual(await totals(), ['≈ €3.00', '€2.06', '€1.74', '€1.85', '€1.92']);
     await check('1 / 2 priced');
     await capture('market-comparison');
+    web.send('vault:changed', highMarket);
+    await sleep(220);
+    await click('.market-outliers summary');
+    assert(await js("document.querySelector('.market-outliers tbody').innerText.includes('Skinport')"));
+    await capture('price-impact');
+    assert(await js("document.querySelector('.realistic-toggle').checked"));
+    await sleep(600);
+    assert.deepEqual(await totals(), ['≈ €3.00', '€2.06', '€1.74', '≈ €1.83', '€1.92']);
+    await check('Sales unavailable. Using peer medians.');
+    assert(await js("document.querySelector('.market-totals .market-adjustment').innerText.includes('€16.67')"));
+    assert(await js("document.querySelector('.market-list .market-adjustment').innerText.includes('€18.50')"));
+    await capture('realistic-valuation');
+    await click('nav button:nth-child(4)');
+    await choose('History market', 'skinport');
+    assert.equal(await hero(), '≈ €1.83*'); // Only one of two items is priced on Skinport.
+    assert(await js("!!document.querySelector('.original-series')"));
+    await check('Original price');
+    await capture('paired-history');
+    await click('.filterline .realistic-toggle');
+    assert.equal(await hero(), '€18.50*');
+    assert(await js("!document.querySelector('.original-series')"));
+    await click('nav button:nth-child(5)');
+    assert(await js("!document.querySelector('.market-adjustment')"));
+    assert(await js("!document.querySelector('.realistic-toggle').checked"));
+    await click('.realistic-toggle');
+    web.send('vault:changed', { ...mixed, markets, marketHistory });
+    await sleep(220);
+    assert(await js("!document.querySelector('.market-outliers')"));
     await click('.market-tools input');
     assert.deepEqual(await totals(), ['≈ €2.44', '€1.65', '€1.74', '€1.85', '€1.92']);
     await click('.market-list button');

@@ -6,6 +6,23 @@ The entries under Unreleased describe the development build. Dates refer to publ
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-31
+
+### Added
+
+- Cached inventory shows when items were last synced. Remembered profiles reopen from the last complete local snapshot.
+- Inventory and storage units flag unusually high prices across markets. Markets shows the difference for all copies compared with the median on other markets.
+- Price history compares original quotes and adjusted estimates for each storage unit and all units combined. New backups include both series. To see history from before this update, turn off Realistic valuation.
+
+### Changed
+
+- After two minutes without inventory actions, OpenSkinVault releases the CS2 connection. Prices, alerts and history continue using the last synced holdings. Refresh or an inventory action reconnects and checks the items.
+- Realistic valuation is on by default. It adjusts unusually high quotes using recent sales where available on Skinport or the median on other markets. Listing drafts and price alerts keep the original quotes. Switch modes in Settings, Markets or Price history.
+
+### Fixed
+
+- A late catalog update no longer causes the next 15-minute history sample to be skipped.
+
 ## [0.1.3] - 2026-12-31
 
 ### Added

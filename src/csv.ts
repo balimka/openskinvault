@@ -64,7 +64,7 @@ export function inventoryCsv(
     const name = item.marketName;
     const price = name && Object.prototype.hasOwnProperty.call(prices, name) ? prices[name] : undefined;
     const usable = price && !price.unavailable && Number.isFinite(price.value) ? price : undefined;
-    const status = usable ? (usable.estimated ? 'Estimated' : 'Priced') : price ? 'Unavailable' : 'No price';
+    const status = usable ? (usable.original !== undefined ? 'Realistic valuation' : usable.estimated ? 'Estimated' : 'Priced') : price ? 'Unavailable' : 'No price';
     return [
       idText(item.id),
       text(location),
@@ -78,7 +78,8 @@ export function inventoryCsv(
       numeric(item.seed),
       text(stickerList(item.stickers)),
       text(demo ? 'Demo' : usable?.salesPeriod ? 'Steam sales ' + usable.salesPeriod : marketLabels[market]),
-      quote(usable ? (currency ? currency.decimal(usable.value) : usable.value.toFixed(2)) : ''),
+      quote(usable ? (usable.original !== undefined ? (usable.value * (currency?.rate ?? 1)).toFixed(3)
+        : currency ? currency.decimal(usable.value) : usable.value.toFixed(2)) : ''),
       text(status),
       text(isoTime(price?.at)),
     ].join(',');

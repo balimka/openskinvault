@@ -163,6 +163,17 @@ test('only actual assets count toward storage completeness', async t => {
   assert.deepEqual(events.at(-1).units[0].items, []);
 });
 
+test('a cold Market request signs in to Steam without joining CS2', async t => {
+  const { app, user, calls } = setup(t);
+  const target = { isPersistent: () => false, cookies: { set: async () => {} } };
+  user.webLogOn = () => user.emit('webSession', 'test', ['sessionid=test', 'steamLoginSecure=123%7C%7Cfixture']);
+  const signIn = app.signInMarket('123', target, new AbortController().signal);
+  user.emit('loggedOn');
+  assert.equal(await signIn, true);
+  t.mock.timers.tick(180000);
+  assert.deepEqual(calls, []);
+});
+
 test('rejects late QR completion after cancellation', async (t) => {
   const { app, events, qr, user } = setup(t);
   let count = 0;

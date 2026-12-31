@@ -2,6 +2,7 @@ import { tr } from './i18n';
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { CircleHelp } from 'lucide-react';
+import type { PriceWarnings } from './priceOutliers';
 import { RollingNumber } from './RollingNumber';
 import {
   count,
@@ -89,7 +90,11 @@ export function MarketSelect({
     </select>
   );
 }
-type Context = { market: Market; books: Record<Market, State['prices']>; demo: boolean };
+type Context = {
+  market: Market; books: Record<Market, State['prices']>; rawBooks: Record<Market, State['prices']>;
+  warnings: PriceWarnings; demo: boolean; realistic: boolean; setRealistic: (value: boolean) => void;
+  adjustments: ReturnType<typeof import('./priceOutliers').realisticPrices> | undefined;
+};
 export const PriceContext = createContext<Context | null>(null);
 // Simulated prices do not represent actual offers from any external market.
 export function useMarketNames(): Record<Market, string> {
@@ -113,10 +118,12 @@ export function Price({
 }) {
   const ctx = useContext(PriceContext);
   const names = useMarketNames();
-  const { valuation, code } = useCurrency();
+  const { valuation, money, code } = useCurrency();
   const { id, box, setBox, hide } = usePriceTip();
   const target = useRef<HTMLSpanElement>(null);
-  const tipHeight = 50 + marketIds.length * 48;
+  const first = items[0]?.marketName;
+  const flags = box && first && items.every(i => i.marketName === first) ? ctx?.warnings.get(first) : undefined;
+  const tipHeight = 50 + marketIds.length * 48 + (flags?.length ?? 0) * 32;
   const show = () => setBox(target.current?.getBoundingClientRect());
   if (!ctx) return <>{children}</>;
   return (
@@ -151,6 +158,7 @@ export function Price({
               </span>
             </div>
             {marketIds.map((m) => {
+              const flag = flags?.find(f => f.market === m);
               const book = ctx.books[m];
               const sum = priceSum(items, book, quantity);
               const name = quantity === 1 && items[0]?.marketName;
@@ -170,6 +178,9 @@ export function Price({
                         : ''}
                       {caption}
                     </small>
+                    {flag && <small className="tip-outlier">
+                      {ctx.realistic ? tr('Original price') + ' ' + money(flag.price) : flag.ratio.toFixed(1) + '× · ' + tr('Peer median') + ' ' + money(flag.median, 3)}
+                    </small>}
                   </div>
                   <b>
                     {valuation(sum.value, sum.estimated)}
